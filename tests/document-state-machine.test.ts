@@ -329,6 +329,40 @@ describe('MUS-60 document review state machine', () => {
     }, {})).rejects.toThrow();
   });
 
+  it('REST content updates accept expected_version and refuse a stale one', async () => {
+    const doc = await documents.create(
+      { project_id: PROJECT_ID, title: 'Concurrent edit', content: 'v1' },
+      senior.principal!.id,
+      undefined,
+      senior,
+    );
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => { (req as any).authContext = senior; next(); });
+    const v1 = express.Router();
+    v1.use(permissionGuard);
+    v1.use(createDocumentRouter(db, documents, new AuditService(db)));
+    app.use('/api/v1', v1);
+    app.use(errorHandler);
+    server = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve, reject) => {
+      server!.once('listening', resolve);
+      server!.once('error', reject);
+    });
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const put = (body: Record<string, unknown>) => fetch(`${baseUrl}/api/v1/documents/${doc.id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+    const first = await put({ content: 'v2', expected_version: 1 });
+    expect(first.status).toBe(200);
+    const stale = await put({ content: 'lost edit', expected_version: 1 });
+    expect(stale.status).toBe(409);
+    expect((await documents.getById(doc.id, undefined, senior))?.content).toBe('v2');
+  });
+
   it('uses a PostgreSQL row lock and compare-and-set predicate before accepting a transition', async () => {
     const queries: string[] = [];
     const writes: string[] = [];

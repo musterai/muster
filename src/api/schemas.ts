@@ -230,6 +230,8 @@ export const documentUpdateSchema = nonEmptyUpdate(strictObject({
   title: textSchema(MAX_NAME).optional(),
   content: textSchema(2_000_000, 0).optional(),
   change_summary: textSchema(MAX_QUERY, 0).optional(),
+  // Optimistic concurrency: refuse the save if the document moved on.
+  expected_version: z.number().int().positive().optional(),
   author_id: optionalId,
 }));
 export const documentStatusSchema = strictObject({
