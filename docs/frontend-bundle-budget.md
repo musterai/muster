@@ -46,8 +46,11 @@ output file, translates manifest source-key imports to output files, and
 requires exact static and dynamic edge equality. It also rejects duplicate
 facades/files, default-route reachability, non-canonical or escaped module IDs,
 path traversal before package allowlisting, duplicate exception targets,
-undocumented exceptions, and stale exceptions. Mutation regressions cover each
-case.
+undocumented exceptions, and stale exceptions.
+`tests/frontend-bundle-budget.test.ts` covers the regressions that matter in
+practice: an oversized entry, the graph vendor reaching the default route or
+absorbing unrelated modules, a stale exception, and fonts emitted from
+`node_modules`.
 
 Natural lazy boundaries exist for the board, documents, agents, activity,
 Knowledge Base/graph, tokens, workspace administration, account/shortcut
