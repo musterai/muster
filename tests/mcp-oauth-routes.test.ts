@@ -26,6 +26,7 @@ import { DeviceGrantService } from '../src/services/device-grant.service.js';
 import { createAuthMiddleware } from '../src/api/middleware/auth.js';
 import { createDeviceRouter } from '../src/api/routes/device.routes.js';
 import { createMcpOAuthRouter, createWellKnownRouter } from '../src/api/routes/mcp-oauth.routes.js';
+import { errorHandler } from '../src/api/middleware/error-handler.js';
 import { config } from '../src/config/index.js';
 
 const TEST_DB = path.join(process.cwd(), 'data', 'test-mcp-oauth-routes.db');
@@ -101,6 +102,7 @@ describe('MUS-29: MCP OAuth over real HTTP', () => {
     // Stand-in for the real /mcp handler — the behavior under test (401 +
     // WWW-Authenticate) happens entirely in authMiddleware before this runs.
     app.post('/mcp', (req: any, res) => res.json({ authenticated_as: req.authContext?.principal || null }));
+    app.use(errorHandler);
 
     const listening = await listen(app);
     server = listening.server;
@@ -296,6 +298,125 @@ describe('MUS-29: MCP OAuth over real HTTP', () => {
     });
     const res = await fetch(`${baseUrl}/api/v1/oauth/authorize?${qs.toString()}`, { redirect: 'manual' });
     expect(res.status).toBe(400);
+  });
+
+  it('re-consenting an existing agent with a different role succeeds and yields a working token', async () => {
+    const resource = `${baseUrl}/mcp`;
+    const client = await fetch(`${baseUrl}/api/v1/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Re-consent Client', redirect_uris: [REDIRECT_URI] }),
+    }).then(r => r.json());
+    const roleId = async (key: string) => (await db.query<{ id: string }>(
+      'SELECT id FROM role WHERE workspace_id = ? AND key = ?', ['ws-mcp-oauth-routes', key],
+    ))[0].id;
+
+    async function consentAndExchange(extra: Record<string, unknown>) {
+      const { verifier, challenge } = pkcePair();
+      const consent = await fetch(`${baseUrl}/api/v1/oauth/authorize/consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${approverToken}` },
+        body: JSON.stringify({
+          client_id: client.client_id, redirect_uri: REDIRECT_URI, code_challenge: challenge,
+          code_challenge_method: 'S256', resource, decision: 'approve', ...extra,
+        }),
+      });
+      expect(consent.status).toBe(200);
+      const code = new URL((await consent.json()).redirect_uri).searchParams.get('code');
+      const token = await fetch(`${baseUrl}/api/v1/oauth/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'authorization_code', code, client_id: client.client_id,
+          redirect_uri: REDIRECT_URI, code_verifier: verifier, resource,
+        }),
+      });
+      expect(token.status).toBe(200);
+      return (await token.json()).access_token as string;
+    }
+
+    const firstToken = await consentAndExchange({ new_agent_name: 'Re-consent Agent', role_id: await roleId('junior_engineer') });
+    const agentRows = await db.query<{ id: string }>("SELECT id FROM agent WHERE name = 'Re-consent Agent'");
+    expect(agentRows).toHaveLength(1);
+    const agentId = agentRows[0].id;
+
+    // Previously threw "Changing an agent owner or role requires workspace
+    // administrator authority" for every re-consent with a new role.
+    const secondToken = await consentAndExchange({ agent_id: agentId, role_id: await roleId('senior_engineer') });
+
+    const agent = (await db.query<{ role_id: string }>('SELECT role_id FROM agent WHERE id = ?', [agentId]))[0];
+    expect(agent.role_id).toBe(await roleId('senior_engineer'));
+
+    const call = (token: string) => fetch(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: '{}',
+    });
+    // The role change rotates credentials: the old-role token is dead, the new one works.
+    expect((await call(firstToken)).status).toBe(401);
+    const ok = await call(secondToken);
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).authenticated_as).toEqual({ kind: 'agent', id: agentId });
+  });
+
+  it('offers a non-owner approver only roles they can grant, and refuses any other', async () => {
+    const now = new Date().toISOString();
+    const roleId = async (key: string) => (await db.query<{ id: string }>(
+      'SELECT id FROM role WHERE workspace_id = ? AND key = ?', ['ws-mcp-oauth-routes', key],
+    ))[0].id;
+    await db.execute('INSERT INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['senior-approver', 'user', now]);
+    await db.execute('INSERT INTO app_user (id, display_name, status, created_at) VALUES (?, ?, ?, ?)', ['senior-approver', 'Senior', 'active', now]);
+    await db.execute('INSERT INTO workspace_member (workspace_id, user_id, role_id, joined_at) VALUES (?, ?, ?, ?)',
+      ['ws-mcp-oauth-routes', 'senior-approver', await roleId('senior_engineer'), now]);
+    const seniorToken = (await new TokenService(db).create({ principal_id: 'senior-approver', workspace_id: 'ws-mcp-oauth-routes', name: 'senior' })).token;
+    const client = await fetch(`${baseUrl}/api/v1/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Senior Client', redirect_uris: [REDIRECT_URI] }),
+    }).then(r => r.json());
+
+    const details = await fetch(`${baseUrl}/api/v1/oauth/authorize/details?client_id=${client.client_id}`, {
+      headers: { Authorization: `Bearer ${seniorToken}` },
+    }).then(r => r.json());
+    const offered = details.roles.map((r: { id: string }) => r.id);
+    expect(offered).not.toContain(await roleId('owner'));
+    expect(offered).not.toContain(await roleId('architect'));
+    expect(offered).toContain(await roleId('senior_engineer'));
+
+    const consent = (role_id: string, name: string) => fetch(`${baseUrl}/api/v1/oauth/authorize/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${seniorToken}` },
+      body: JSON.stringify({
+        client_id: client.client_id, redirect_uri: REDIRECT_URI, code_challenge: pkcePair().challenge,
+        code_challenge_method: 'S256', resource: `${baseUrl}/mcp`, decision: 'approve', new_agent_name: name, role_id,
+      }),
+    });
+    expect((await consent(await roleId('owner'), 'Escalated')).status).toBe(403);
+    expect(await db.query("SELECT id FROM agent WHERE name = 'Escalated'")).toHaveLength(0);
+    // The consent screen's default (first offered role) is always grantable.
+    expect((await consent(offered[0], 'Default Choice')).status).toBe(200);
+  });
+
+  it('refuses consent with a role from another workspace', async () => {
+    const now = new Date().toISOString();
+    await db.execute('INSERT INTO workspace (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', ['ws-other-oauth', 'Other', 'ws-other-oauth', now, now]);
+    const foreign = (await new RoleService(db).seedPreset('ws-other-oauth')).find(r => r.key === 'observer')!;
+    const client = await fetch(`${baseUrl}/api/v1/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Foreign Role Client', redirect_uris: [REDIRECT_URI] }),
+    }).then(r => r.json());
+    const res = await fetch(`${baseUrl}/api/v1/oauth/authorize/consent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${approverToken}` },
+      body: JSON.stringify({
+        client_id: client.client_id, redirect_uri: REDIRECT_URI, code_challenge: pkcePair().challenge,
+        code_challenge_method: 'S256', resource: `${baseUrl}/mcp`, decision: 'approve',
+        new_agent_name: 'Foreign', role_id: foreign.id,
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(await db.query("SELECT id FROM agent WHERE name = 'Foreign'")).toHaveLength(0);
   });
 
   it('preserves registered redirect query parameters when returning consent errors', async () => {
