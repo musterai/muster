@@ -40,6 +40,9 @@ import { assertWorkspace, bootstrapWorkspaceId } from '../../services/helpers/wo
 import { OPEN_AUTH_CONTEXT } from '../../shared/auth-context.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const OIDC_STATE_COOKIE_NAME = 'muster_oidc_state';
+/** Matches the server-side OIDC transaction lifetime in oidc.service.ts. */
+const OIDC_STATE_TTL_SECONDS = 10 * 60;
 
 /** Only same-origin, absolute-path redirect targets are honored — never a full URL (open-redirect risk). */
 export const sanitizeRedirectTo = sanitizeSameOriginPath;
@@ -102,7 +105,20 @@ export function createAuthRouter(
       }
       const redirectUri = `${config.oidc.publicUrl}/api/v1/auth/callback`;
       const redirectTo = sanitizeRedirectTo(req.query.redirect_to);
-      const url = await oidcService.buildLoginUrl(redirectUri, redirectTo);
+      const { url, state } = await oidcService.beginLogin(redirectUri, redirectTo);
+      // Bind the attempt to this browser (login-CSRF protection, checked in
+      // the callback).  Lax is required: the IdP's redirect back is a
+      // cross-site top-level GET.  Scoped to the callback path and expiring
+      // with the server-side transaction, so no explicit clear is needed.
+      // append, not setHeader: the auth middleware may already have queued
+      // a header clearing a stale session cookie on this response.
+      res.append('Set-Cookie', serializeCookie(OIDC_STATE_COOKIE_NAME, state, {
+        httpOnly: true,
+        secure: isSecureRequest(req),
+        sameSite: 'Lax',
+        path: '/api/v1/auth/callback',
+        maxAgeSeconds: OIDC_STATE_TTL_SECONDS,
+      }));
       res.redirect(url);
     } catch (err) {
       next(err);
@@ -117,7 +133,8 @@ export function createAuthRouter(
       }
 
       const currentUrl = new URL(req.originalUrl, config.oidc.publicUrl);
-      const result = await oidcService.handleCallback(currentUrl);
+      const browserState = parseCookies(req.headers.cookie)[OIDC_STATE_COOKIE_NAME] || null;
+      const result = await oidcService.handleCallback(currentUrl, { browserState });
 
       const { user } = await userService.findOrCreateBySubject(config.oidc.issuer!, result.sub, result.email);
 
