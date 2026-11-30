@@ -78,6 +78,13 @@ async function resolveUserPermissions(
  * Agents are workspace members only through an active operator membership.
  * Merely retaining an agent row or nominal role after operator offboarding
  * must not preserve implicit read access.
+ *
+ * agent.status is presence telemetry (active/idle/offline, swept by
+ * AgentService.updateStatus after 5/15 minutes without a heartbeat) and is
+ * deliberately NOT consulted: an agent that paused for six minutes must not
+ * lose every permission.  Lifecycle is carried by the identity binding
+ * instead — unregister() nulls operator_user_id (and role_id, and revokes the
+ * agent's credentials), so a tombstoned agent fails the operator join below.
  */
 async function resolveAgentWorkspaceMembership(
   db: DatabaseAdapter,
@@ -95,7 +102,6 @@ async function resolveAgentWorkspaceMembership(
         AND wm.workspace_id = a.workspace_id
       WHERE a.id = ?
         AND a.workspace_id = ?
-        AND a.status = 'active'
         AND op.status = 'active'
       LIMIT 1`,
     [agentId, workspaceId],
