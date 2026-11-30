@@ -21,7 +21,9 @@ describe('Node.js runtime support policy', () => {
 
     expect(manifest.engines?.node).toBe('>=22.13.0');
     expect(lock.packages?.[''].engines?.node).toBe(manifest.engines?.node);
-    expect(manifest.devDependencies?.['@types/node']).toBe('^22.13.0');
+    // Types follow the production major; the Node 22 CI leg catches any API
+    // that the supported floor lacks.
+    expect(manifest.devDependencies?.['@types/node']).toMatch(/^\^24\./);
     expect(manifest.overrides?.['@hono/node-server']).toBeUndefined();
   });
 
