@@ -140,3 +140,33 @@ export function resolveCardDrop({
     ),
   };
 }
+
+/** True when the board shows the synthetic "All Boards" aggregate. */
+export function isAggregateBoardView(selectedBoardId: string | null, board: Pick<Board, 'id'> | null): boolean {
+  return selectedBoardId === 'all' || board?.id === 'all';
+}
+
+/**
+ * Lanes can only be reordered on a real board. In the aggregate view the
+ * rendered lanes are synthetic (`all-col-role-*`) merges of several boards'
+ * columns, so a lane drag has no single column or position to persist.
+ */
+export function canReorderColumns(selectedBoardId: string | null, board: Pick<Board, 'id'> | null): boolean {
+  return Boolean(board) && !isAggregateBoardView(selectedBoardId, board);
+}
+
+/**
+ * The agent holding an active work claim on the card, or null when the card
+ * is unclaimed or its claim has lapsed (claims expire without a heartbeat).
+ */
+export function activeClaimHolder(
+  card: Pick<Card, 'claimed_by' | 'claim_expires_at'>,
+  now: number = Date.now(),
+): string | null {
+  if (!card.claimed_by) return null;
+  if (card.claim_expires_at) {
+    const expiresAt = Date.parse(card.claim_expires_at);
+    if (!Number.isNaN(expiresAt) && expiresAt <= now) return null;
+  }
+  return card.claimed_by;
+}

@@ -213,6 +213,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const readModelAvailableRef = useRef<boolean | null>(null);
   const selectedFactRequestRef = useRef(0);
   const contextRequestRef = useRef(0);
+  // Subjects and entity context load independently; sharing one request
+  // counter let a context load orphan an in-flight subjects load and leave
+  // `entitiesLoading` stuck on.
+  const entitiesRequestRef = useRef(0);
   const overviewCacheRef = useRef<Map<string, KBKnowledgeOverview>>(new Map());
 
   // Modals
@@ -307,7 +311,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   };
 
   const loadEntitiesData = async (scope: { kb_id?: string; project_id?: string }, signal?: AbortSignal) => {
-    const requestId = ++contextRequestRef.current;
+    const requestId = ++entitiesRequestRef.current;
     entitiesAbortRef.current?.abort();
     const controller = signal ? null : new AbortController();
     const activeSignal = signal || controller!.signal;
@@ -317,7 +321,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     try {
       if (readModelAvailableRef.current !== false) {
         const response = await api.listKnowledgeEntities(scope, {}, { limit: 100 }, activeSignal);
-        if (requestId !== contextRequestRef.current || activeSignal.aborted) return;
+        if (requestId !== entitiesRequestRef.current || activeSignal.aborted) return;
         readModelAvailableRef.current = true;
         setEntities(response.items);
         return;
@@ -335,9 +339,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         created_at: '',
         updated_at: '',
       }));
-      if (requestId === contextRequestRef.current) setEntities(fallback);
+      if (requestId === entitiesRequestRef.current) setEntities(fallback);
     } catch (error) {
-      if (isAbortError(error) || requestId !== contextRequestRef.current) return;
+      if (isAbortError(error) || requestId !== entitiesRequestRef.current) return;
       if (isReadModelUnavailable(error)) {
         readModelAvailableRef.current = false;
         setEntities(graphTree.nodes.map((node) => ({
@@ -356,7 +360,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       }
       setEntitiesError(getErrorMessage(error, 'Knowledge entities could not be loaded.'));
     } finally {
-      if (requestId === contextRequestRef.current && !activeSignal.aborted) setEntitiesLoading(false);
+      if (requestId === entitiesRequestRef.current && !activeSignal.aborted) setEntitiesLoading(false);
     }
   };
 

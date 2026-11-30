@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import type { Agent, AuthMe, Board, Card, Column, Document, Event, Project, User } from './types.js';
+import type { Agent, AuthMe, Board, Card, Column, Document, Event, MoveCardResult, Project, User } from './types.js';
 import type { AppTab } from './navigation.js';
 
 export interface WorkspaceNavigationController {
@@ -20,6 +20,8 @@ export interface BoardWorkspaceController {
     currentUser: AuthMe['user'] | null;
     documents: Document[];
     projectId: string | null;
+    /** True until the selected project's first load has finished. */
+    loading?: boolean;
   };
   requests: {
     newCard: { columnId?: string; token: number } | null;
@@ -27,7 +29,7 @@ export interface BoardWorkspaceController {
   };
   actions: {
     selectBoard(boardId: string): void;
-    moveCard(cardId: string, targetColumnId: string, position?: string): void;
+    moveCard(cardId: string, targetColumnId: string, position?: string): Promise<MoveCardResult | void> | void;
     moveColumn(columnId: string, position: string): void;
     newCardRequestHandled(): void;
     openCardRequestHandled(): void;
@@ -98,6 +100,7 @@ export function useWorkspaceViewControllers(input: WorkspaceViewControllers): Wo
     input.board.data.currentUser,
     input.board.data.documents,
     input.board.data.projectId,
+    input.board.data.loading,
     input.board.requests.newCard,
     input.board.requests.openCard,
     input.board.actions.selectBoard,

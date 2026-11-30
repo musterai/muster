@@ -34,6 +34,7 @@ const BoardWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion 
         currentUser={data.currentUser}
         documents={data.documents}
         projectId={data.projectId}
+        isLoading={data.loading}
         newCardRequest={requests.newCard}
         openCardRequest={requests.openCard}
         onMoveCard={actions.moveCard}

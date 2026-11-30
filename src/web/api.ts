@@ -190,7 +190,14 @@ export const api = {
   // Documents
   getDocuments: async (projectId: string) => {
     const summaries = await fetchAllPages<DocumentSummary>(`/projects/${projectId}/documents`);
-    return Promise.all(summaries.map(summary => api.getDocumentDetails(summary.id)));
+    // A document deleted between the list and its detail fetch is simply
+    // gone; it must not fail (and blank) the whole project load.
+    const details = await Promise.all(summaries.map(summary =>
+      api.getDocumentDetails(summary.id).catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      })));
+    return details.filter((doc): doc is Document => doc !== null);
   },
   createDocument: (projectId: string, data: { title: string; content: string; parent_id?: string; author_id?: string }) =>
     fetchJSON<Document>(`/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(data) }),

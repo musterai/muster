@@ -12,7 +12,11 @@ import {
   completionAlert,
   fireBrowserNotification,
   requestNotificationPermission,
+  isRecentEvent,
+  ProjectEventTracker,
 } from './notifications.js';
+import { createLatestLoader, type LoadContext } from './latest-loader.js';
+import type { MoveCardResult } from './types.js';
 import { readBrowserLocation, updateBrowserLocation, type AppTab as TabType } from './navigation.js';
 import {
   WorkspaceViewProviders,
@@ -55,6 +59,16 @@ function updateLocation(
   updateBrowserLocation(projectSlug, tab, { docId, entityId, boardSlug, replace });
 }
 
+function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
+function cardLinkErrorMessage(cardReference: string, err: unknown): string {
+  return isNotFound(err)
+    ? `Card ${cardReference} was not found. It may have been deleted.`
+    : `Card ${cardReference} could not be opened.`;
+}
+
 // ─── Main App Component ────────────────────────────────────────────────────────
 
 export const App: React.FC = () => {
@@ -84,6 +98,18 @@ export const App: React.FC = () => {
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [boardActionError, setBoardActionError] = useState<string | null>(null);
+  // Drives the initial "Loading…" state so the board does not flash
+  // "Select a board" before the first project load has finished.
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | null>(null);
+  const selectedProjectIdRef = useRef<string | null>(null);
+  selectedProjectIdRef.current = selectedProjectId;
+  // Boards whose detail fetch returned 404 for the current project; skipped
+  // when choosing a fallback board so a stale list entry cannot loop.
+  const missingBoardIdsRef = useRef<Set<string>>(new Set());
+  // Set while the latest load was incomplete; keeps the fallback poll running
+  // as a retry even while SSE is connected.
+  const lastLoadFailedRef = useRef(false);
   // MUS-45: card-completion alert for the human operator.
   const [completionBanner, setCompletionBanner] = useState<{ id: string; heading: string; detail: string } | null>(null);
   const [notificationState, setNotificationState] = useState<'granted' | 'denied' | 'default' | 'unsupported'>(() =>
@@ -130,6 +156,7 @@ export const App: React.FC = () => {
   // Global keydown listener for ? shortcuts help
   useEffect(() => {
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeElement = document.activeElement;
       const isTyping =
         activeElement &&
@@ -154,9 +181,16 @@ export const App: React.FC = () => {
       setProjects(list);
 
       const nav = parseLocation();
-      const linkedCard = nav.cardReference
-        ? await api.getCardDetails(nav.cardReference)
-        : null;
+      let linkedCard: Awaited<ReturnType<typeof api.getCardDetails>> | null = null;
+      if (nav.cardReference) {
+        try {
+          linkedCard = await api.getCardDetails(nav.cardReference);
+        } catch (err) {
+          // A deep link to a deleted (or inaccessible) card must not leave the
+          // app empty: say so and fall through to the normal project load.
+          setBoardActionError(cardLinkErrorMessage(nav.cardReference, err));
+        }
+      }
       const projectFromRoute = nav.projectSlug
         ? list.find((project) => project.slug === nav.projectSlug)
         : undefined;
@@ -180,6 +214,8 @@ export const App: React.FC = () => {
       }
     } catch (err) {
       console.error('Error loading projects:', err);
+    } finally {
+      setProjectsLoaded(true);
     }
   // Route changes must not recreate this loader and rerun the project-load
   // effect: doing so clears the selected board while leaving its tab, then
@@ -187,80 +223,154 @@ export const App: React.FC = () => {
   }, [rememberSelectedBoard, requestOpenCard]);
 
   // Load Selected Project Data
-  const loadProjectData = useCallback(async () => {
-    if (!selectedProjectId) return;
+  //
+  // Polling, every SSE event and every mutation ask for a reload. The
+  // latest-loader coalesces overlapping requests (one follow-up instead of a
+  // pile-up) and discards responses from a load that has been superseded, so a
+  // slow older response can never overwrite newer state.
+  const clearProjectState = useCallback(() => {
+    setSummary(null);
+    setBoards([]);
+    rememberSelectedBoard(null);
+    setBoard(null);
+    setColumns([]);
+    setCards([]);
+    setAgents([]);
+    setUsers([]);
+    setDocuments([]);
+    setEvents([]);
+  }, [rememberSelectedBoard]);
 
-    try {
-      const [sumData, boardsData, agentsData, usersData, docsData, eventsData] = await Promise.all([
-        api.getProjectSummary(selectedProjectId),
-        api.getBoards(selectedProjectId),
-        api.getAgents(),
-        api.getUsers(),
-        api.getDocuments(selectedProjectId),
-        api.getEvents(selectedProjectId, 40),
-      ]);
+  const eventTrackerRef = useRef(new ProjectEventTracker());
 
-      setSummary(sumData);
-      setAgents(agentsData);
-      setUsers(usersData);
-      setDocuments(docsData);
-      setEvents(eventsData);
-      setConnectionError(null);
+  const runProjectLoad = useCallback(async (projectId: string, load: LoadContext) => {
+    const isCurrent = () => load.isCurrent() && selectedProjectIdRef.current === projectId;
+    const [sumResult, boardsResult, agentsResult, usersResult, docsResult, eventsResult] = await Promise.allSettled([
+      api.getProjectSummary(projectId),
+      api.getBoards(projectId),
+      api.getAgents(),
+      api.getUsers(),
+      api.getDocuments(projectId),
+      api.getEvents(projectId, 40),
+    ]);
+    if (!isCurrent()) return;
 
-      setBoards(boardsData);
-      const nav = parseLocation();
-      const activeBoardId = selectedBoardIdRef.current;
-      const isAllRoute = nav.boardSlug === 'all' || activeBoardId === 'all';
-      const targetBoard: Board | null = isAllRoute
-        ? { id: 'all', project_id: selectedProjectId, name: 'All Boards', slug: 'all', created_at: '', updated_at: '' }
-        : (activeBoardId && boardsData.find((candidate) => candidate.id === activeBoardId))
-          || (nav.boardSlug && boardsData.find((candidate) => candidate.slug === nav.boardSlug))
-          || boardsData[0]
-          || null;
-      const targetBoardId = targetBoard?.id ?? null;
-      rememberSelectedBoard(targetBoardId);
-      selectedBoardSlugRef.current = targetBoard?.slug ?? null;
-      updateLocation(nav.projectSlug, nav.tab, nav.docId, nav.entityId, targetBoard?.slug ?? null, true);
+    // Only a 404 on the project itself means it was deleted. A 404 from a
+    // sub-resource (a document or board removed between list and detail
+    // fetch) must not wipe the whole workspace.
+    if (sumResult.status === 'rejected' && isNotFound(sumResult.reason)) {
+      setSelectedProjectId(null);
+      setLoadedProjectId(null);
+      clearProjectState();
+      loadProjects();
+      return;
+    }
 
-      if (targetBoardId) {
-        const boardDetails = await api.getBoardDetails(targetBoardId, selectedProjectId);
-        if (selectedBoardIdRef.current !== targetBoardId) return;
-        setBoard(boardDetails);
-        setColumns(boardDetails.columns || []);
-        setCards(boardDetails.cards || []);
-      } else {
-        rememberSelectedBoard(null);
-        setBoard(null);
-        setColumns([]);
-        setCards([]);
-      }
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 404) {
-        // Project was deleted — clear selection and reload the list
-        setSelectedProjectId(null);
-        setSummary(null);
-        setBoards([]);
-        rememberSelectedBoard(null);
-        setBoard(null);
-        setColumns([]);
-        setCards([]);
-        setAgents([]);
-        setUsers([]);
-        setDocuments([]);
-        setEvents([]);
-        loadProjects();
-      } else if (err instanceof ApiError && err.status === 502) {
+    const failures = [sumResult, boardsResult, agentsResult, usersResult, docsResult, eventsResult]
+      .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+      .map((result) => result.reason);
+    const reportUnreachable = (errors: unknown[]) => {
+      if (errors.some((err) => err instanceof ApiError && err.status === 502)) {
         // The local muster connect proxy couldn't reach the upstream
         // server — never render this as a silent empty board.
         setConnectionError('Cannot reach the Muster server. Retrying…');
-      } else {
-        console.error('Error loading project data:', err);
       }
+    };
+    reportUnreachable(failures);
+    lastLoadFailedRef.current = failures.length > 0;
+    for (const err of failures) console.error('Error loading project data:', err);
+
+    // Apply every part that loaded; keep the previous value for the rest.
+    if (sumResult.status === 'fulfilled') setSummary(sumResult.value);
+    if (agentsResult.status === 'fulfilled') setAgents(agentsResult.value);
+    if (usersResult.status === 'fulfilled') setUsers(usersResult.value);
+    if (docsResult.status === 'fulfilled') setDocuments(docsResult.value);
+    if (eventsResult.status === 'fulfilled') {
+      const tracker = eventTrackerRef.current;
+      // The first real load of a project is history: seed it so only
+      // events arriving after this point can raise a completion alert.
+      if (!tracker.isSeeded(projectId)) tracker.seed(projectId, eventsResult.value);
+      setEvents(eventsResult.value);
     }
-  }, [selectedProjectId, loadProjects, rememberSelectedBoard]);
+    if (boardsResult.status !== 'fulfilled') {
+      setLoadedProjectId(projectId);
+      return;
+    }
+
+    const boardsData = boardsResult.value;
+    setBoards(boardsData);
+    const usableBoards = boardsData.filter((candidate) => !missingBoardIdsRef.current.has(candidate.id));
+    const nav = parseLocation();
+    const activeBoardId = selectedBoardIdRef.current;
+    const isAllRoute = nav.boardSlug === 'all' || activeBoardId === 'all';
+    const targetBoard: Board | null = isAllRoute
+      ? { id: 'all', project_id: projectId, name: 'All Boards', slug: 'all', created_at: '', updated_at: '' }
+      : (activeBoardId && usableBoards.find((candidate) => candidate.id === activeBoardId))
+        || (nav.boardSlug && usableBoards.find((candidate) => candidate.slug === nav.boardSlug))
+        || usableBoards[0]
+        || null;
+    const targetBoardId = targetBoard?.id ?? null;
+    rememberSelectedBoard(targetBoardId);
+    selectedBoardSlugRef.current = targetBoard?.slug ?? null;
+    updateLocation(nav.projectSlug, nav.tab, nav.docId, nav.entityId, targetBoard?.slug ?? null, true);
+
+    if (!targetBoardId) {
+      setBoard(null);
+      setColumns([]);
+      setCards([]);
+      setLoadedProjectId(projectId);
+      if (!lastLoadFailedRef.current) setConnectionError(null);
+      return;
+    }
+    let boardDetails: Board & { columns?: Column[]; cards?: Card[] };
+    try {
+      boardDetails = await api.getBoardDetails(targetBoardId, projectId);
+    } catch (err) {
+      if (!isCurrent()) return;
+      lastLoadFailedRef.current = true;
+      setLoadedProjectId(projectId);
+      if (isNotFound(err) && targetBoardId !== 'all') {
+        // The board vanished between the list and the detail fetch: pick
+        // another board on a follow-up load instead of showing stale lanes.
+        missingBoardIdsRef.current.add(targetBoardId);
+        if (selectedBoardIdRef.current === targetBoardId) rememberSelectedBoard(null);
+        selectedBoardSlugRef.current = null;
+        load.requestFollowUp();
+      } else {
+        reportUnreachable([err]);
+        console.error('Error loading board details:', err);
+      }
+      return;
+    }
+    if (!isCurrent() || selectedBoardIdRef.current !== targetBoardId) return;
+    setBoard(boardDetails);
+    setColumns(boardDetails.columns || []);
+    setCards(boardDetails.cards || []);
+    setLoadedProjectId(projectId);
+    if (!lastLoadFailedRef.current) setConnectionError(null);
+  }, [clearProjectState, loadProjects, rememberSelectedBoard]);
+
+  const runProjectLoadRef = useRef(runProjectLoad);
+  runProjectLoadRef.current = runProjectLoad;
+  const projectLoaderRef = useRef<ReturnType<typeof createLatestLoader<string>> | null>(null);
+  if (!projectLoaderRef.current) {
+    projectLoaderRef.current = createLatestLoader<string>(
+      (projectId, load) => runProjectLoadRef.current(projectId, load),
+      (err) => console.error('Error loading project data:', err),
+    );
+  }
+
+  // Stable identity: the SSE effect depends on it, and a new function would
+  // tear down and reconnect the event stream.
+  const loadProjectData = useCallback((): Promise<void> => {
+    const projectId = selectedProjectIdRef.current;
+    if (!projectId) return Promise.resolve();
+    return projectLoaderRef.current!.request(projectId);
+  }, []);
 
   // Sync state when selectedProjectId or activeTab or selectedDocId changes
   const handleSelectProject = useCallback((projectId: string) => {
+    setEvents([]);
     setBoards([]);
     rememberSelectedBoard(null);
     setBoard(null);
@@ -333,7 +443,10 @@ export const App: React.FC = () => {
             setViewFocusVersion((version) => version + 1);
             requestOpenCard(linkedCard.id);
           })
-          .catch((err) => console.error('Failed to open linked card:', err));
+          .catch((err) => {
+            console.error('Failed to open linked card:', err);
+            setBoardActionError(cardLinkErrorMessage(cardReference, err));
+          });
         return;
       }
       const project = projects.find((candidate) => candidate.slug === projectSlug);
@@ -386,52 +499,78 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    missingBoardIdsRef.current = new Set();
+    lastLoadFailedRef.current = false;
+    // Every switch re-seeds alert history from the project's next load, so
+    // events from a gap (A -> B -> A) are history too, not fresh.
+    eventTrackerRef.current.reset();
+    if (!selectedProjectId) return;
     loadProjectData();
-  }, [loadProjectData]);
+  }, [selectedProjectId, loadProjectData]);
+
+  useEffect(() => () => projectLoaderRef.current?.invalidate(), []);
 
   // Real-Time SSE Event Stream + Polling Fallback Hook
+  //
+  // SSE is the primary transport. The 3-second poll only runs while the
+  // stream is down and the tab is visible; a hidden tab does no work and
+  // catches up once when it becomes visible again.
   useEffect(() => {
     if (!selectedProjectId) return;
 
-    // 1. Real-Time SSE EventSource
     // EventSource can't set an Authorization header, so under `muster
     // connect` (MUS-27) the loopback token rides along as a query param —
     // the proxy's requireLocalToken() gate accepts either.
     const localToken = getLocalProxyToken();
     const sseUrl = `/api/v1/projects/${selectedProjectId}/events/stream${localToken ? `?local_token=${encodeURIComponent(localToken)}` : ''}`;
     const eventSource = new EventSource(sseUrl);
+    let sseConnected = false;
+    let sseHadError = false;
 
-    const handleEvent = (e: MessageEvent) => {
+    eventSource.onopen = () => {
+      sseConnected = true;
+      // Reconnected after a drop: fetch whatever was missed meanwhile.
+      if (sseHadError) loadProjectData();
+      sseHadError = false;
+    };
+    eventSource.onmessage = (e: MessageEvent) => {
       try {
         const newEvt: Event = JSON.parse(e.data);
         setEvents((prev) => [newEvt, ...prev.slice(0, 49)]);
-        loadProjectData();      } catch (err) {
+        loadProjectData();
+      } catch (err) {
         console.error('Error parsing SSE event:', err);
       }
     };
-
-    eventSource.onmessage = handleEvent;
     eventSource.onerror = (err) => {
+      sseConnected = eventSource.readyState === EventSource.OPEN;
+      sseHadError = true;
       console.warn('SSE connection error, falling back to polling:', err);
     };
 
-    // 2. Continuous 3-second background polling fallback
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const pollInterval = setInterval(() => {
+      if (isHidden()) return;
+      // With a live stream, poll only to retry a load that failed.
+      if (sseConnected && !lastLoadFailedRef.current) return;
       loadProjectData();
     }, 3000);
+    const handleVisibilityChange = () => {
+      if (!isHidden()) loadProjectData();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       eventSource.close();
       clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [selectedProjectId, loadProjectData]);
 
   // MUS-45: alert the human when a card lands in the Done lane. Both the SSE
-  // stream and the 3-second polling fallback flow into the `events` state, so
-  // diffing it once covers both transports. The initial load is history and
-  // is seeded into the seen-set without alerting.
-  const seenEventIdsRef = useRef<Set<string> | null>(null);
-
+  // stream and the polling fallback flow into the `events` state, so diffing
+  // it once covers both transports. Each project's first real load is history
+  // (seeded in runProjectLoad); only events that arrive afterwards alert.
   const alertForCompletedCard = useCallback((evt: Event) => {
     if (!shouldAlertOnCompletion(evt, currentUser?.id)) return;
     const actorName =
@@ -445,21 +584,11 @@ export const App: React.FC = () => {
   }, [agents, users, currentUser]);
 
   useEffect(() => {
-    const seen = seenEventIdsRef.current;
-    if (!seen) {
-      seenEventIdsRef.current = new Set(events.map((e) => e.id));
-      return;
+    const fresh = eventTrackerRef.current.takeFresh(selectedProjectId, events);
+    for (const e of fresh) {
+      if (isRecentEvent(e)) alertForCompletedCard(e);
     }
-    const fresh = events.filter((e) => !seen.has(e.id));
-    if (fresh.length === 0) return;
-    for (const e of fresh) seen.add(e.id);
-    // Keep the seen-set bounded to the sliding events window.
-    if (seen.size > 500) {
-      seen.clear();
-      for (const e of events) seen.add(e.id);
-    }
-    for (const e of fresh) alertForCompletedCard(e);
-  }, [events, alertForCompletedCard]);
+  }, [events, selectedProjectId, alertForCompletedCard]);
 
   // Auto-dismiss the completion banner after 10 seconds.
   useEffect(() => {
@@ -475,15 +604,22 @@ export const App: React.FC = () => {
     setNotificationState(permission);
   }, []);
 
-  const handleMoveCard = useCallback(async (cardId: string, targetColumnId: string, position?: string) => {
+  // Reports the outcome so callers only show a card in its new lane (or
+  // announce the move) when the server accepted it; a refusal carries the
+  // server's reason (WIP limit, open blocker, ...).
+  const handleMoveCard = useCallback(async (cardId: string, targetColumnId: string, position?: string): Promise<MoveCardResult> => {
     setBoardActionError(null);
     try {
       await api.moveCard(cardId, targetColumnId, position);
       loadProjectData();
+      return { ok: true };
     } catch (err) {
       const message = err instanceof ApiError ? err.message : 'The card could not be moved.';
       setBoardActionError(`Card move refused: ${message}`);
       console.error('Failed to move card:', err);
+      // Re-sync in case the board was changed by someone else meanwhile.
+      loadProjectData();
+      return { ok: false, message };
     }
   }, [loadProjectData]);
 
@@ -569,7 +705,10 @@ export const App: React.FC = () => {
   const workspaceControllers = useWorkspaceViewControllers({
     navigation: { activeTab, activeViewTitle: ACTIVE_VIEW_TITLE[activeTab], viewFocusVersion },
     board: {
-      data: { boards, board, selectedBoardId, columns, cards, agents, users, currentUser, documents, projectId: selectedProjectId },
+      data: {
+        boards, board, selectedBoardId, columns, cards, agents, users, currentUser, documents, projectId: selectedProjectId,
+        loading: !projectsLoaded || (selectedProjectId !== null && loadedProjectId !== selectedProjectId),
+      },
       requests: { newCard: newCardRequest, openCard: openCardRequest },
       actions: {
         selectBoard: handleSelectBoard, moveCard: handleMoveCard, moveColumn: handleMoveColumn,

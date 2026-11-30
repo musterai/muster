@@ -34,6 +34,68 @@ export function shouldAlertOnCompletion(
   return isCardCompletedEvent(event) && event.actor_id !== currentUserId;
 }
 
+/**
+ * A completion older than this is not announced even when it is new to this
+ * tab — e.g. an SSE replay after a long disconnect. Generous enough to absorb
+ * modest clock skew between server and browser.
+ */
+export const COMPLETION_ALERT_MAX_AGE_MS = 10 * 60 * 1000;
+
+/** True unless the event's timestamp is clearly older than `maxAgeMs`. */
+export function isRecentEvent(
+  event: Pick<Event, 'created_at'>,
+  now: number = Date.now(),
+  maxAgeMs: number = COMPLETION_ALERT_MAX_AGE_MS,
+): boolean {
+  const createdAt = Date.parse(event.created_at);
+  // An unparseable timestamp is not evidence the event is old.
+  if (Number.isNaN(createdAt)) return true;
+  return now - createdAt <= maxAgeMs;
+}
+
+const SEEN_EVENT_LIMIT = 500;
+
+/**
+ * Tracks which events of the selected project this tab has already shown,
+ * so only events that arrive *after* the project's first real load can
+ * trigger an alert. The first load of each project is history: it seeds the
+ * seen-set without alerting. Until that happens nothing is "fresh", so the
+ * empty initial state or a previous project's events never alert.
+ */
+export class ProjectEventTracker {
+  private projectId: string | null = null;
+  private seen = new Set<string>();
+
+  isSeeded(projectId: string): boolean {
+    return this.projectId === projectId;
+  }
+
+  /** Forget the seeded project; the next load seeds history again. */
+  reset(): void {
+    this.projectId = null;
+    this.seen = new Set();
+  }
+
+  /** Record a project's initially loaded events as already seen. */
+  seed(projectId: string, events: readonly Pick<Event, 'id'>[]): void {
+    this.projectId = projectId;
+    this.seen = new Set(events.map((event) => event.id));
+  }
+
+  /** Events not seen before for `projectId`; [] until that project is seeded. */
+  takeFresh<E extends Pick<Event, 'id' | 'project_id'>>(projectId: string | null, events: readonly E[]): E[] {
+    if (!projectId || this.projectId !== projectId) return [];
+    const fresh = events.filter((event) =>
+      !this.seen.has(event.id) && (!event.project_id || event.project_id === projectId));
+    for (const event of events) this.seen.add(event.id);
+    if (this.seen.size > SEEN_EVENT_LIMIT) {
+      // Keep the set bounded to the sliding events window.
+      this.seen = new Set(events.map((event) => event.id));
+    }
+    return fresh;
+  }
+}
+
 /** Build the banner / notification copy from the `completed` event payload. */
 export function completionAlert(
   event: Event,
