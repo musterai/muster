@@ -45,9 +45,25 @@ describe('migration ledger and atomic execution', () => {
     const rows = await db.query<{ id: string; checksum: string; applied_at: string; schema_version: string; tool_version: string }>(
       'SELECT id, checksum, applied_at, schema_version, tool_version FROM schema_migrations ORDER BY id',
     );
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(13);
     expect(rows.every(row => /^[a-f0-9]{64}$/.test(row.checksum))).toBe(true);
     expect(rows.every(row => row.applied_at && row.schema_version === '1' && row.tool_version)).toBe(true);
+  });
+
+  it('creates the relation lookup indexes on hot paths', async () => {
+    const { db } = fixture();
+    await new Migrator(db, builtInMigrations).run();
+    const expected: Array<[string, string]> = [
+      ['comment', 'idx_comment_card_created'],
+      ['card_link', 'idx_card_link_target'],
+      ['card', 'idx_card_claimed_by'],
+      ['card_assignee', 'idx_card_assignee_principal'],
+      ['event', 'idx_event_entity_created'],
+    ];
+    for (const [table, index] of expected) {
+      const rows = await db.query<{ name: string }>(`PRAGMA index_list("${table}")`);
+      expect(rows.map(row => row.name)).toContain(index);
+    }
   });
 
   it('executes trigger bodies, comments, and embedded semicolons through the database parser', async () => {
@@ -142,6 +158,7 @@ describe('migration ledger and atomic execution', () => {
       '010-pagination-indexes.sql',
       '011-workflow-lane-roles.sql',
       '012-kb-read-indexes.sql',
+      '013-relation-lookup-indexes.sql',
     ]);
 
     expect(await db.query<{ name: string }>('PRAGMA table_info("event")'))
