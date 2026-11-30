@@ -403,6 +403,8 @@ export const kbRelationCreateSchema = strictObject({
 export const auditQuerySchema = strictObject({
   actor_id: optionalId,
   action: textSchema(MAX_LABEL).optional(),
+  since: isoDateSchema.optional(),
+  before: isoDateSchema.optional(),
   ...paginationQuery,
 });
 export const eventQuerySchema = strictObject({

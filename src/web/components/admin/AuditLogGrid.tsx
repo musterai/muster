@@ -1,0 +1,154 @@
+// File: src/web/components/admin/AuditLogGrid.tsx
+//
+// The Stramien grid behind the admin audit log. Loaded only through
+// React.lazy from AuditLogPanel, so the grid library and its stylesheet
+// (~85 KB gzip together) stay out of the startup bundle and out of the admin
+// chunk until someone opens the Audit Log tab.
+
+import '@stramien/core/styles.css';
+import './audit-log-grid.css';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  badgeColumn,
+  relativeTimeColumn,
+  StramienGrid,
+  type ColDef,
+  type DetailCellRendererParams,
+  type GridApi,
+} from '@stramien/react';
+import { useTheme } from '../../ThemeContext.js';
+import { AUDIT_ACTION_TONES, formatPayload, type AuditGridRow } from './audit-log-data.js';
+
+export interface AuditLogGridProps {
+  rows: AuditGridRow[];
+  /**
+   * Changes whenever `rows` is replaced rather than extended (new filters, a
+   * refresh). Between resets, rows only grow at the end and the new tail is
+   * added with applyTransaction, so scroll position, sort, search and open
+   * payload panels survive "Load more".
+   */
+  resetKey: number;
+  loading: boolean;
+}
+
+// Stable module-level definitions: the grid compares columnDefs by identity
+// and rebuilds every column when the array changes. With fitColumns the
+// widths are proportions of the grid's width, not pixels.
+const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
+  {
+    ...relativeTimeColumn<AuditGridRow>({ style: 'short' }),
+    field: 'created_at',
+    headerName: 'When',
+    width: 130,
+    minWidth: 110,
+  } as ColDef<AuditGridRow>,
+  {
+    field: 'actor',
+    headerName: 'Actor',
+    width: 170,
+    minWidth: 120,
+    filter: 'text',
+    // "System" already says what it is; only agents need the kind spelled out.
+    cellSubtitle: ({ data }) => (data?.actor_kind === 'agent' ? 'agent' : null),
+  },
+  {
+    ...badgeColumn<AuditGridRow>({ map: AUDIT_ACTION_TONES, defaultTone: 'info' }),
+    field: 'action',
+    headerName: 'Action',
+    width: 210,
+    minWidth: 160,
+  } as ColDef<AuditGridRow>,
+  { field: 'target_type', headerName: 'Target', width: 120, filter: 'set' },
+  {
+    field: 'target_id',
+    headerName: 'Target ID',
+    width: 200,
+    minWidth: 120,
+    cellClass: 'muster-audit-mono',
+  },
+  { field: 'ip', headerName: 'IP', width: 130, cellClass: 'muster-audit-mono' },
+  {
+    colId: 'payload',
+    headerName: 'Payload',
+    hide: true,
+    valueGetter: ({ data }) => (data?.payload ? JSON.stringify(data.payload) : ''),
+  },
+];
+
+const DEFAULT_COL_DEF: Partial<ColDef<AuditGridRow>> = { sortable: true, resizable: true, movable: true };
+
+const INITIAL_SORT = [{ colId: 'created_at', sort: 'desc' as const }];
+
+const CSV_EXPORT = { fileName: 'muster-audit-log.csv', includeHiddenColumns: true };
+
+const GLOBAL_SEARCH = { placeholder: 'Search loaded entries…', showResultCount: true };
+
+export function AuditPayloadDetail({ data }: Pick<DetailCellRendererParams<AuditGridRow>, 'data'>) {
+  return (
+    <div className="muster-audit-detail">
+      <div className="muster-audit-detail-meta">
+        <span>{data.action}</span>
+        <span aria-hidden="true">·</span>
+        <span>{new Date(data.created_at).toLocaleString()}</span>
+        <span aria-hidden="true">·</span>
+        <span className="muster-audit-mono">{data.id}</span>
+      </div>
+      <pre className="muster-audit-payload">{formatPayload(data.payload)}</pre>
+    </div>
+  );
+}
+
+const getRowId = ({ data }: { data: AuditGridRow }) => data.id;
+
+export default function AuditLogGrid({ rows, resetKey, loading }: AuditLogGridProps) {
+  const { theme } = useTheme();
+  const apiRef = useRef<GridApi<AuditGridRow> | null>(null);
+  // The array handed to the grid as rowData. It only changes on a reset;
+  // appended pages go through applyTransaction instead (see resetKey).
+  const [baseRows, setBaseRows] = useState(rows);
+  const applied = useRef({ resetKey, count: rows.length });
+
+  useEffect(() => {
+    const prev = applied.current;
+    const api = apiRef.current;
+    if (prev.resetKey !== resetKey || !api || rows.length < prev.count) {
+      applied.current = { resetKey, count: rows.length };
+      setBaseRows(rows);
+      return;
+    }
+    if (rows.length > prev.count) {
+      api.applyTransaction({ add: rows.slice(prev.count) });
+      applied.current = { resetKey, count: rows.length };
+    }
+  }, [rows, resetKey]);
+
+  const gridStyle = useMemo(() => ({ height: '100%' }), []);
+
+  return (
+    <div className="muster-audit-grid h-full">
+      <StramienGrid<AuditGridRow>
+        style={gridStyle}
+        rowData={baseRows}
+        columnDefs={COLUMN_DEFS}
+        defaultColDef={DEFAULT_COL_DEF}
+        getRowId={getRowId}
+        onGridReady={(e) => {
+          apiRef.current = e.api;
+        }}
+        initialSortModel={INITIAL_SORT}
+        theme={theme.mode}
+        density="compact"
+        globalSearch={GLOBAL_SEARCH}
+        csvExport={CSV_EXPORT}
+        columnChooser
+        fitColumns
+        masterDetail
+        detailRowHeight={260}
+        detailCellRenderer={AuditPayloadDetail}
+        loading={loading && baseRows.length === 0}
+        ariaLabel="Audit log"
+        noRowsMessage="No audit records match these filters."
+      />
+    </div>
+  );
+}
