@@ -31,7 +31,7 @@ async function main() {
   console.log(`[Target Project] ID: ${project.id}, Name: "${project.name}"`);
 
   // 2. Get Agent
-  const agents = await agentService.list(project.id);
+  const agents = await agentService.list();
   const agent = agents[0];
 
   // 3. Get Board Columns

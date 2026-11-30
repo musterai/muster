@@ -1,6 +1,6 @@
 // File: scripts/browser-ui-test.ts
-import { chromium } from 'playwright';
-import AxeBuilder from '@axe-core/playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
+import { AxeBuilder } from '@axe-core/playwright';
 import { fork, ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -153,7 +153,7 @@ async function terminateChild(child: ChildProcess): Promise<void> {
   throw new Error(`Isolated browser server PID ${child.pid ?? 'unknown'} did not exit after SIGTERM/SIGKILL`);
 }
 
-async function assertAccessibleDialog(page: any, accessibleName: string | RegExp) {
+async function assertAccessibleDialog(page: Page, accessibleName: string | RegExp) {
   const dialog = page.getByRole('dialog', { name: accessibleName });
   try {
     await dialog.waitFor({ timeout: 5000 });
@@ -187,7 +187,7 @@ async function assertAccessibleDialog(page: any, accessibleName: string | RegExp
   return dialog;
 }
 
-async function assertPendingDialogIsolation(page: any, label: string) {
+async function assertPendingDialogIsolation(page: Page, label: string) {
   const status = page.getByRole('status').filter({ hasText: `Loading ${label}` });
   await status.waitFor();
   const state = await status.evaluate((element: HTMLElement) => {
@@ -216,7 +216,7 @@ async function assertPendingDialogIsolation(page: any, label: string) {
   return status;
 }
 
-async function assertNestedDialogIsolation(page: any, topDialog: any) {
+async function assertNestedDialogIsolation(page: Page, topDialog: Locator) {
   const state = await topDialog.evaluate((element: HTMLElement) => {
     const scrims = Array.from(document.querySelectorAll<HTMLElement>('.muster-scrim'));
     const topScrim = element.closest<HTMLElement>('.muster-scrim');
@@ -233,7 +233,7 @@ async function assertNestedDialogIsolation(page: any, topDialog: any) {
   }
 }
 
-async function assertNoSeriousAxeViolations(page: any, state: string) {
+async function assertNoSeriousAxeViolations(page: Page, state: string) {
   const results = await new AxeBuilder({ page }).analyze();
   const blockers = results.violations.filter(({ impact }) => impact === 'serious' || impact === 'critical');
   if (blockers.length > 0) {
@@ -250,7 +250,7 @@ async function assertNoSeriousAxeViolations(page: any, state: string) {
 
 type ContrastKind = 'text' | 'non-text' | 'focus';
 
-async function measureRenderedContrast(locator: any, label: string, kind: ContrastKind) {
+async function measureRenderedContrast(locator: Locator, label: string, kind: ContrastKind) {
   return locator.evaluate((element: HTMLElement, { label, kind }: { label: string; kind: ContrastKind }) => {
     type Rgba = { r: number; g: number; b: number; a: number };
     const parse = (value: string): Rgba => {
@@ -297,7 +297,7 @@ async function measureRenderedContrast(locator: any, label: string, kind: Contra
   }, { label, kind });
 }
 
-async function assertRenderedAppearanceContrast(page: any, accountDialog: any) {
+async function assertRenderedAppearanceContrast(page: Page, accountDialog: Locator) {
   await page.evaluate('globalThis.__name = function (target) { return target; };');
   const modes: AppearanceMode[] = ['dark', 'light'];
   const matrix: Array<{ profile: string; mode: AppearanceMode; samples: Awaited<ReturnType<typeof measureRenderedContrast>>[] }> = [];
@@ -384,8 +384,8 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
   serverProcess.stdout?.on('data', captureOutput);
   serverProcess.stderr?.on('data', captureOutput);
 
-  let browser: any = null;
-  let page: any = null;
+  let browser: Browser | null = null;
+  let page: Page | null = null;
   let runFailure: unknown;
   let cleanupFailure: unknown;
   try {
@@ -932,7 +932,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     let cancelledStatus = await assertPendingDialogIsolation(cancelPage, 'Keyboard Shortcuts dialog');
     await cancelPage.keyboard.press('Shift+/');
     await cancelledStatus.waitFor({ state: 'detached' });
-    const cancelledState = await cancelPage.evaluate((trigger: HTMLElement) => {
+    const cancelledState = await cancelPage.evaluate((trigger: HTMLElement | SVGElement | null) => {
       const root = document.getElementById('root');
       return {
         exactFocus: document.activeElement === trigger,
@@ -940,7 +940,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
         activeLabel: document.activeElement instanceof HTMLElement
           ? document.activeElement.getAttribute('aria-label') || document.activeElement.getAttribute('placeholder') || document.activeElement.textContent?.trim().slice(0, 80)
           : null,
-        triggerConnected: trigger.isConnected,
+        triggerConnected: Boolean(trigger?.isConnected),
         rootInert: Boolean(root?.inert),
         rootHidden: root?.getAttribute('aria-hidden'),
         bodyOverflow: document.body.style.overflow,
@@ -979,7 +979,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       throw new Error(`Removed lazy-dialog trigger left stale focus/isolation: ${JSON.stringify(removedTriggerState)}`);
     }
     releaseCancelledChunk();
-    await cancelPage.unroute(shortcutsChunkPattern, { behavior: 'wait' });
+    await cancelPage.unroute(shortcutsChunkPattern);
     await cancelContext.close();
 
     // Invocation order, not chunk completion order, defines modal ownership.
@@ -1069,7 +1069,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       throw new Error('Pending dialog Escape leaked through to its resolved underlying dialog');
     }
     releaseOverlayShortcut();
-    await pendingOverResolvedPage.unroute(shortcutsChunkPattern, { behavior: 'wait' });
+    await pendingOverResolvedPage.unroute(shortcutsChunkPattern);
     await pendingOverResolvedPage.keyboard.press('Escape');
     await resolvedAccount.waitFor({ state: 'detached' });
     const overlayCleanupState = await pendingOverResolvedPage.evaluate(() => {
@@ -1132,7 +1132,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await accountTriggerUnderShortcuts.evaluate((trigger: HTMLButtonElement) => trigger.click());
     const topAccountDialog = await assertAccessibleDialog(page, /Operator|Browser UI Tester/);
     const assertAccountAboveShortcuts = async (phase: string) => {
-      const state = await page.evaluate(() => {
+      const state = await page!.evaluate(() => {
         const shortcuts = document.getElementById('shortcuts-dialog-title')?.closest<HTMLElement>('[role="dialog"]');
         const account = document.getElementById('account-dialog-title')?.closest<HTMLElement>('[role="dialog"]');
         const shortcutsScrim = shortcuts?.closest<HTMLElement>('.muster-scrim');

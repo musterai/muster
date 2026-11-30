@@ -14,6 +14,7 @@ const makeCard = (
   columnId = 'column-1'
 ): Card => ({
   id,
+  key: id,
   column_id: columnId,
   title: id,
   description: null,
@@ -23,6 +24,7 @@ const makeCard = (
   created_at: updatedAt,
   updated_at: updatedAt,
   archived: 0,
+  is_epic: 0,
 });
 
 describe('kanban card arrangement', () => {

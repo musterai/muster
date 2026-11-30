@@ -26,8 +26,8 @@ const board: Board = {
   created_at: '', updated_at: '',
 };
 const columns: Column[] = [
-  { id: 'todo', board_id: board.id, name: 'To Do', position: 'a', wip_limit: null, is_terminal: 0 },
-  { id: 'done', board_id: board.id, name: 'Done', position: 'z', wip_limit: null, is_terminal: 1 },
+  { id: 'todo', board_id: board.id, name: 'To Do', position: 'a', wip_limit: null, workflow_role: null, is_terminal: 0 },
+  { id: 'done', board_id: board.id, name: 'Done', position: 'z', wip_limit: null, workflow_role: null, is_terminal: 1 },
 ];
 const cards: Card[] = [{
   id: 'card-1', key: 'MUS-1', board_id: board.id, column_id: 'todo', title: 'Test card',
@@ -216,7 +216,7 @@ describe('Kanban chrome controller', () => {
       const chrome = useKanbanChromeController({
         boards: [board], board, selectedBoardId: board.id, columns, cards,
         onSelectBoard: selectBoard, onOpenNewBoard: vi.fn(), onOpenNewColumn: vi.fn(),
-        onDeleteBoard: vi.fn(), onRefresh: refresh,
+        onDeleteBoard: vi.fn(), onRefresh: refresh, onEditColumn: vi.fn(),
       });
       latest = chrome;
       handlerSnapshots.push({
@@ -352,10 +352,10 @@ describe('rendered Kanban interaction boundaries', () => {
 
   it('skips empty lanes when navigating horizontally in either direction', async () => {
     const emptyReview: Column = {
-      id: 'review', board_id: board.id, name: 'Review', position: 'm', wip_limit: null, is_terminal: 0,
+      id: 'review', board_id: board.id, name: 'Review', position: 'm', wip_limit: null, workflow_role: null, is_terminal: 0,
     };
     const emptyVerify: Column = {
-      id: 'verify', board_id: board.id, name: 'Verify', position: 'n', wip_limit: null, is_terminal: 0,
+      id: 'verify', board_id: board.id, name: 'Verify', position: 'n', wip_limit: null, workflow_role: null, is_terminal: 0,
     };
     await act(async () => renderBoard(
       vi.fn(),
@@ -374,7 +374,7 @@ describe('rendered Kanban interaction boundaries', () => {
 
   it('uses the rendered keyboard drag boundary for lift, reorder, drop, cancel, and focus', async () => {
     const onMoveCard = vi.fn();
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const cardIndex = this.id === 'kanban-card-card-1' ? 0 : this.id === 'kanban-card-card-2' ? 1 : 0;
       const columnIndex = this.closest?.('#kanban-column-done') ? 1 : 0;
       const left = columnIndex * 320;

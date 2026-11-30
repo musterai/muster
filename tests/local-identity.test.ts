@@ -83,7 +83,7 @@ describe('MUS-81: atomic first-use local identity', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  async function localIdentity(body: unknown): Promise<Response> {
+  async function localIdentity(body: unknown): Promise<globalThis.Response> {
     return fetch(`${baseUrl}/auth/local`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

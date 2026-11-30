@@ -174,7 +174,7 @@ describe('MUS-61: transport-neutral card and agent row scope', () => {
     return createMcpServer({ cardService, agentService } as unknown as Services, { headers: {} } as any, auth) as any;
   }
 
-  async function rest(method: string, pathname: string, body?: unknown): Promise<Response> {
+  async function rest(method: string, pathname: string, body?: unknown): Promise<globalThis.Response> {
     return fetch(`${baseUrl}${pathname}`, {
       method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },

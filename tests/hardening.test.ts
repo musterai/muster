@@ -64,6 +64,7 @@ describe('MUS-30: audit log', () => {
       (req as any).authContext = {
         principal: { kind: 'user', id: 'admin-1' },
         workspace_id: wsId,
+        is_workspace_member: true,
         permissions: ['role.manage', 'workspace.admin'],
         is_operator_override: true,
         role_name: 'owner',

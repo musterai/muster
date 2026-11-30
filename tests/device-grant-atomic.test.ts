@@ -11,7 +11,7 @@ import { createDatabaseAdapter } from '../src/db/factory.js';
 import type { DatabaseAdapter, ExecutionResult } from '../src/db/adapter.js';
 import { Migrator } from '../src/db/migrator.js';
 import { AuditService } from '../src/services/audit.service.js';
-import { DeviceGrantService } from '../src/services/device-grant.service.js';
+import { DeviceGrantService, type PollResult } from '../src/services/device-grant.service.js';
 import { RoleService } from '../src/services/role.service.js';
 import { TokenService } from '../src/services/token.service.js';
 import type { AuthContext } from '../src/shared/auth-context.js';
@@ -205,7 +205,7 @@ describe('MUS-62: device-grant atomicity', () => {
       () => serviceB.poll(grant.device_code),
     ]);
     const errors = [resultA, resultB]
-      .filter((result): result is { ok: false; error: string } => !result.ok)
+      .filter((result): result is Extract<PollResult, { ok: false }> => !result.ok)
       .map(result => result.error)
       .sort();
 

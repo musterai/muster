@@ -35,7 +35,7 @@ describe('transport-neutral application composition', () => {
 
     const delivered: string[] = [];
     const services = createApplicationServices(db, {
-      publishEvent: (event) => delivered.push(`${event.entity_type}:${event.action}`),
+      publishEvent: (event) => { delivered.push(`${event.entity_type}:${event.action}`); },
     });
 
     expect(services.db).toBe(db);

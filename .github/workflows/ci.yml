@@ -5,6 +5,7 @@ on:
     branches: [ main, feat/*, feature/*, rebuild/* ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -60,11 +61,13 @@ jobs:
         # The explicit audit gate below checks both runtime and all dependencies.
         run: npm ci --engine-strict --no-audit
 
-      - name: Run Build (Vite SPA + TypeScript)
+      # build:ui already runs bundle:check after vite build.
+      - name: Run Build (Vite SPA + TypeScript + bundle budget)
         run: npm run build
 
-      - name: Verify Frontend Bundle Budget
-        run: npm run bundle:check
+      # tsc in the build only covers src/; this also checks tests/ and scripts/.
+      - name: Type-Check Source, Tests and Scripts
+        run: npm run typecheck
 
       - name: Verify Browser E2E Failure Cleanup
         run: npm run test:browser-cleanup
@@ -72,8 +75,11 @@ jobs:
       - name: Run Vitest Suite (SQLite + PostgreSQL)
         run: npm test
 
+      # npm test already runs this file; the explicit step fails loudly if the
+      # file is ever deleted (it was missing for a long time while this step
+      # passed vacuously under --passWithNoTests).
       - name: Verify Health Route Unit Test
-        run: npx vitest run tests/health.test.ts --passWithNoTests
+        run: npx vitest run tests/health.test.ts
 
       # Always obtain test results before a registry outage can fail the audit gate.
       - name: Reject High-Severity Dependency Advisories
@@ -94,7 +100,52 @@ jobs:
           audit_with_retries npm run audit:runtime
           audit_with_retries npm run audit
 
+  # The Dockerfile is the production artifact; build it on every push so a
+  # broken base image, apk line or prune step is caught before release. Runs
+  # on the host because the node job containers have no docker CLI. Nothing
+  # is pushed.
+  docker-image:
+    name: Build and Smoke-Test Docker Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Image
+        run: docker build -t muster:ci .
+
+      # The image defaults to enforced auth, which needs a real OIDC issuer.
+      # Boot it in open mode on loopback (the only combination config allows
+      # without OIDC) and probe readiness from inside the container, which
+      # proves native deps, migrations and the HEALTHCHECK URL all work.
+      - name: Smoke-Test Container Startup and Readiness
+        run: |
+          docker run -d --name muster-ci -e MUSTER_AUTH_MODE=open -e MUSTER_HOST=127.0.0.1 muster:ci
+          for _ in $(seq 1 30); do
+            if docker exec muster-ci curl -fsS http://127.0.0.1:6878/api/v1/health/ready; then
+              echo
+              echo "Readiness probe passed."
+              exit 0
+            fi
+            if [ -z "$(docker ps -q --filter name=muster-ci --filter status=running)" ]; then
+              echo "::error::Container exited before becoming ready (exit code $(docker inspect -f '{{.State.ExitCode}}' muster-ci))"
+              docker logs muster-ci
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "::error::Readiness probe did not pass within 60s"
+          docker logs muster-ci
+          exit 1
+
+      - name: Tear Down
+        if: always()
+        run: docker rm -f muster-ci || true
+
   office-proxies:
+    # Heavy real-network suites: run for main, PRs into main and manual
+    # dispatch only, not on every push to a feature branch.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -113,6 +164,9 @@ jobs:
           if-no-files-found: warn
 
   remote-deployment:
+    # Heavy real-network suites: run for main, PRs into main and manual
+    # dispatch only, not on every push to a feature branch.
+    if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:

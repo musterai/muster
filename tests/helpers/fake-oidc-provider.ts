@@ -21,7 +21,7 @@ interface PendingAuthorization {
 }
 
 export class FakeOidcProvider {
-  private server: http.Server;
+  private server!: http.Server;
   public issuer = '';
   private privateKey!: CryptoKey;
   private publicJwk!: jose.JWK;

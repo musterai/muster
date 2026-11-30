@@ -197,6 +197,7 @@ describe('MUS-28: device routes — user_code brute-force rate limiting', () => 
       (req as any).authContext = {
         principal: { kind: 'user', id: 'approver-1' },
         workspace_id: wsId2,
+        is_workspace_member: true,
         permissions: ownerRole.permissions,
         is_operator_override: true,
         role_name: 'owner',
