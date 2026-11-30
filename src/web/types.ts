@@ -11,6 +11,9 @@ export type {
   Card, CardSummary, Column, CardAssignee, Label, DocumentSummary, CardWorkLinkKind, CardWorkLinkProvider, CardWorkLink, CreateCardWorkLink, StoredCardLinkType, CardLinkRelationType, LinkedCardSummary, Document, KnowledgeBase, KBFact, KBFactSummary, KBRelation, KBGraphNode, KBReadScopeInput, KBReadScopeSummary, KBIdentitySummary, KBEntityIdentitySummary, KBSourceSummary, KBFactBrowseSummary, KBFacetBucket, KBBoundedFacet, KBKnowledgeOverview, KBEntityListFilters, KBEntityReference, KBEntityContextOptions, KBEntitySummary, KBEntityCandidate, KBEntityContextNode, ApiToken, CreatedApiToken,
 } from '../shared/types.js';
 
+/** Outcome of a card move; a refusal carries the server's reason. */
+export type MoveCardResult = { ok: true } | { ok: false; message: string };
+
 export interface Project {
   id: string;
   name: string;

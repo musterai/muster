@@ -25,6 +25,7 @@ import {
   Unlink,
   Link2,
   MessageSquare,
+  Lock,
 } from 'lucide-react';
 import { PrincipalChip } from '../PrincipalChip.js';
 import { renderMarkdown } from '../../markdown.js';
@@ -32,9 +33,13 @@ import { CardRelationSection } from './CardRelationSection.js';
 import { WorkLinkSection } from './WorkLinkSection.js';
 import { PRIORITY_BADGE_CLASSES } from '../../utils/card-helpers.js';
 import { AccessibleDialog } from '../AccessibleDialog.js';
+import { activeClaimHolder } from '../../kanban-view.js';
 
 interface CardDetailDrawerProps {
   cardDetails: CardDetails | null;
+  /** Last failed card action, shown inline because the drawer covers the board. */
+  errorMessage?: string | null;
+  onDismissError?: () => void;
   columns: Column[];
   allCards: Card[];
   users: User[];
@@ -65,23 +70,25 @@ interface CardDetailDrawerProps {
   setEditCardColumnId: (v: string) => void;
   setNewCardColumnId: (v: string) => void;
   setIsEditingCard: (v: boolean) => void;
-  onAssignAgent: (agentId: string) => Promise<void>;
-  onUnassignAgent: (agentId: string) => Promise<void>;
+  onAssignAgent: (agentId: string) => Promise<boolean>;
+  onUnassignAgent: (agentId: string) => Promise<boolean>;
   onOpenLinkedDocument: (docId: string) => void;
-  onLinkDocument: (docId: string) => Promise<void>;
-  onUnlinkDocument: (docId: string) => Promise<void>;
-  onLinkCard: (targetCardId: string, relationType: CardLinkRelationType) => Promise<void>;
-  onUnlinkCard: (linkId: string, targetTitle: string) => Promise<void>;
+  onLinkDocument: (docId: string) => Promise<boolean>;
+  onUnlinkDocument: (docId: string) => Promise<boolean>;
+  onLinkCard: (targetCardId: string, relationType: CardLinkRelationType) => Promise<boolean>;
+  onUnlinkCard: (linkId: string, targetTitle: string) => Promise<boolean>;
   onAddWorkLink: (data: { kind: CardWorkLinkKind; provider: CardWorkLinkProvider; url: string; external_ref?: string }) => Promise<void>;
-  onRemoveWorkLink: (linkId: string) => Promise<void>;
+  onRemoveWorkLink: (linkId: string) => Promise<boolean>;
   onOpenCard: (cardId: string) => void;
-  onAddComment: (authorId: string, content: string) => Promise<void>;
-  onUpdateComment: (commentId: string, content: string) => Promise<void>;
-  onDeleteComment: (commentId: string) => Promise<void>;
+  onAddComment: (authorId: string, content: string) => Promise<boolean>;
+  onUpdateComment: (commentId: string, content: string) => Promise<boolean>;
+  onDeleteComment: (commentId: string) => Promise<boolean>;
 }
 
 export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
   cardDetails,
+  errorMessage,
+  onDismissError,
   columns,
   allCards,
   users,
@@ -134,6 +141,13 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
   const [editingCommentText, setEditingCommentText] = useState('');
   const [savingCommentId, setSavingCommentId] = useState<string | null>(null);
 
+  const claimHolderId = cardDetails ? activeClaimHolder(cardDetails) : null;
+  const claimHolderName = claimHolderId
+    ? agents.find((agent) => agent.id === claimHolderId)?.name
+      ?? cardDetails?.assignees.find((assignee) => assignee.id === claimHolderId)?.name
+      ?? claimHolderId
+    : null;
+
   const getPriorityBadge = (priority: string) => {
     const cls = PRIORITY_BADGE_CLASSES[priority] || 'muster-badge-neutral';
     return <span className={`muster-badge ${cls}`}>{priority}</span>;
@@ -141,14 +155,12 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
 
   const handleAssign = async () => {
     if (!assignAgentId) return;
-    await onAssignAgent(assignAgentId);
-    setAssignAgentId('');
+    if (await onAssignAgent(assignAgentId)) setAssignAgentId('');
   };
 
   const handleLinkDoc = async () => {
     if (!linkDocumentId) return;
-    await onLinkDocument(linkDocumentId);
-    setLinkDocumentId('');
+    if (await onLinkDocument(linkDocumentId)) setLinkDocumentId('');
   };
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
@@ -157,8 +169,9 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
     const authorId = currentUser ? currentUser.id : selectedAuthorId;
     if (!authorId) return;
 
-    await onAddComment(authorId, commentText);
-    setCommentText('');
+    // Clear the composer only once the comment is stored; on failure the
+    // text stays so the user can retry, and the error is shown above.
+    if (await onAddComment(authorId, commentText)) setCommentText('');
   };
 
   const canManageComment = (c: CardDetails['comments'][number]) => {
@@ -228,6 +241,15 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                   </span>
                 )}
                 {getPriorityBadge(cardDetails.priority)}
+                {claimHolderName && (
+                  <span
+                    className="muster-badge muster-badge-neutral flex items-center"
+                    title={cardDetails.claim_expires_at ? `Claim expires ${new Date(cardDetails.claim_expires_at).toLocaleString()}` : undefined}
+                  >
+                    <Lock className="w-3 h-3 mr-1" aria-hidden="true" />
+                    Claimed by {claimHolderName}
+                  </span>
+                )}
               </>
             ) : (
               <span className="font-mono text-xs muster-accent font-bold flex items-center">
@@ -267,6 +289,16 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
 
         {/* Drawer Body */}
         <div className="p-5 overflow-y-auto space-y-5 flex-1 font-sans">
+          {errorMessage && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded border border-danger-600/40 bg-danger-950 px-3 py-2 text-xs text-danger-300">
+              <span>{errorMessage}</span>
+              {onDismissError && (
+                <button type="button" className="muster-btn muster-btn-ghost" onClick={onDismissError}>
+                  Dismiss
+                </button>
+              )}
+            </div>
+          )}
           {isEditingCard ? (
             <form
               onSubmit={isCreatingCard ? onCreateCard : onSaveCard}
@@ -597,8 +629,8 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                           onSubmit={async (e) => {
                             e.preventDefault();
                             setSavingCommentId(c.id);
-                            await onUpdateComment(c.id, editingCommentText);
-                            setEditingCommentId(null);
+                            const saved = await onUpdateComment(c.id, editingCommentText);
+                            if (saved) setEditingCommentId(null);
                             setSavingCommentId(null);
                           }}
                           className="space-y-2"

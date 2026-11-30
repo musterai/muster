@@ -11,7 +11,7 @@ import {
 interface WorkLinkSectionProps {
   cardDetails: CardDetails;
   onAddWorkLink: (data: { kind: CardWorkLinkKind; provider: CardWorkLinkProvider; url: string; external_ref?: string }) => Promise<void>;
-  onRemoveWorkLink: (linkId: string) => Promise<void>;
+  onRemoveWorkLink: (linkId: string) => Promise<unknown>;
 }
 
 export const WorkLinkSection: React.FC<WorkLinkSectionProps> = ({

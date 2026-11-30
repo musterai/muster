@@ -1,9 +1,10 @@
 import React from 'react';
 import { Draggable } from '@hello-pangea/dnd';
 import { Card, Column } from '../../types.js';
-import { Layers, Layout, Copy, Check, Edit2, Trash2, GripVertical } from 'lucide-react';
+import { Layers, Layout, Copy, Check, Edit2, Trash2, GripVertical, Lock } from 'lucide-react';
 import { PrincipalChip } from '../PrincipalChip.js';
 import { PRIORITY_BADGE_CLASSES } from '../../utils/card-helpers.js';
+import { activeClaimHolder } from '../../kanban-view.js';
 
 interface CardItemProps {
   card: Card;
@@ -45,6 +46,10 @@ export const CardItem: React.FC<CardItemProps> = ({
     return <span className={`muster-badge ${cls}`}>{priority}</span>;
   };
 
+  const claimHolderId = activeClaimHolder(card);
+  const claimHolderName = claimHolderId
+    ? card.assignees?.find((assignee) => assignee.id === claimHolderId)?.name ?? 'an agent'
+    : null;
   const isEpicRelated = highlightEpicId && (card.id === highlightEpicId || card.parent_epic_id === highlightEpicId);
   const isDimmed = highlightEpicId && !isEpicRelated;
 
@@ -202,6 +207,13 @@ export const CardItem: React.FC<CardItemProps> = ({
               {card.assignees.map((agent) => (
                 <PrincipalChip key={agent.id} name={agent.name} kind={agent.kind} status={agent.status} />
               ))}
+            </div>
+          )}
+
+          {claimHolderName && (
+            <div className="flex items-center gap-1 mb-2 text-[10px] font-sans muster-text-muted" title="This card is claimed; other agents should not start work on it.">
+              <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Claimed by {claimHolderName}</span>
             </div>
           )}
 

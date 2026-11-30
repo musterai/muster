@@ -1,9 +1,9 @@
 // File: src/web/components/KanbanBoard.tsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
-import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CardWorkLinkKind, CardWorkLinkProvider, User, AuthMe } from '../types.js';
+import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CardWorkLinkKind, CardWorkLinkProvider, User, AuthMe, MoveCardResult } from '../types.js';
 import { Layers, ChevronDown, ChevronRight } from 'lucide-react';
-import { api, getLocalProxyToken } from '../api.js';
+import { api, ApiError, getLocalProxyToken } from '../api.js';
 import {
   DONE_LANE_PAGE_SIZE,
   computeReorderedPosition,
@@ -16,7 +16,7 @@ import { CardDetailDrawer } from './kanban/CardDetailDrawer.js';
 import { BoardSettingsDialog } from './kanban/BoardSettingsDialog.js';
 import { KanbanToolbar } from './kanban/KanbanToolbar.js';
 import { MobileLaneSwitcher } from './kanban/MobileLaneSwitcher.js';
-import { buildDisplayColumns, cardMatchesDisplayColumn, resolveCardDrop, resolveTargetColumnId } from '../kanban-view.js';
+import { buildDisplayColumns, canReorderColumns, cardMatchesDisplayColumn, isAggregateBoardView, resolveCardDrop, resolveTargetColumnId } from '../kanban-view.js';
 import { useKanbanChromeController } from '../hooks/useKanbanChromeController.js';
 
 interface KanbanBoardProps {
@@ -31,9 +31,11 @@ interface KanbanBoardProps {
   currentUser: AuthMe['user'] | null;
   documents: Document[];
   projectId: string | null;
+  /** True while the project's first load is still running. */
+  isLoading?: boolean;
   newCardRequest?: { columnId?: string; token: number } | null;
   openCardRequest?: { cardId: string; token: number } | null;
-  onMoveCard: (cardId: string, targetColumnId: string, position?: string) => void;
+  onMoveCard: (cardId: string, targetColumnId: string, position?: string) => Promise<MoveCardResult | void> | MoveCardResult | void;
   onMoveColumn: (columnId: string, position: string) => void;
   onNewCardRequestHandled?: () => void;
   onOpenCardRequestHandled?: () => void;
@@ -42,6 +44,28 @@ interface KanbanBoardProps {
   onDeleteBoard: (boardId: string) => void;
   onOpenDocumentInVault?: (docId: string) => void;
   onRefresh: () => void;
+}
+
+interface CardEditSnapshot {
+  title: string;
+  description: string;
+  priority: Card['priority'];
+  isEpic: boolean;
+  columnId: string;
+}
+
+const snapshotForEdit = (details: CardDetails): CardEditSnapshot => ({
+  title: details.title,
+  description: details.description || '',
+  priority: details.priority,
+  isEpic: !!details.is_epic,
+  columnId: details.column_id,
+});
+
+function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.message) return err.message;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
 }
 
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({
@@ -56,6 +80,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   currentUser,
   documents,
   projectId,
+  isLoading = false,
   newCardRequest,
   openCardRequest,
   onMoveCard,
@@ -70,6 +95,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 }) => {
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [cardDetails, setCardDetails] = useState<CardDetails | null>(null);
+  // Visible feedback for failed card actions (inside the drawer while it is
+  // open, above the board otherwise) instead of console-only errors.
+  const [cardActionError, setCardActionError] = useState<string | null>(null);
+  // The card the user currently wants to see, read synchronously by async
+  // handlers so a late response for a previously opened card is dropped.
+  const selectedCardIdRef = useRef<string | null>(null);
+  const loadedCardIdRef = useRef<string | null>(null);
+  const cardRequestRef = useRef(0);
+  // Card values when editing started; a save sends only fields that differ
+  // from this, so it never overwrites newer server text with stale values.
+  const editBaselineRef = useRef<CardEditSnapshot | null>(null);
   const [copiedKeyCardId, setCopiedKeyCardId] = useState<string | null>(null);
   const [readerDocument, setReaderDocument] = useState<Document | null>(null);
   const [loadingDocumentId, setLoadingDocumentId] = useState<string | null>(null);
@@ -144,18 +180,62 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     setFocusedColumnIdx(visibleCards[0].columnIndex);
   }, [displayColumns, cards, cardDateSortOrder, doneVisibleLimits, columnRoleMap, focusedCardId, focusedColumnIdx]);
 
-  const handleMoveCardWithResolution = async (cardId: string, targetColId: string, position?: string) => {
+  const moveCard = async (cardId: string, targetColumnId: string, position?: string): Promise<MoveCardResult> => {
+    try {
+      const result = await onMoveCard(cardId, targetColumnId, position);
+      return result && result.ok === false ? result : { ok: true };
+    } catch (err) {
+      return { ok: false, message: errorMessage(err, 'The card could not be moved.') };
+    }
+  };
+
+  const handleMoveCardWithResolution = async (cardId: string, targetColId: string, position?: string): Promise<MoveCardResult & { columnId: string }> => {
     const resolvedTargetColId = resolveTargetColumnId(targetColId, cardId, displayColumns, columns, cards, columnRoleMap);
-    await onMoveCard(cardId, resolvedTargetColId, position);
+    const result = await moveCard(cardId, resolvedTargetColId, position);
     const movedCard = cards.find((card) => card.id === cardId);
     const targetColumn = columns.find((column) => column.id === resolvedTargetColId)
       || displayColumns.find((column) => column.id === targetColId);
-    setBoardAnnouncement(`${movedCard?.key || 'Card'} moved to ${targetColumn?.name || 'the selected lane'}.`);
+    // Only announce a move the server accepted; a refused move stays put.
+    setBoardAnnouncement(result.ok
+      ? `${movedCard?.key || 'Card'} moved to ${targetColumn?.name || 'the selected lane'}.`
+      : `${movedCard?.key || 'Card'} was not moved: ${result.message}`);
+    return { ...result, columnId: resolvedTargetColId };
+  };
+
+  const selectCard = (cardId: string | null) => {
+    selectedCardIdRef.current = cardId;
+    setSelectedCardId(cardId);
+  };
+
+  const showCardDetails = (details: CardDetails | null) => {
+    loadedCardIdRef.current = details?.id ?? null;
+    setCardDetails(details);
+  };
+
+  const reportCardError = (action: string, err: unknown) => {
+    console.error(`${action}:`, err);
+    setCardActionError(`${action}: ${errorMessage(err, 'unexpected error')}`);
+  };
+
+  /**
+   * Fetch the card's details and show them only if it is still the open card
+   * and no newer fetch has started; returns null when the result was dropped.
+   */
+  const refreshCardDetails = async (cardId: string): Promise<CardDetails | null> => {
+    const token = ++cardRequestRef.current;
+    const details = await api.getCardDetails(cardId);
+    if (token !== cardRequestRef.current || selectedCardIdRef.current !== cardId) return null;
+    showCardDetails(details);
+    return details;
   };
 
   const closeCardModal = () => {
-    setSelectedCardId(null);
-    setCardDetails(null);
+    selectCard(null);
+    // Invalidate in-flight detail fetches so a late one cannot reopen it.
+    cardRequestRef.current += 1;
+    showCardDetails(null);
+    setCardActionError(null);
+    editBaselineRef.current = null;
     setIsEditingCard(false);
     setIsCreatingCard(false);
     setNewCardColumnId('');
@@ -184,6 +264,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       // The drag sensor owns its keyboard sequence. Avoid letting board APG
       // navigation steal focus after a lifted card handles an arrow/drop key.
       if (e.defaultPrevented) return;
+      // Board shortcuts are bare keys. Cmd/Ctrl/Alt combinations belong to
+      // the browser and OS (copy, delete-word, ...), never to the board.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeElement = document.activeElement;
       const isInsideModal = activeElement instanceof HTMLElement
         && Boolean(activeElement.closest('[role="dialog"][aria-modal="true"]'));
@@ -384,31 +467,63 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     }
   }, [openCardRequest, onOpenCardRequestHandled]);
 
+  const startEditingFrom = (details: CardDetails) => {
+    const snapshot = snapshotForEdit(details);
+    editBaselineRef.current = snapshot;
+    setEditCardTitle(snapshot.title);
+    setEditCardDescription(snapshot.description);
+    setEditCardPriority(snapshot.priority);
+    setEditCardIsEpic(snapshot.isEpic);
+    setEditCardColumnId(snapshot.columnId);
+    setIsEditingCard(true);
+  };
+
   const handleOpenCard = async (cardId: string, isEdit = false) => {
-    setSelectedCardId(cardId);
+    const switching = loadedCardIdRef.current !== cardId;
+    selectCard(cardId);
     setIsCreatingCard(false);
-    setIsEditingCard(isEdit);
+    if (switching) {
+      setCardActionError(null);
+      // Never show an edit form for the previous card while this one loads.
+      setIsEditingCard(false);
+    } else if (!isEdit) {
+      setIsEditingCard(false);
+    }
     try {
-      const details = await api.getCardDetails(cardId);
-      setCardDetails(details);
-      if (isEdit) {
-        setEditCardTitle(details.title);
-        setEditCardDescription(details.description || '');
-        setEditCardPriority(details.priority);
-        setEditCardIsEpic(!!details.is_epic);
-        setEditCardColumnId(details.column_id);
-      }
+      const details = await refreshCardDetails(cardId);
+      if (!details) return;
+      if (isEdit) startEditingFrom(details);
     } catch (err) {
-      console.error('Failed to load card details:', err);
+      if (selectedCardIdRef.current === cardId) reportCardError('Could not open card', err);
     }
   };
+
+  // Keep the open card current: every project reload (SSE event, poll,
+  // mutation) delivers a new `cards` array, so refetch the open card's
+  // details then. Edit fields and comment drafts live in separate state and
+  // are not touched; only the displayed server data changes.
+  useEffect(() => {
+    const cardId = selectedCardIdRef.current;
+    if (!cardId || isCreatingCard || loadedCardIdRef.current !== cardId) return;
+    refreshCardDetails(cardId).catch((err) => {
+      if (selectedCardIdRef.current !== cardId) return;
+      if (err instanceof ApiError && err.status === 404) {
+        closeCardModal();
+        setCardActionError('The open card was deleted.');
+      }
+      // Other failures are transient; the next reload retries.
+    });
+  }, [cards]);
 
   const handleOpenNewCardForm = (colId?: string) => {
     const targetColId = colId || columns[0]?.id;
     if (!targetColId) return;
 
-    setSelectedCardId(null);
-    setCardDetails(null);
+    selectCard(null);
+    cardRequestRef.current += 1;
+    showCardDetails(null);
+    setCardActionError(null);
+    editBaselineRef.current = null;
     setIsCreatingCard(true);
     setIsEditingCard(true);
     setNewCardColumnId(targetColId);
@@ -420,39 +535,63 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
   const handleStartEditingCard = () => {
     if (!cardDetails) return;
-    setEditCardTitle(cardDetails.title);
-    setEditCardDescription(cardDetails.description || '');
-    setEditCardPriority(cardDetails.priority);
-    setEditCardIsEpic(!!cardDetails.is_epic);
-    setEditCardColumnId(cardDetails.column_id);
-    setIsEditingCard(true);
+    startEditingFrom(cardDetails);
   };
 
   const handleSaveCard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cardDetails || !editCardTitle.trim()) return;
+    const cardId = cardDetails.id;
+    const baseline = editBaselineRef.current ?? snapshotForEdit(cardDetails);
 
+    // Send only what the user changed. An empty description is sent as ''
+    // so clearing it actually clears it.
+    const changes: Partial<Card> = {};
+    const title = editCardTitle.trim();
+    const description = editCardDescription.trim();
+    if (title !== baseline.title.trim()) changes.title = title;
+    if (description !== baseline.description.trim()) changes.description = description;
+    if (editCardPriority !== baseline.priority) changes.priority = editCardPriority;
+    if (editCardIsEpic !== baseline.isEpic) changes.is_epic = editCardIsEpic ? 1 : 0;
+    const columnChanged = editCardColumnId !== baseline.columnId && editCardColumnId !== cardDetails.column_id;
+
+    setCardActionError(null);
     try {
-      const updated = await api.updateCard(cardDetails.id, {
-        title: editCardTitle.trim(),
-        description: editCardDescription.trim() || undefined,
-        priority: editCardPriority,
-        is_epic: editCardIsEpic ? 1 : 0,
-        column_id: editCardColumnId !== cardDetails.column_id ? editCardColumnId : undefined,
-      });
-
-      setCardDetails((prev) => (prev ? { ...prev, ...updated } : null));
-      setIsEditingCard(false);
-      onRefresh();
+      if (Object.keys(changes).length > 0) {
+        const updated = await api.updateCard(cardId, changes);
+        if (selectedCardIdRef.current === cardId) {
+          setCardDetails((prev) => (prev && prev.id === cardId ? { ...prev, ...updated } : prev));
+        }
+      }
     } catch (err) {
-      console.error('Failed to update card:', err);
+      // Stay in edit mode so the user's text is not lost.
+      reportCardError('Could not save card', err);
+      return;
     }
+    if (columnChanged) {
+      // The update endpoint ignores column_id; lane changes go through the
+      // move endpoint so WIP limits and blockers are enforced and reported.
+      const result = await handleMoveCardWithResolution(cardId, editCardColumnId);
+      if (!result.ok) {
+        setCardActionError(`Card move refused: ${result.message}`);
+        // The text fields were saved; a retry should only resend the move.
+        editBaselineRef.current = {
+          ...baseline, title, description, priority: editCardPriority, isEpic: editCardIsEpic,
+        };
+        onRefresh();
+        return;
+      }
+    }
+    editBaselineRef.current = null;
+    if (selectedCardIdRef.current === cardId) setIsEditingCard(false);
+    onRefresh();
   };
 
   const handleCreateCard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editCardTitle.trim() || !newCardColumnId) return;
 
+    setCardActionError(null);
     try {
       const newCard = await api.createCard(newCardColumnId, {
         title: editCardTitle.trim(),
@@ -465,7 +604,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       onRefresh();
       handleOpenCard(newCard.id);
     } catch (err) {
-      console.error('Failed to create card:', err);
+      // Keep the form open with the user's input.
+      reportCardError('Could not create card', err);
     }
   };
 
@@ -474,10 +614,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
     try {
       await api.deleteCard(cardId);
-      closeCardModal();
+      if (selectedCardIdRef.current === cardId) closeCardModal();
       onRefresh();
     } catch (err) {
-      console.error('Failed to delete card:', err);
+      reportCardError('Could not delete card', err);
     }
   };
 
@@ -488,53 +628,40 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     setTimeout(() => setCopiedKeyCardId(null), 2000);
   };
 
-  const handleAssignAgent = async (agentId: string) => {
-    if (!cardDetails) return;
+  /**
+   * Run a mutation on the open card, then refresh it. Returns false (after
+   * showing the error) when the mutation failed, so callers keep their input.
+   */
+  const runCardMutation = async (action: string, mutate: (cardId: string) => Promise<unknown>): Promise<boolean> => {
+    if (!cardDetails) return false;
+    const cardId = cardDetails.id;
+    setCardActionError(null);
     try {
-      await api.assignCard(cardDetails.id, agentId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
+      await mutate(cardId);
     } catch (err) {
-      console.error('Failed to assign agent:', err);
+      reportCardError(action, err);
+      return false;
     }
+    try {
+      await refreshCardDetails(cardId);
+    } catch (err) {
+      console.error('Failed to refresh card details:', err);
+    }
+    onRefresh();
+    return true;
   };
 
-  const handleUnassignAgent = async (agentId: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.unassignCard(cardDetails.id, agentId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to unassign agent:', err);
-    }
-  };
+  const handleAssignAgent = (agentId: string) =>
+    runCardMutation('Could not assign card', (cardId) => api.assignCard(cardId, agentId));
 
-  const handleLinkDocument = async (docId: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.linkDocument(cardDetails.id, docId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to link document:', err);
-    }
-  };
+  const handleUnassignAgent = (agentId: string) =>
+    runCardMutation('Could not unassign card', (cardId) => api.unassignCard(cardId, agentId));
 
-  const handleUnlinkDocument = async (docId: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.unlinkDocument(cardDetails.id, docId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to unlink document:', err);
-    }
-  };
+  const handleLinkDocument = (docId: string) =>
+    runCardMutation('Could not link document', (cardId) => api.linkDocument(cardId, docId));
+
+  const handleUnlinkDocument = (docId: string) =>
+    runCardMutation('Could not unlink document', (cardId) => api.unlinkDocument(cardId, docId));
 
   const handleOpenLinkedDocument = async (docId: string) => {
     setLoadingDocumentId(docId);
@@ -542,91 +669,44 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       const fullDoc = await api.getDocumentDetails(docId);
       setReaderDocument(fullDoc);
     } catch (err) {
-      console.error('Failed to load document content:', err);
+      reportCardError('Could not open document', err);
     } finally {
       setLoadingDocumentId(null);
     }
   };
 
-  const handleLinkCard = async (targetCardId: string, relationType: CardLinkRelationType) => {
-    if (!cardDetails) return;
-    try {
-      await api.linkCard(cardDetails.id, targetCardId, relationType);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to link card:', err);
-    }
-  };
+  const handleLinkCard = (targetCardId: string, relationType: CardLinkRelationType) =>
+    runCardMutation('Could not link card', (cardId) => api.linkCard(cardId, targetCardId, relationType));
 
-  const handleUnlinkCard = async (linkId: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.unlinkCard(cardDetails.id, linkId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to unlink card:', err);
-    }
-  };
+  const handleUnlinkCard = (linkId: string) =>
+    runCardMutation('Could not unlink card', (cardId) => api.unlinkCard(cardId, linkId));
 
   const handleAddWorkLink = async (data: { kind: CardWorkLinkKind; provider: CardWorkLinkProvider; url: string; external_ref?: string }) => {
     if (!cardDetails) return;
-    await api.addWorkLink(cardDetails.id, data);
-    const updated = await api.getCardDetails(cardDetails.id);
-    setCardDetails(updated);
+    const cardId = cardDetails.id;
+    // WorkLinkSection shows this error inline, so let it propagate.
+    await api.addWorkLink(cardId, data);
+    try {
+      await refreshCardDetails(cardId);
+    } catch (err) {
+      console.error('Failed to refresh card details:', err);
+    }
     onRefresh();
   };
 
-  const handleRemoveWorkLink = async (linkId: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.removeWorkLink(cardDetails.id, linkId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to remove work link:', err);
-    }
-  };
+  const handleRemoveWorkLink = (linkId: string) =>
+    runCardMutation('Could not remove work link', (cardId) => api.removeWorkLink(cardId, linkId));
 
-  const handleAddComment = async (authorId: string, content: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.addComment(cardDetails.id, authorId, content);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to add comment:', err);
-    }
-  };
+  const handleAddComment = (authorId: string, content: string) =>
+    runCardMutation('Could not add comment', (cardId) => api.addComment(cardId, authorId, content));
 
-  const handleUpdateComment = async (commentId: string, content: string) => {
-    if (!cardDetails) return;
-    try {
-      await api.updateComment(cardDetails.id, commentId, content);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to update comment:', err);
-    }
-  };
+  const handleUpdateComment = (commentId: string, content: string) =>
+    runCardMutation('Could not update comment', (cardId) => api.updateComment(cardId, commentId, content));
 
   const handleDeleteComment = async (commentId: string) => {
-    if (!cardDetails) return;
-    if (!confirm('Are you sure you want to delete this comment?')) return;
-    try {
-      await api.deleteComment(cardDetails.id, commentId);
-      const updated = await api.getCardDetails(cardDetails.id);
-      setCardDetails(updated);
-      onRefresh();
-    } catch (err) {
-      console.error('Failed to delete comment:', err);
-    }
+    if (!cardDetails) return false;
+    if (!confirm('Are you sure you want to delete this comment?')) return false;
+    return runCardMutation('Could not delete comment', (cardId) => api.deleteComment(cardId, commentId));
   };
 
   const handleDeleteColumn = async (colId: string) => {
@@ -635,7 +715,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       setEditingColumn(null);
       onRefresh();
     } catch (err) {
-      console.error('Failed to delete column:', err);
+      reportCardError('Could not delete column', err);
     }
   };
 
@@ -645,6 +725,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
 
     if (type === 'COLUMN') {
+      if (!canReorderColumns(selectedBoardId, board)) return;
       const newPos = computeReorderedPosition(
         columns,
         source.index,
@@ -669,17 +750,32 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   };
 
   if (!board) {
-    return (
+    return isLoading ? (
+      <div role="status" className="flex-1 flex items-center justify-center p-8 muster-text-muted text-sm font-sans">
+        Loading board…
+      </div>
+    ) : (
       <div className="flex-1 flex items-center justify-center p-8 muster-text-muted text-sm font-sans">
         Select a board to view tasks.
       </div>
     );
   }
 
+  const columnsReorderable = canReorderColumns(selectedBoardId, board);
+  const drawerOpen = Boolean(cardDetails || isCreatingCard);
+
   return (
     <section className="flex-1 flex flex-col h-full min-h-0 font-sans space-y-4" aria-labelledby="kanban-board-heading">
       <h2 id="kanban-board-heading" className="sr-only">{board.name} Kanban board</h2>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{boardAnnouncement}</div>
+      {cardActionError && !drawerOpen && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded border border-danger-600/40 bg-danger-950 px-3 py-2 text-xs text-danger-300">
+          <span>{cardActionError}</span>
+          <button type="button" className="muster-btn muster-btn-ghost" onClick={() => setCardActionError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
       <KanbanToolbar
         controller={{
           ...chrome.toolbar,
@@ -709,7 +805,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                   );
 
                   return (
-                    <Draggable key={column.id} draggableId={column.id} index={colIdx}>
+                    <Draggable
+                      key={column.id}
+                      draggableId={column.id}
+                      index={colIdx}
+                      isDragDisabled={!columnsReorderable}
+                    >
                       {(colDragProvided) => (
                         <KanbanColumn
                           column={column}
@@ -723,7 +824,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                           doneVisibleLimit={doneLimit}
                           columnDragProvided={colDragProvided}
                           highlightEpicId={hoveredEpicId}
-                          showBoardName={selectedBoardId === 'all' || board?.id === 'all'}
+                          showBoardName={isAggregateBoardView(selectedBoardId, board)}
                           showParentEpic
                           onOpenNewCardForm={handleOpenNewCardForm}
                           onEditColumnSettings={setEditingColumn}
@@ -731,7 +832,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                           onOpenCard={handleOpenCard}
                           onCopyKey={handleCopyKey}
                           onDeleteCard={handleDeleteCard}
-                          onMoveCard={async (cId, tId) => handleMoveCardWithResolution(cId, tId)}
+                          onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
                           onSetDoneVisibleLimit={(cId, limit) =>
                             setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
                           }
@@ -852,7 +953,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                     innerRef: () => {},
                                   }}
                                   droppableId={`${column.id}:::${epic.id}`}
-                                  showBoardName={selectedBoardId === 'all' || board?.id === 'all'}
+                                  showBoardName={isAggregateBoardView(selectedBoardId, board)}
                                   showParentEpic={false}
                                   onOpenNewCardForm={handleOpenNewCardForm}
                                   onEditColumnSettings={setEditingColumn}
@@ -860,7 +961,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                   onOpenCard={handleOpenCard}
                                   onCopyKey={handleCopyKey}
                                   onDeleteCard={handleDeleteCard}
-                                  onMoveCard={async (cId, tId) => handleMoveCardWithResolution(cId, tId)}
+                                  onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
                                   onSetDoneVisibleLimit={(cId, limit) =>
                                     setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
                                   }
@@ -910,7 +1011,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                 innerRef: () => {},
                               }}
                               droppableId={`${column.id}:::unparented`}
-                              showBoardName={selectedBoardId === 'all' || board?.id === 'all'}
+                              showBoardName={isAggregateBoardView(selectedBoardId, board)}
                               showParentEpic={false}
                               onOpenNewCardForm={handleOpenNewCardForm}
                               onEditColumnSettings={setEditingColumn}
@@ -918,7 +1019,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                               onOpenCard={handleOpenCard}
                               onCopyKey={handleCopyKey}
                               onDeleteCard={handleDeleteCard}
-                              onMoveCard={async (cId, tId) => handleMoveCardWithResolution(cId, tId)}
+                              onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
                               onSetDoneVisibleLimit={(cId, limit) =>
                                 setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
                               }
@@ -937,9 +1038,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       )}
 
       {/* Card Details / Drawer Modal */}
-      {(cardDetails || isCreatingCard) && (
+      {drawerOpen && (
         <CardDetailDrawer
+          // Remount per card so composer drafts never carry over to another card.
+          key={cardDetails?.id ?? 'new-card'}
           cardDetails={cardDetails}
+          errorMessage={cardActionError}
+          onDismissError={() => setCardActionError(null)}
           columns={columns}
           allCards={cards}
           users={users}
@@ -959,8 +1064,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           onClose={closeCardModal}
           onCopyKey={handleCopyKey}
           onMoveCard={async (cId, tId) => {
-            onMoveCard(cId, tId);
-            setCardDetails((prev) => (prev ? { ...prev, column_id: tId } : null));
+            setCardActionError(null);
+            const result = await handleMoveCardWithResolution(cId, tId);
+            if (!result.ok) {
+              // The lane select is controlled by cardDetails.column_id, so it
+              // snaps back to the real lane; say why the move was refused.
+              setCardActionError(`Card move refused: ${result.message}`);
+              return;
+            }
+            setCardDetails((prev) => (prev && prev.id === cId ? { ...prev, column_id: result.columnId } : prev));
           }}
           onStartEditingCard={handleStartEditingCard}
           onDeleteCard={handleDeleteCard}
