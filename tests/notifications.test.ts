@@ -7,6 +7,9 @@ import {
   completionAlert,
   fireBrowserNotification,
   requestNotificationPermission,
+  isRecentEvent,
+  ProjectEventTracker,
+  COMPLETION_ALERT_MAX_AGE_MS,
 } from '../src/web/notifications.js';
 import type { Event } from '../src/web/types.js';
 
@@ -181,5 +184,53 @@ describe('requestNotificationPermission', () => {
     });
     vi.stubGlobal('Notification', { permission: 'default', request });
     await expect(requestNotificationPermission()).resolves.toBe('default');
+  });
+});
+
+describe('ProjectEventTracker', () => {
+  const history = [makeEvent({ id: 'old_1' }), makeEvent({ id: 'old_2' })];
+
+  it('treats nothing as fresh before the project\'s first real load', () => {
+    const tracker = new ProjectEventTracker();
+    // The initial empty state and a not-yet-seeded project never alert.
+    expect(tracker.takeFresh('proj_1', [])).toEqual([]);
+    expect(tracker.takeFresh('proj_1', history)).toEqual([]);
+  });
+
+  it('seeds history from the first load and reports only later events', () => {
+    const tracker = new ProjectEventTracker();
+    tracker.seed('proj_1', history);
+    expect(tracker.takeFresh('proj_1', history)).toEqual([]);
+    const live = makeEvent({ id: 'new_1' });
+    expect(tracker.takeFresh('proj_1', [live, ...history]).map((e) => e.id)).toEqual(['new_1']);
+    // Already reported: not fresh a second time.
+    expect(tracker.takeFresh('proj_1', [live, ...history])).toEqual([]);
+  });
+
+  it('requires a new seed after switching project, so old events never alert', () => {
+    const tracker = new ProjectEventTracker();
+    tracker.seed('proj_1', history);
+    const otherHistory = [makeEvent({ id: 'b_old', project_id: 'proj_2' })];
+    expect(tracker.isSeeded('proj_2')).toBe(false);
+    expect(tracker.takeFresh('proj_2', otherHistory)).toEqual([]);
+    tracker.seed('proj_2', otherHistory);
+    expect(tracker.takeFresh('proj_2', otherHistory)).toEqual([]);
+  });
+
+  it('ignores events that belong to another project', () => {
+    const tracker = new ProjectEventTracker();
+    tracker.seed('proj_1', []);
+    expect(tracker.takeFresh('proj_1', [makeEvent({ id: 'x', project_id: 'proj_2' })])).toEqual([]);
+  });
+});
+
+describe('isRecentEvent', () => {
+  const now = Date.parse('2026-11-30T12:00:00Z');
+  it('accepts recent events and rejects ones older than the window', () => {
+    expect(isRecentEvent({ created_at: '2026-11-30T11:59:00Z' }, now)).toBe(true);
+    expect(isRecentEvent({ created_at: new Date(now - COMPLETION_ALERT_MAX_AGE_MS - 1).toISOString() }, now)).toBe(false);
+  });
+  it('does not suppress an event with an unparseable timestamp', () => {
+    expect(isRecentEvent({ created_at: 'not a date' }, now)).toBe(true);
   });
 });
