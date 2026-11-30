@@ -47,7 +47,8 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
     flex: 1,
     minWidth: 140,
     filter: 'text',
-    cellSubtitle: ({ data }) => (data && data.actor_kind !== 'user' ? data.actor_kind : null),
+    // "System" already says what it is; only agents need the kind spelled out.
+    cellSubtitle: ({ data }) => (data?.actor_kind === 'agent' ? 'agent' : null),
   },
   {
     ...badgeColumn<AuditGridRow>({ map: AUDIT_ACTION_TONES, defaultTone: 'info' }),
