@@ -17,6 +17,7 @@ import type { EventService } from './event.service.js';
 import type { CardAccessPolicy } from './card-access.policy.js';
 import type { CardLanePolicy } from './card-lane.policy.js';
 import type { CardRecordQueries } from './card-record.queries.js';
+import { assertClaimPermitsMutation, CLAIM_RELEASE_SQL } from './card-claim.guard.js';
 
 const MAX_MOVE_RETRIES = 3;
 const MOVE_RETRY_DELAY_MS = 10;
@@ -114,6 +115,8 @@ export class CardMoveOperations {
           if (tx.dialect === 'postgres' && existing.column_id !== initial.column_id) {
             throw new MoveRetryError();
           }
+          const claimOverride = await assertClaimPermitsMutation(tx, existing, actorId, options, 'move');
+          if (claimOverride) overrideRules.push(claimOverride);
           const targetColumnId = data.target_column_id ?? existing.column_id;
           // Both sides of a cross-board move must be classified. A target-only
           // check would let a card escape a legacy/ambiguous source board by
@@ -194,8 +197,11 @@ export class CardMoveOperations {
           }
 
           const updatedAt = new Date().toISOString();
+          // Finished work has nobody "working on it": a terminal lane ends the
+          // lease (assignees are kept — see card-claim.guard.ts).
+          const releasesClaim = capacity.workflow_role === 'terminal' && existing.claimed_by !== null;
           await tx.execute(
-            'UPDATE card SET column_id = ?, position = ?, updated_at = ? WHERE id = ?',
+            `UPDATE card SET column_id = ?, position = ?, updated_at = ?${releasesClaim ? `, ${CLAIM_RELEASE_SQL}` : ''} WHERE id = ?`,
             [targetColumnId, position, updatedAt, cardId],
           );
 
@@ -214,6 +220,16 @@ export class CardMoveOperations {
                 position,
               },
             }, tx);
+            if (releasesClaim) {
+              await this.eventService.create({
+                project_id: projectId,
+                entity_type: 'card',
+                entity_id: cardId,
+                action: 'claim_released',
+                actor_id: actorId,
+                payload: { previously_claimed_by: existing.claimed_by, reason: 'terminal_lane' },
+              }, tx);
+            }
             if (isColumnChange && capacity.workflow_role === 'terminal') {
               await this.eventService.create({
                 project_id: projectId,

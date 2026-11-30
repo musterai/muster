@@ -75,6 +75,7 @@ export class CardAssignmentOperations {
     idOrKey: string,
     agentId: string,
     auth: AuthContext = OPEN_AUTH_CONTEXT,
+    actorId?: string,
   ): Promise<void> {
     await this.db.transaction(async tx => {
       const cardId = config.auth.mode === 'enforced'
@@ -83,10 +84,24 @@ export class CardAssignmentOperations {
       await assertResourcesWorkspace(tx, auth, [['card', cardId], ['agent', agentId]]);
       await assertResourcesShareWorkspace(tx, [['card', cardId], ['agent', agentId]]);
       await assertAgentSelectorScope(tx, agentId, auth, 'card.assign_others');
-      await tx.execute(
+      const result = await tx.execute(
         'DELETE FROM card_assignee WHERE card_id = ? AND principal_id = ?',
         [cardId, agentId],
       );
+      if (this.eventService && result.changes > 0) {
+        const card = await this.records.requireCard(cardId, tx);
+        const projectId = await this.records.projectIdForColumn(card.column_id, tx);
+        if (projectId) {
+          await this.eventService.create({
+            project_id: projectId,
+            entity_type: 'card',
+            entity_id: cardId,
+            action: 'unassigned',
+            actor_id: actorId,
+            payload: { agent_id: agentId },
+          }, tx);
+        }
+      }
     });
   }
 
@@ -201,12 +216,23 @@ export class CardAssignmentOperations {
     ttlSeconds: number = DEFAULT_CLAIM_TTL_SECONDS,
   ): Promise<void> {
     const expiresIso = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+    // A heartbeat keeps live work alive; it must not resurrect leases on
+    // archived or finished cards (those are released, but older rows may
+    // still carry a stale claim from before release-on-terminal existed).
     await this.db.execute(
-      'UPDATE card SET claim_expires_at = ? WHERE claimed_by = ?',
+      `UPDATE card SET claim_expires_at = ?
+       WHERE claimed_by = ?
+         AND archived = 0
+         AND column_id NOT IN (SELECT id FROM "column" WHERE workflow_role = 'terminal')`,
       [expiresIso, agentId],
     );
   }
 
+  /**
+   * Sweeper for lapsed leases. Clears the claim columns only: the expired
+   * holder stays in card_assignee because assignment ("whose card is this")
+   * is durable, while a claim only means "actively being worked right now".
+   */
   async releaseExpiredLeases(adapter?: DatabaseAdapter): Promise<string[]> {
     if (!adapter) {
       return this.db.transaction(tx => this.releaseExpiredLeases(tx));
