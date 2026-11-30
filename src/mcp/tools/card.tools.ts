@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { mcpCardCreateInputSchema } from '../../shared/card-input-schema.js';
+import { ValidationError } from '../../shared/errors.js';
 import {
   attributedAgentIdSchema,
   cardReferenceSchema,
@@ -70,6 +71,9 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
   }));
 
   server.registerTool('move_card', { inputSchema: moveCardInputSchema }, withPermission('move_card', auth, async ({ card_id, target_column_id, position, operator_override }) => {
+    if (target_column_id === undefined && position === undefined) {
+      throw new ValidationError('target_column_id or position is required');
+    }
     const details = await services.cardService.move(card_id, { target_column_id, position }, resolveActor(auth), {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
@@ -79,7 +83,7 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
   server.tool('claim_card', {
     card_id: cardReferenceSchema,
     agent_id: z.string().describe('Required — the principal/agent ID claiming the card. This also records the assignee and work lease. After a successful claim, call move_card to advance it to the next active-work lane selected by board role and position.'),
-    ttl_seconds: z.number().optional().describe('Lease duration in seconds; defaults to 600 (10 minutes)'),
+    ttl_seconds: z.number().int().min(1).max(86_400).optional().describe('Lease duration in seconds; defaults to 600 (10 minutes)'),
     operator_override: z.boolean().optional().describe('Explicitly bypass blocker rules when the authenticated caller has operator override authority'),
   }, withPermission('claim_card', auth, async ({ card_id, agent_id, ttl_seconds, operator_override }) => {
     const result = await services.cardService.claim(card_id, agent_id, ttl_seconds, resolveActor(auth) || agent_id, {

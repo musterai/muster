@@ -40,7 +40,7 @@ export const isoDateSchema = z.string()
   }, 'must be a valid ISO date or datetime');
 
 const strictObject = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
-const nonEmptyUpdate = <T extends z.AnyZodObject>(schema: T) => schema.refine(value => Object.keys(value).length > 0, {
+const nonEmptyUpdate = <T extends z.ZodObject>(schema: T) => schema.refine(value => Object.keys(value).length > 0, {
   message: 'at least one field is required',
 });
 
@@ -64,7 +64,7 @@ const optionalQueryText = z.preprocess(
   textSchema(MAX_QUERY).optional(),
 );
 
-const metadataSchema = z.record(z.unknown()).refine((value) => JSON.stringify(value).length <= 100_000, {
+const metadataSchema = z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 100_000, {
   message: 'metadata is too large',
 });
 
@@ -298,7 +298,7 @@ export const kbSearchQuerySchema = strictObject({
   ...paginationQuery,
 });
 export const kbGraphQuerySchema = strictObject({ kb_id: optionalId, project_id: optionalId, ...paginationQuery });
-const requireKBReadScope = <T extends z.AnyZodObject>(schema: T) => schema.refine(
+const requireKBReadScope = <T extends z.ZodObject>(schema: T) => schema.refine(
   value => Boolean(value.kb_id) !== Boolean(value.project_id),
   { message: 'exactly one of kb_id or project_id is required' },
 );

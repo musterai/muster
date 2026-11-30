@@ -194,7 +194,7 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     name: z.string(),
     type: z.string().optional(),
     identifier: z.string().optional(),
-    metadata: z.record(z.unknown()).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
     agent_id: z.string().optional(),
   }, withPermission('upsert_kb_entity', auth, async (args) => {
     const actorId = resolveActor(auth);
@@ -224,7 +224,7 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     name: z.string().optional(),
     type: z.string().optional(),
     identifier: z.string().optional(),
-    metadata: z.record(z.unknown()).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
     agent_id: z.string().optional(),
   }, withPermission('update_kb_entity', auth, async ({ entity_id, ...data }) => {
     const actorId = resolveActor(auth);

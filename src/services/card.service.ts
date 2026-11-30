@@ -269,7 +269,7 @@ export class CardService {
       [idOrKey, idOrKey],
     );
     const card = cardRows[0];
-    if (!card) throw new NotFoundError('Resource not found');
+    if (!card) throw new NotFoundError(`Card ${idOrKey} not found`);
     await assertResourceWorkspace(db, auth, 'card', card.id);
 
     const id = card.id;

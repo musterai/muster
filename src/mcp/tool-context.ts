@@ -21,9 +21,7 @@ export const moveCardInputSchema = z.object({
   target_column_id: z.string().min(1).optional(),
   position: z.string().max(256).regex(/^(?:[a-z]+|0[a-z]+)$/).optional(),
   operator_override: z.boolean().optional().describe('Explicitly bypass card WIP and blocker rules when the authenticated caller has operator override authority'),
-}).strict().refine((value) => value.target_column_id !== undefined || value.position !== undefined, {
-  message: 'target_column_id or position is required',
-});
+}).strict();
 
 export function attributedAgentIdSchema() {
   return config.auth.mode === 'open'

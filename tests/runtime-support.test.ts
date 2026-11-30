@@ -28,8 +28,9 @@ describe('Node.js runtime support policy', () => {
   it('keeps the resolved MCP server dependency on the maintained release', () => {
     const lock = read('package-lock.json');
     expect(lock).toContain('node_modules/@hono/node-server');
-    expect(lock).toContain('node-server-2.1.1.tgz');
-    expect(lock).not.toContain('node-server-1.19.15.tgz');
+    // The maintained 2.x line, not the 1.x line the SDK also accepts.
+    expect(lock).toMatch(/node-server-2\.\d+\.\d+\.tgz/);
+    expect(lock).not.toMatch(/node-server-1\.\d+\.\d+\.tgz/);
     expect(lock).not.toContain('node_modules/@modelcontextprotocol/sdk/node_modules/@hono/node-server');
   });
 

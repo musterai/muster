@@ -19,7 +19,7 @@ import { OPEN_AUTH_CONTEXT } from './shared/auth-context.js';
 import { ulid } from 'ulid';
 import { createAuthMiddleware } from './api/middleware/auth.js';
 import { createWellKnownRouter, canonicalMcpResource } from './api/routes/mcp-oauth.routes.js';
-import { corsMiddleware, securityHeadersMiddleware } from './api/middleware/security.js';
+import { corsMiddleware, openModeRequestGuard, securityHeadersMiddleware } from './api/middleware/security.js';
 import { createRateLimiter } from './api/middleware/generic-rate-limiter.js';
 import { createTransportRuntime } from './application/transport-runtime.js';
 
@@ -111,6 +111,7 @@ export async function startServer(options?: { db?: string }): Promise<void> {
   // the proxy IP/CIDR(s) that can reach this process; this keeps direct-client
   // X-Forwarded-* spoofing from changing protocol, host, or client IP.
   app.set('trust proxy', config.trustedProxies);
+  app.use(openModeRequestGuard);
   app.use(corsMiddleware);
   app.use(securityHeadersMiddleware);
   // Explicit, not the body-parser default — large enough for a real design

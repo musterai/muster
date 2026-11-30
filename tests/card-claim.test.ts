@@ -183,15 +183,16 @@ describe('Atomic card claiming and lease expiry', () => {
     };
     const server = createMcpServer(services, { headers: {} } as any) as any;
     const tool = server._registeredTools.move_card;
-    expect(tool.inputSchema.safeParse({ card_id: first.id }).success).toBe(false);
+    // The input schema stays a plain object so clients can see its fields;
+    // the cross-field rule lives in the handler.
     const before = await db.query<{ id: string; column_id: string; position: string }>(
       'SELECT id, column_id, position FROM card WHERE column_id = ? ORDER BY position, id', [first.column_id],
     );
     const beforeEvents = await db.query<{ id: string }>('SELECT id FROM event WHERE entity_id = ?', [first.id]);
 
     // Calling the registered handler directly bypasses the SDK transport, but
-    // MUS-59's central registration guard still applies MUS-76's complete
-    // cross-field schema before the service can rebalance or emit an event.
+    // the handler refuses an empty move before the service can rebalance or
+    // emit an event.
     await expect(tool.handler({ card_id: first.id }, {}))
       .rejects.toThrow(/target_column_id or position is required/);
 

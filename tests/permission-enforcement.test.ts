@@ -332,10 +332,10 @@ describe('MUS-22: Permission enforcement', () => {
     expect(replacementHandlerRan).toBe(false);
   });
 
-  it('MUS-59: legacy and modern MCP schemas redact unknown keys and run transforms exactly once over the wire', async () => {
+  it('MCP schemas name unknown keys, run transforms exactly once over the wire, and must be objects', async () => {
     (config.auth as any).mode = 'enforced';
     const auth = makeAuth([], 'observer', 'observer-01');
-    const unknownKeyCanary = 'mcp_modern_unknown_key_canary';
+    const unknownKey = 'colum_id';
 
     const legacyServer = new McpServer({ name: 'legacy-zod-boundary-test', version: '1.0.0' });
     installMcpPermissionBoundary(legacyServer, auth);
@@ -357,35 +357,64 @@ describe('MUS-22: Permission enforcement', () => {
       })(),
       invalid: await client.callTool({
         name: 'list_projects',
-        arguments: { value: 'updated', [unknownKeyCanary]: true },
+        arguments: { value: 'updated', [unknownKey]: true },
       }),
     }));
     expect(legacyResults.initial.isError).not.toBe(true);
     expect(legacyResults.updated.isError).not.toBe(true);
     expect(legacyInputs).toEqual([{ value: 'legacy!' }, { value: 'updated?' }]);
     expect(legacyResults.invalid.isError).toBe(true);
-    expect(JSON.stringify(legacyResults.invalid)).not.toContain(unknownKeyCanary);
+    // The agent sent the key itself; naming it is what lets it correct the call.
+    expect(JSON.stringify(legacyResults.invalid)).toContain(unknownKey);
 
     const modernServer = new McpServer({ name: 'modern-zod-boundary-test', version: '1.0.0' });
     installMcpPermissionBoundary(modernServer, auth);
-    const modernInputs: unknown[] = [];
-    modernServer.registerTool('list_projects', {
-      inputSchema: z.object({ value: z.string() }).strict().transform(({ value }) => ({ value: `${value}!` })),
-    }, async (args) => {
-      modernInputs.push(args);
-      return { content: [{ type: 'text', text: 'ok' }] };
+    expect(() => modernServer.registerTool('list_projects', {
+      inputSchema: z.object({ value: z.string() }).transform(({ value }) => ({ value: `${value}!` })),
+    }, async () => ({ content: [{ type: 'text', text: 'ok' }] }))).toThrow(/must declare its input as a Zod object/);
+  });
+
+  it('over the wire, a permission refusal is a structured tool error and the handler never runs', async () => {
+    (config.auth as any).mode = 'enforced';
+    const server = new McpServer({ name: 'refusal-test', version: '1.0.0' });
+    installMcpPermissionBoundary(server, makeAuth([], 'observer', 'observer-01'));
+    let ran = false;
+    server.tool('create_project', { name: z.string() }, async () => {
+      ran = true;
+      return { content: [{ type: 'text', text: 'created' }] };
     });
-    const modernResults = await withInMemoryMcpClient(modernServer, async (client) => ({
-      valid: await client.callTool({ name: 'list_projects', arguments: { value: 'modern' } }),
-      invalid: await client.callTool({
-        name: 'list_projects',
-        arguments: { value: 'modern', [unknownKeyCanary]: true },
-      }),
+    const result = await withInMemoryMcpClient(server, (client) => client.callTool({
+      name: 'create_project', arguments: { name: 'Nope' },
     }));
-    expect(modernResults.valid.isError).not.toBe(true);
-    expect(modernInputs).toEqual([{ value: 'modern!' }]);
-    expect(modernResults.invalid.isError).toBe(true);
-    expect(JSON.stringify(modernResults.invalid)).not.toContain(unknownKeyCanary);
+    expect(ran).toBe(false);
+    expect(result.isError).toBe(true);
+    const refusal = JSON.parse((result.content as Array<{ text: string }>)[0].text);
+    expect(refusal).toMatchObject({ error: 'forbidden', your_role: 'observer' });
+    expect(refusal.required_permission).toBeTruthy();
+  });
+
+  it('tools/list advertises a description, behaviour hints and the real parameters of every tool', async () => {
+    const services: Services = {
+      projectService, boardService, columnService, cardService, commentService,
+      documentService, agentService, eventService, kbService, roleService,
+    };
+    const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT);
+    const { tools } = await withInMemoryMcpClient(server, (client) => client.listTools());
+
+    expect(tools.map((tool) => tool.name).sort()).toEqual(Object.keys(TOOL_PERMISSIONS).sort());
+    for (const tool of tools) {
+      expect(tool.description, tool.name).toBeTruthy();
+      expect(tool.annotations?.readOnlyHint, tool.name).toBeTypeOf('boolean');
+    }
+    const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+    expect(Object.keys(byName.move_card.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['card_id', 'target_column_id', 'position']),
+    );
+    expect(byName.create_card.inputSchema.required).toEqual(expect.arrayContaining(['column_id', 'title']));
+    expect(byName.get_card.annotations?.readOnlyHint).toBe(true);
+    expect(byName.delete_card.annotations?.destructiveHint).toBe(true);
+    const withoutParameters = tools.filter((tool) => Object.keys(tool.inputSchema.properties ?? {}).length === 0);
+    expect(withoutParameters.map((tool) => tool.name)).toEqual([]);
   });
 
   it('MUS-59: MCP create_card enforces the shared strict REST constraints before CardService', async () => {
@@ -424,9 +453,8 @@ describe('MUS-22: Permission enforcement', () => {
     });
     expect(unknownOnly.success).toBe(false);
     if (!unknownOnly.success) {
-      expect(unknownOnly.error.message).not.toContain(unknownKeyCanary);
       expect(unknownOnly.error.issues).toEqual(expect.arrayContaining([
-        expect.objectContaining({ code: 'custom', path: [] }),
+        expect.objectContaining({ code: 'unrecognized_keys', keys: [unknownKeyCanary] }),
       ]));
     }
   });

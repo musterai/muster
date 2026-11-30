@@ -7,6 +7,9 @@ import { DatabaseAdapter } from '../src/db/adapter.js';
 import { Migrator } from '../src/db/migrator.js';
 import { RoleService, EventService } from '../src/services/index.js';
 import { PRESET_ROLES, validatePermissions, effectivePermissions, ALL_PERMISSIONS } from '../src/shared/permissions.js';
+import { config } from '../src/config/index.js';
+import { PermissionDeniedError } from '../src/shared/permission-enforcer.js';
+import type { AuthContext } from '../src/shared/auth-context.js';
 
 const TEST_DB = path.join(process.cwd(), 'data', 'test-role.db');
 
@@ -128,6 +131,37 @@ describe('RoleService & permissions', () => {
     expect(clone.permissions).toEqual(architect!.permissions);
     // Clone can be deleted
     await roleService.delete(clone.id);
+  });
+
+  it('a role manager cannot grant permissions they lack, through create, update or clone', async () => {
+    await roleService.seedPreset(wsId);
+    const owner = await roleService.getByKey(wsId, 'owner');
+    const managerPermissions = ['role.manage', 'card.update', 'kb.read'];
+    const manager: AuthContext = {
+      principal: { kind: 'user', id: 'user-manager' } as AuthContext['principal'],
+      workspace_id: wsId,
+      is_workspace_member: true,
+      permissions: managerPermissions,
+      is_operator_override: false,
+      role_name: 'Role manager',
+    };
+    const previousMode = config.auth.mode;
+    (config.auth as any).mode = 'enforced';
+    try {
+      const own = await roleService.create({
+        workspace_id: wsId, key: 'helper', name: 'Helper', permissions: ['card.update'], rank: 10,
+      }, undefined, manager);
+      await expect(roleService.update(own.id, { permissions: ['card.update', 'workspace.admin'] }, undefined, manager))
+        .rejects.toBeInstanceOf(PermissionDeniedError);
+      await expect(roleService.create({
+        workspace_id: wsId, key: 'boss', name: 'Boss', permissions: ['workspace.admin'], rank: 10,
+      }, undefined, manager)).rejects.toBeInstanceOf(PermissionDeniedError);
+      await expect(roleService.clone(owner!.id, 'owner-copy', 'Owner copy', undefined, manager))
+        .rejects.toBeInstanceOf(PermissionDeniedError);
+      expect((await roleService.getByKey(wsId, 'helper'))!.permissions).toEqual(['card.update']);
+    } finally {
+      (config.auth as any).mode = previousMode;
+    }
   });
 
   it('effective permissions intersect agent role with operator role', async () => {

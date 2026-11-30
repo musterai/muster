@@ -6,6 +6,7 @@ import { Role, CreateRole, UpdateRole } from '../shared/types.js';
 import { PRESET_ROLES, validatePermissions } from '../shared/permissions.js';
 import { EventService } from './event.service.js';
 import { ValidationError } from '../shared/errors.js';
+import { assertPermissionsGrantable } from '../shared/permission-enforcer.js';
 import type { AuthContext } from '../shared/auth-context.js';
 import { OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
 import { assertResourceWorkspace, assertWorkspace } from './helpers/workspace-scope.helper.js';
@@ -64,6 +65,8 @@ export class RoleService {
     const db = adapter;
     assertWorkspace(auth, data.workspace_id);
     validatePermissions(data.permissions);
+    // Nobody can create (or clone) a role with permissions they lack themselves.
+    assertPermissionsGrantable(auth, data.permissions);
     const id = ulid();
     const created_at = new Date().toISOString();
     await db.execute(
@@ -149,7 +152,10 @@ export class RoleService {
     const rank = data.rank ?? existing.rank;
     const permissions = data.permissions ?? existing.permissions;
 
-    if (data.permissions) validatePermissions(data.permissions);
+    if (data.permissions) {
+      validatePermissions(data.permissions);
+      assertPermissionsGrantable(auth, data.permissions);
+    }
 
     await db.execute(
       `UPDATE role SET name = ?, description = ?, permissions_json = ?, rank = ? WHERE id = ?`,
