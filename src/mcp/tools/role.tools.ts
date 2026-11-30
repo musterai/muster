@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { RoleService } from '../../services/role.service.js';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { withMutationAudit, type McpToolContext } from '../tool-context.js';
+import { jsonResult } from '../tool-result.js';
 
 export function registerRoleTools({ server, services, auth }: McpToolContext): void {
   // --- Role Management Tools ---
@@ -11,13 +12,13 @@ export function registerRoleTools({ server, services, auth }: McpToolContext): v
     limit: z.number().int().min(1).max(100).optional(),
   }, withPermission('list_roles', auth, async ({ workspace_id, cursor, limit }) => {
     const roles = await services.roleService.listPage(workspace_id, { cursor, limit }, auth);
-    return { content: [{ type: 'text', text: JSON.stringify(roles, null, 2) }] };
+    return jsonResult(roles);
   }));
 
   server.tool('get_role', { role_id: z.string() }, withPermission('get_role', auth, async ({ role_id }) => {
     const role = await services.roleService.getById(role_id, auth);
     if (!role) throw new Error(`Role ${role_id} not found`);
-    return { content: [{ type: 'text', text: JSON.stringify(role, null, 2) }] };
+    return jsonResult(role);
   }));
 
   server.tool('create_role', {
@@ -34,7 +35,7 @@ export function registerRoleTools({ server, services, auth }: McpToolContext): v
       target_id: role.id,
       payload: { workspace_id: args.workspace_id, key: role.key, name: role.name },
     }), tx => services.roleService.create(args, tx, auth));
-    return { content: [{ type: 'text', text: JSON.stringify(role, null, 2) }] };
+    return jsonResult(role);
   }));
 
   server.tool('update_role', {
@@ -50,7 +51,7 @@ export function registerRoleTools({ server, services, auth }: McpToolContext): v
       target_id: role_id,
       payload: data,
     }, tx => services.roleService.update(role_id, data, tx, auth));
-    return { content: [{ type: 'text', text: JSON.stringify(role, null, 2) }] };
+    return jsonResult(role);
   }));
 
   server.tool('delete_role', { role_id: z.string() }, withPermission('delete_role', auth, async ({ role_id }) => {
@@ -59,7 +60,7 @@ export function registerRoleTools({ server, services, auth }: McpToolContext): v
       target_type: 'role',
       target_id: role_id,
     }, tx => services.roleService.delete(role_id, tx, auth));
-    return { content: [{ type: 'text', text: JSON.stringify({ success: true, message: `Role ${role_id} deleted` }) }] };
+    return jsonResult({ success: true, message: `Role ${role_id} deleted` });
   }));
 
   server.tool('clone_role', {
@@ -73,6 +74,6 @@ export function registerRoleTools({ server, services, auth }: McpToolContext): v
       target_id: role.id,
       payload: { from: role_id, key: role.key, name: role.name },
     }), tx => services.roleService.clone(role_id, new_key, new_name, tx, auth));
-    return { content: [{ type: 'text', text: JSON.stringify(role, null, 2) }] };
+    return jsonResult(role);
   }));
 }

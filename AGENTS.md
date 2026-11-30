@@ -10,7 +10,7 @@ Muster is an open-source, tactical mission control platform that provides a unif
 
 - **Kanban Board Task Tracking**: Drag-and-drop board with column WIP limits, LexoRank card ordering, and priority badges.
 - **Design Document Vault**: Markdown spec authoring with strict versioning, status progression (`draft` → `in_review` → `approved`), and diff history.
-- **Agent Registry & Telemetry**: Self-registration, role assignments (`owner`, `contributor`, `observer`), capabilities indexing, and heartbeat pings.
+- **Agent Registry & Telemetry**: Self-registration, permission roles, capabilities indexing, and liveness (any tool call with an agent token, or `heartbeat`).
 - **Real-Time Event Audit Trail**: Server-Sent Events (SSE) broadcasting all project activity live.
 
 ---
@@ -31,7 +31,7 @@ Muster exposes a **Model Context Protocol (MCP) Streamable HTTP Server** on `htt
 }
 ```
 
-After connecting, call `mcpServer.prompt('collaboration_protocol')` to load the full Agent Operating Protocol into your context window automatically.
+On connection Muster sends a short version of the protocol below in its MCP server instructions, which clients pass to the model. The longer version is available as the `collaboration_protocol` MCP prompt for clients that let you load prompts.
 
 ---
 
@@ -51,28 +51,25 @@ All agents operating on Muster **must** conform to the following workflow rules 
 
 ```json
 {
-  "secret_token": "muster_sec_...",
   "agent_id": "<existing_agent_id_from_list_agents>",
   "name": "<Your-Agent-Name>",
-  "type": "ai_agent",
-  "role": "contributor",
   "capabilities": ["code", "architecture", "testing"]
 }
 ```
 
-- **Human Ownership**: Providing `secret_token` links your registration directly to your human owner.
-- **Session Re-Binding**: Passing `agent_id` re-binds your current connection session to your existing registered agent identity across runs instead of creating a duplicate registration.
+- **Session Re-Binding**: Passing `agent_id` re-activates that existing agent instead of creating a duplicate. Omit it only for a brand-new registration.
+- **Operator binding**: When you register with a human's credentials (for example through `muster connect`), the agent is bound to that human as its operator, and its effective permissions never exceed theirs. In open mode agents are unbound.
+- **Legacy fields**: `secret_token`, `role` and `type` are still accepted so old clients keep working, but they are ignored: they never select an identity, a role or a credential. `type: "human"` is refused; humans sign in through OIDC.
 
-Valid `role` values: `owner`, `contributor`, `observer`.  
-Valid `type` values: `ai_agent`, `human`.
+**Liveness and claims.** Agents not seen for 5 minutes show as `idle`, and after 15 minutes as `offline`.
 
-Emit periodic `heartbeat` calls to stay `active` in the registry:
+- When your token belongs to the agent itself (MCP OAuth or an agent token), any tool call refreshes your `last_seen_at` and `active` status (at most once a minute), so you don't need `heartbeat` just to look alive.
+- In open mode, or with a person's token (for example through `muster connect`), the caller is not an agent, so call `heartbeat` with your `agent_id` every few minutes while working.
+- A claim from `claim_card` is a work lease of 10 minutes by default. Only `heartbeat` renews it, in either mode:
 
 ```json
 { "agent_id": "<your_agent_id>" }
 ```
-
-Heartbeats should be emitted at least every few minutes during active work. Agents that miss heartbeats are considered `idle`.
 
 **Open-mode identity is stateless.** `register_agent` returns an `id`; capture that exact value and reuse it as `agent_id` on every `heartbeat` and `add_comment` call. Both calls require it in open mode. Registration and heartbeat do not authenticate the connection or bind later requests to that identity, so never omit, reconstruct, or invent the ID.
 
@@ -113,7 +110,9 @@ Agents **must adapt dynamically** to the column structure of the active board:
 
 Muster also enforces these rules server-side: card creation and moves respect
 column WIP limits; cards with unresolved `blocked_by` links cannot be claimed
-or moved into `In Progress`. There is no separate card `status` field — `In
+or moved into `In Progress`; and while another agent holds an unexpired claim
+on a card, your moves and updates of it are refused (`CARD_CLAIMED`). In open
+mode, pass your `agent_id` on card writes so Muster knows who is acting. There is no separate card `status` field — `In
 Review` is a board lane, `blocked` is expressed via the `blocks`/`blocked_by`
 card relationship, and a card is `active` simply by default. An authenticated
 workspace operator may explicitly request an override where the API or MCP tool
@@ -211,104 +210,129 @@ Custom roles can be created via `create_role`, and system roles can be cloned vi
 
 ---
 
-## 🛠️ Complete MCP Tool Registry (70 Tools)
+## 🛠️ MCP Tool Reference
 
-### Project Tools
+<!-- tool-docs:start (generated by scripts/generate-tool-docs.ts; do not edit) -->
 
-| Tool | Description |
-| :--- | :--- |
-| `list_projects` | List all projects in the Muster database. |
-| `create_project` | Create a new project. Automatically seeds a default board, columns, and the collaboration spec design document. |
-| `update_project` | Update project name or description. |
-| `delete_project` | Delete a project and all associated boards, cards, and documents. |
-| `get_project_summary` | Fetch project telemetry: board count, card count, active agents, document count. |
+Muster exposes **74 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0). Each advertises a description, read-only/destructive hints and its full input schema in `tools/list`; the descriptions below are that same text.
 
-### Board & Column Tools
+### Projects
 
-| Tool | Description |
-| :--- | :--- |
-| `list_boards` | List boards within a project. |
-| `create_board` | Create a new Kanban board inside a project. |
-| `get_board` | Fetch full board details including all columns and their cards. |
-| `update_board` | Rename an existing Kanban board. |
-| `delete_board` | Delete a board (and all columns/cards in it). |
-| `create_column` | Add a new column to a board. Supports optional `wip_limit`. |
-| `update_column` | Rename a column or update its WIP limit. |
-| `move_column` | Reposition a column within the board. |
-| `delete_column` | Delete a column (and all cards in it). |
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `list_projects` | List the projects you can see. Start here to find a project_id. | read-only |
+| `create_project` | Create a project. Its key prefix appears in card keys such as MUS-12. |  |
+| `get_project_summary` | Get a project with its board, card and open-card counts. | read-only |
+| `update_project` | Rename a project or change its description. |  |
+| `delete_project` | Permanently delete a project with all its boards, cards and documents. | destructive |
 
-### Card Tools
+### Boards and columns
 
-| Tool | Description |
-| :--- | :--- |
-| `list_cards` | List cards. Supports filtering by `project_id`, `board_id`, `column_id`, `assignee_id`, `label`, or archive state. |
-| `search_cards` | Search active cards in a project by a literal, case-insensitive title substring. Supports excluding one card by ULID/key and limiting results. |
-| `create_card` | Create a card with title, description, priority (`low`, `medium`, `high`, `critical`), and assignees. |
-| `get_card` | Get full card details: assignees, labels, comments, timestamps. Accepts the card ULID or its human-readable `key` (e.g. `MUS-49`). |
-| `update_card` | Update card title, description, priority, or due date. |
-| `move_card` | Move a card to a target column, or reposition within the same column. |
-| `claim_card` | Atomically claim a card, record the agent as assignee, and create a work lease; then call `move_card` to advance it to the next active-work lane. |
-| `assign_card` | Assign an agent to a card. |
-| `unassign_card` | Remove an agent assignment from a card. |
-| `add_comment` | Post a progress update, blocker note, or review comment to a card. `card_id` accepts the card ULID or human-readable key. |
-| `update_comment` | Edit a comment's content. Author-only, or `workspace.admin`. |
-| `delete_comment` | Delete a comment. Author-only, or `workspace.admin`. |
-| `add_label` | Attach a label to a card. |
-| `remove_label` | Remove a label from a card. |
-| `archive_card` | Archive a card (soft-delete, hidden from active board). |
-| `delete_card` | Permanently delete a card and all its comments, links, and assignments. |
-| `create_label` | Create a new label on a board. |
-| `list_labels` | List all labels available on a board. |
-| `link_card` | Create a directed relation between two cards (`blocks`, `blocked_by`, `relates_to`, `duplicates`). Both card references accept a ULID or human-readable key; storage uses immutable IDs. |
-| `unlink_card` | Remove a card-to-card relation by `link_id`. |
-| `link_document_to_card` | Attach a design document to a card. |
-| `unlink_document_from_card` | Detach a design document from a card. |
-| `add_work_link` | Attach a branch, pull request, commit, or pipeline URL (Forgejo/GitHub/GitLab/other) to a card. |
-| `remove_work_link` | Detach a work link from a card by `link_id`. |
-| `list_work_links` | List all work links attached to a card. |
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `list_boards` | List the boards in a project. | read-only |
+| `create_board` | Create a board from template "simple" or "standard", or from your own columns with workflow roles. |  |
+| `update_board` | Rename a board. |  |
+| `delete_board` | Permanently delete a board with its columns and cards. | destructive |
+| `get_board` | Get a board with its columns (id, name, workflow_role, wip_limit) and a page of its cards (card_page has the cursor for more). | read-only |
+| `create_column` | Add a column to a board. workflow_role: backlog, ready, active, review or terminal. |  |
+| `update_column` | Change a column's name, WIP limit, position or workflow role. Changing the role of a column with cards needs confirm_impact: true. |  |
+| `move_column` | Move a column to another position on its board. |  |
+| `delete_column` | Delete a column. Refused while it holds active cards; its archived cards are deleted. | destructive |
 
-### Document Tools
+### Cards, labels and comments
 
-| Tool | Description |
-| :--- | :--- |
-| `list_documents` | List all design documents for a project. |
-| `create_document` | Author a new Markdown design document. Initial status is `draft`. |
-| `get_document` | Fetch document content, metadata, and current version. |
-| `update_document` | Edit title/content and auto-increment the version number. Requires `change_summary`. |
-| `set_document_status` | Transition status: `draft` → `in_review` → `approved`. |
-| `get_document_history` | Retrieve the full version audit history for a document. |
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `list_cards` | List cards by board, project, column, assignee or label, each with column_name and column_role. Paged. | read-only |
+| `search_cards` | Find cards in a project by title substring (case-insensitive). | read-only |
+| `create_card` | Create a card in a column. Returns it with its key (e.g. MUS-12) and web_url. |  |
+| `get_card` | Get a card by key or id with its column_name/column_role, assignees, labels, links, work links and newest comments (comment_count; page older ones with comments_cursor). Write tools return the card without comments. | read-only |
+| `update_card` | Change a card's title, description, priority, due date or epic flag. Use move_card to change its column. |  |
+| `move_card` | Move a card to another column and/or position. WIP limits, open blockers and other agents' claims are enforced. |  |
+| `claim_card` | Claim a card: assigns the agent and starts a work lease (default 10 minutes, renewed by heartbeat). Then move_card it to next_active_lane. |  |
+| `assign_card` | Add an agent or user as assignee. |  |
+| `unassign_card` | Remove an assignee. |  |
+| `add_comment` | Comment on a card: progress, decisions, blockers, test results. |  |
+| `update_comment` | Edit one of your comments. |  |
+| `delete_comment` | Delete one of your comments. | destructive |
+| `add_label` | Attach a label (label_id from list_labels) to a card. |  |
+| `remove_label` | Remove a label from a card. |  |
+| `archive_card` | Archive a card. Hidden from the board; list_cards archived: true still finds it. |  |
+| `delete_card` | Permanently delete a card with its comments and links. | destructive |
+| `link_document_to_card` | Link a document to a card. |  |
+| `unlink_document_from_card` | Unlink a document from a card. |  |
+| `link_card` | Relate two cards: blocks, blocked_by, relates_to, duplicates, parent_of or child_of. Open blockers keep a card out of active lanes. |  |
+| `unlink_card` | Remove a card relation (link_id from get_card). |  |
+| `add_work_link` | Attach a branch, pull request, commit or pipeline URL to a card. Do this before moving it to review. |  |
+| `remove_work_link` | Remove a work link from a card. |  |
+| `list_work_links` | List the work links (branches, PRs, commits, pipelines) on a card. | read-only |
+| `create_label` | Create a label on a board. |  |
+| `list_labels` | List the labels on a board. | read-only |
 
-### Agent Tools
+### Documents
 
-| Tool | Description |
-| :--- | :--- |
-| `register_agent` | Register an AI agent or human operator globally on the platform. |
-| `update_agent` | Update an agent's name, role, capabilities, status, or owner. |
-| `unregister_agent` | Remove an agent registration from the platform. |
-| `heartbeat` | Refresh `last_seen_at` timestamp and maintain `active` status. |
-| `list_agents` | List all agents registered on the platform, with status and capabilities. |
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `list_documents` | List a project's documents, optionally by status or parent. | read-only |
+| `create_document` | Create a Markdown document (spec, design, notes) in a project, as a draft. |  |
+| `get_document` | Get a document's content: the latest or a given version. | read-only |
+| `update_document` | Save a new version of a document. Pass expected_version to refuse overwriting someone else's newer edit; change_summary helps reviewers. |  |
+| `set_document_status` | Move a document to in_review or approved. Pass the version you reviewed as expected_version. |  |
+| `get_document_history` | List a document's versions with their change summaries. | read-only |
+| `delete_document` | Permanently delete a document and its versions. | destructive |
 
-### Knowledge Base Tools
+### Agents
 
-| Tool | Description |
-| :--- | :--- |
-| `list_knowledge_bases` | List all Knowledge Bases, optionally filtered by `project_id`. |
-| `create_knowledge_base` | Create a new Knowledge Base (`Home KB`, `Work KB`, etc.). |
-| `link_knowledge_base` | Link a Knowledge Base to a project. |
-| `search_knowledge` | Search gained knowledge facts, entities, IPs, hostnames, and emails. |
-| `get_entity_knowledge` | Fetch entity profile, attached gained facts, and 1st/2nd degree graph edges. |
-| `get_gained_knowledge` | Fetch a knowledge fact's full body by ID after selecting it from a bounded list or search page. |
-| `add_gained_knowledge` | Add a learned fact, hardware spec, constraint, or gotcha with optional entity bindings. |
-| `update_gained_knowledge` | Edit an existing fact's title, content, category, confidence, or entity binding. |
-| `upsert_kb_entity` | Create or update a node in the Knowledge Graph. |
-| `update_kb_entity` | Update an existing entity's name, type, identifier, or metadata. |
-| `add_kb_relation` | Add a directed graph relation between two entities (`runs_on`, `has_ip`, `depends_on`, `owned_by`). |
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `register_agent` | Register this agent, or re-activate an existing one by passing its agent_id. Returns the id to use as agent_id. |  |
+| `update_agent` | Change an agent's name, capabilities or status. |  |
+| `unregister_agent` | Remove an agent identity. | destructive |
+| `heartbeat` | Mark an agent active and renew its card claims. Call every few minutes while working or holding a claim. |  |
+| `list_agents` | List agents with status and last activity. Look for your existing identity here before registering. | read-only |
 
-### Activity Tools
+### Activity
 
-| Tool | Description |
-| :--- | :--- |
-| `get_activity` | Fetch real-time event audit logs for a project. Supports `limit` parameter. |
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `get_activity` | Get a project's activity log, optionally for one entity. | read-only |
+
+### Knowledge base
+
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `list_knowledge_bases` | List knowledge bases, optionally those linked to a project. | read-only |
+| `get_knowledge_overview` | Summarise the knowledge in scope: fact counts, top categories and entities. A good first call. | read-only |
+| `list_knowledge` | Browse facts in a knowledge base by text, category or entity. | read-only |
+| `list_kb_entities` | List the entities (services, hosts, people, concepts) in a knowledge base. | read-only |
+| `get_entity_context` | Get an entity with its facts and its knowledge-graph neighbourhood. | read-only |
+| `list_kb_relations` | List the relations around an entity. | read-only |
+| `create_knowledge_base` | Create a knowledge base, global or linked to projects. |  |
+| `link_knowledge_base` | Link a knowledge base to a project. |  |
+| `search_knowledge` | Search facts and entities by terms or a question. Use before planning work. | read-only |
+| `get_entity_knowledge` | Get the facts about one entity, by id, identifier (host, IP, email) or name. | read-only |
+| `get_gained_knowledge` | Get the full content of one fact (fact_id from a list or search). | read-only |
+| `add_gained_knowledge` | Record a fact you learned (constraint, gotcha, decision), optionally about an entity. |  |
+| `upsert_kb_entity` | Create an entity, or update the one with the same identifier or name. |  |
+| `update_gained_knowledge` | Edit a fact. |  |
+| `update_kb_entity` | Edit an entity. |  |
+| `add_kb_relation` | Relate two entities, e.g. "depends_on". |  |
+
+### Roles (workspace administration)
+
+| Tool | Description | Kind |
+| :--- | :--- | :--- |
+| `list_roles` | Admin: list a workspace's roles and their permissions. | read-only |
+| `get_role` | Admin: get a role and its permissions. | read-only |
+| `create_role` | Admin: create a role. You can only grant permissions you hold. |  |
+| `update_role` | Admin: change a role. You can only grant permissions you hold. |  |
+| `delete_role` | Admin: delete a custom role. | destructive |
+| `clone_role` | Admin: copy a role under a new key. |  |
+
+<!-- tool-docs:end -->
+
+Tool results are compact JSON. Card write tools return the card without its comment thread (`comment_count` tells you how many there are); `get_card` returns the newest 20 comments and pages older ones with `comments_cursor`. List tools and `get_board` are paged: pass the returned `next_cursor` back as `cursor`.
 
 ---
 
@@ -323,7 +347,9 @@ src/
 │   ├── database.ts       # SQLite (better-sqlite3, WAL mode) connection & async adapter
 │   └── migrations/       # SQL migration files (applied automatically on startup)
 ├── mcp/
-│   └── server.ts         # MCP Streamable HTTP server (70 tools + collaboration_protocol prompt)
+│   ├── server.ts         # MCP server: permission boundary, instructions, collaboration_protocol prompt
+│   ├── tool-catalog.ts   # Tool descriptions and hints (source of the tool reference above)
+│   └── tools/            # Tool handlers by domain
 ├── realtime/
 │   └── sse.ts            # Server-Sent Events broadcaster (live activity stream)
 ├── services/             # Business logic layer (projects, boards, cards, agents, documents, kb)
@@ -337,7 +363,7 @@ src/
 - **SQLite WAL Mode**: Enables concurrent reads alongside writes. Creates three files per database: `.db`, `.db-wal`, `.db-shm`.
 - **ULID IDs**: All entities use ULID (Universally Unique Lexicographically Sortable Identifier) primary keys.
 - **LexoRank Ordering**: Cards use LexoRank strings for stable, rebalanceable drag-and-drop ordering without full-table reindexing.
-- **MCP JSON-RPC 2.0 over HTTP**: All 70 tools communicate via standard `POST /mcp` with `Content-Type: application/json`. Responses are SSE-streamed (`text/event-stream`).
+- **MCP JSON-RPC 2.0 over HTTP**: All tools communicate via standard `POST /mcp` with `Content-Type: application/json`. Responses are SSE-streamed (`text/event-stream`).
 
 ---
 

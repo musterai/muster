@@ -2,23 +2,20 @@ import { z } from 'zod';
 import { config } from '../../config/index.js';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { resolveActor, withMutationAudit, type McpToolContext } from '../tool-context.js';
+import { jsonResult } from '../tool-result.js';
 
 export function registerAgentTools({ server, services, auth }: McpToolContext): void {
   // --- Agent Management Tools ---
   server.tool('register_agent', {
-    agent_id: z.string().optional().describe('Existing Agent ID to re-bind session across runs'),
-    name: z.string().optional().describe('Agent name'),
+    agent_id: z.string().optional().describe('Id of an existing agent to re-activate instead of creating one'),
+    name: z.string().optional(),
     capabilities: z.union([z.string(), z.array(z.string())]).optional(),
     status: z.enum(['active', 'idle', 'offline']).optional(),
-    type: z.enum(['ai_agent', 'human']).optional().describe(
-      'Deprecated compatibility field. This endpoint only creates AI agents; human identities are established through OIDC admission.'
-    ),
-    role: z.string().trim().min(1).max(128).regex(/^[A-Za-z][A-Za-z0-9_-]*$/).optional().describe(
-      'Deprecated compatibility field. In authenticated mode the server derives an agent role from the authenticated operator and never trusts this value.'
-    ),
-    secret_token: z.string().min(1).max(2048).optional().describe(
-      'Deprecated compatibility field retained for legacy clients. It is ignored and never persisted or used for authentication.'
-    ),
+    // Legacy fields stay accepted (strict schemas would reject old clients)
+    // but carry no authority; see the handler.
+    type: z.enum(['ai_agent', 'human']).optional().describe('Deprecated; only ai_agent is accepted'),
+    role: z.string().trim().min(1).max(128).regex(/^[A-Za-z][A-Za-z0-9_-]*$/).optional().describe('Deprecated; ignored'),
+    secret_token: z.string().min(1).max(2048).optional().describe('Deprecated; ignored'),
   }, withPermission('register_agent', auth, async (args) => {
     const {
       type: legacyType,
@@ -44,7 +41,7 @@ export function registerAgentTools({ server, services, auth }: McpToolContext): 
       auth.workspace_id || undefined,
       config.auth.mode === 'enforced' ? auth : null,
     );
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return jsonResult(result);
   }));
 
   server.tool('update_agent', {
@@ -57,7 +54,7 @@ export function registerAgentTools({ server, services, auth }: McpToolContext): 
       workspaceId: auth.workspace_id || undefined,
       auth,
     });
-    return { content: [{ type: 'text', text: JSON.stringify(agent, null, 2) }] };
+    return jsonResult(agent);
   }));
 
   server.tool('unregister_agent', { agent_id: z.string() }, withPermission('unregister_agent', auth, async ({ agent_id }) => {
@@ -67,17 +64,15 @@ export function registerAgentTools({ server, services, auth }: McpToolContext): 
       target_type: 'agent',
       target_id: agent_id,
     }, tx => services.agentService.unregister(agent_id, resolveActor(auth), tx, auth));
-    return { content: [{ type: 'text', text: JSON.stringify({ success: true, message: `Agent ${agent_id} unregistered.` }) }] };
+    return jsonResult({ success: true, message: `Agent ${agent_id} unregistered.` });
   }));
 
   server.tool('heartbeat', {
-    agent_id: z.string().min(1).describe(
-      'REQUIRED. Use the exact id returned by register_agent. In open mode, registration does not bind later MCP requests, so this ID must be sent with every heartbeat.'
-    ),
+    agent_id: z.string().min(1).describe('Your agent id, exactly as register_agent returned it'),
   }, withPermission('heartbeat', auth, async ({ agent_id }) => {
     const result = await services.agentService.heartbeat(agent_id, auth);
     await services.cardService.renewClaims(agent_id);
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return jsonResult(result);
   }));
 
   server.tool('list_agents', {
@@ -85,7 +80,7 @@ export function registerAgentTools({ server, services, auth }: McpToolContext): 
     limit: z.number().int().min(1).max(100).optional(),
   }, withPermission('list_agents', auth, async ({ cursor, limit }) => {
     const result = await services.agentService.listPage(config.auth.mode === 'enforced' ? auth.workspace_id : undefined, { cursor, limit });
-    return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    return jsonResult(result);
   }));
 
 }
