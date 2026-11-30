@@ -373,6 +373,8 @@ describe('domain data integrity', () => {
       // Explicit reference by identifier with a different type is still only a reference.
       await kbService.addFact({ kb_id: kb.id, title: 'Disk', content: 'Disk full', entity_identifier: '10.0.0.5', entity_type: 'custom' });
 
+      await kbService.updateFact(autoFact.id, { entity_identifier: '10.0.0.5', entity_name: '10.0.0.5', entity_type: 'ip_address' });
+
       const after = await kbService.getEntityById(server.id);
       expect(after).toMatchObject({ name: 'web-1', type: 'server', identifier: '10.0.0.5' });
     });

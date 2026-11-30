@@ -772,7 +772,8 @@ export class KBService {
     }
 
     if (data.entity_name || data.entity_identifier) {
-      const entity = await this.upsertEntity({
+      // Re-pointing a fact references an entity; it must not rename/retype it.
+      const entity = await this.findOrCreateEntity({
         kb_id: existing.kb_id,
         name: data.entity_name || data.entity_identifier || 'Unknown Entity',
         identifier: data.entity_identifier,
