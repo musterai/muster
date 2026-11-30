@@ -9,11 +9,12 @@ const column = (id: string, boardId: string, name: string, workflowRole: Column[
   id, board_id: boardId, name, position: id, wip_limit: null,
   workflow_role: workflowRole, is_terminal: workflowRole === 'terminal' ? 1 : 0,
 });
+// Claim fields mirror the server Card; the web Card type may not declare them yet.
 const card = (id: string, boardId: string, columnId: string): Card => ({
   id, key: id, board_id: boardId, column_id: columnId, title: id, description: null,
   position: 'm', priority: 'medium', due_date: null, created_at: '', updated_at: '',
   archived: 0, claimed_by: null, claimed_at: null, claim_expires_at: null, is_epic: 0,
-});
+}) as Card;
 
 describe('browser view models', () => {
   it('parses and builds board/document/knowledge routes without browser state', () => {

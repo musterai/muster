@@ -74,7 +74,7 @@ describe('PostgreSQL transaction lifecycle probe', () => {
     const callbackOrder: string[] = [];
 
     const first = adapter.transaction(async tx => {
-      tx.afterCommit(async () => {
+      tx.afterCommit!(async () => {
         callbackOrder.push('first');
         enterCallback();
         await callbackRelease;
@@ -86,7 +86,7 @@ describe('PostgreSQL transaction lifecycle probe', () => {
     // The first callback is still blocked, but its checked-out client has
     // already returned to the pool, so a second transaction can commit.
     const second = adapter.transaction(async tx => {
-      tx.afterCommit(() => { callbackOrder.push('second'); });
+      tx.afterCommit!(() => { callbackOrder.push('second'); });
     });
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(clients).toHaveLength(2);
@@ -121,7 +121,7 @@ describe('PostgreSQL transaction lifecycle probe', () => {
     try {
       for (let index = 0; index < 12; index++) {
         transactions.push(adapter.transaction(async tx => {
-          if (index === 0) tx.afterCommit(() => callbackRelease);
+          if (index === 0) tx.afterCommit!(() => callbackRelease);
         }));
         await new Promise(resolve => setImmediate(resolve));
         expect(checkedOut).toBe(false);

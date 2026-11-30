@@ -35,7 +35,8 @@ const fact = (id: string, kb_id: string, title: string): KBFact => ({
   confidence: 1, source_principal_id: null, created_at: '', updated_at: '',
 });
 
-const graph = (kb_id: string, id: string): KBGraphTree => ({
+// Typed as the API client's own return type, which is narrower than KBGraphTree.
+const graph = (kb_id: string, id: string): Awaited<ReturnType<typeof api.getGraphTree>> => ({
   nodes: [{ id, kb_id, name: id, type: 'server', identifier: null, fact_count: 1 }],
   links: [], page: { limit: 100, has_more: false, next_cursor: null },
 });

@@ -75,7 +75,7 @@ describe('transactional card rank rebalancing', () => {
   it('rejects an empty move before it can reorder cards or create an event', async () => {
     const { columns } = await lanes();
     const received: string[] = [];
-    const service = createCardServiceForTest(db, new EventService(db, event => received.push(event.action)));
+    const service = createCardServiceForTest(db, new EventService(db, (event) => { received.push(event.action); }));
     const first = await service.create({ column_id: columns[0].id, title: 'First' });
     const second = await service.create({ column_id: columns[0].id, title: 'Second' });
     received.length = 0;

@@ -18,6 +18,7 @@ const column: Column = {
   name: 'To Do',
   position: 'a',
   wip_limit: null,
+  workflow_role: null,
   is_terminal: 0,
 };
 

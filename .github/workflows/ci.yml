@@ -65,6 +65,10 @@ jobs:
       - name: Run Build (Vite SPA + TypeScript + bundle budget)
         run: npm run build
 
+      # tsc in the build only covers src/; this also checks tests/ and scripts/.
+      - name: Type-Check Source, Tests and Scripts
+        run: npm run typecheck
+
       - name: Verify Browser E2E Failure Cleanup
         run: npm run test:browser-cleanup
 

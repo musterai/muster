@@ -30,6 +30,7 @@
     "bundle:check": "node scripts/check-frontend-bundle.mjs",
     "bundle:report": "node scripts/check-frontend-bundle.mjs --report-only",
     "build": "npm run build:ui && tsc && mkdir -p dist/db/migrations && cp src/db/migrations/* dist/db/migrations/",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "prepublishOnly": "npm run test && npm run build",
     "seed": "tsx scripts/seed.ts",
     "test": "vitest run",

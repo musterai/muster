@@ -33,6 +33,7 @@ function makeAuth(principalId: string): AuthContext {
   return {
     principal: { kind: 'agent', id: principalId },
     workspace_id: null,
+    is_workspace_member: false,
     permissions: [],
     is_operator_override: false,
     role_name: null,
@@ -150,7 +151,7 @@ describe('Atomic card claiming and lease expiry', () => {
   it('claim_card tells the agent to move the card to the next active-work lane', async () => {
     const card = await makeCard();
     const agent = await agentService.register({ name: 'Lane Moving Agent' });
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -161,7 +162,7 @@ describe('Atomic card claiming and lease expiry', () => {
       eventService,
       kbService,
       roleService: {} as RoleService,
-    };
+    } as Services;
 
     const server = createMcpServer(services, { headers: {} } as any) as any;
     const result = await server._registeredTools['claim_card'].handler(
@@ -177,10 +178,10 @@ describe('Atomic card claiming and lease expiry', () => {
   it('move_card requires explicit move intent in MCP and its handler cannot mutate on an empty call', async () => {
     const first = await makeCard('MCP first');
     const second = await cardService.create({ column_id: first.column_id, title: 'MCP second' });
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-    };
+    } as Services;
     const server = createMcpServer(services, { headers: {} } as any) as any;
     const tool = server._registeredTools.move_card;
     // The input schema stays a plain object so clients can see its fields;
@@ -316,7 +317,7 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Attribution card' });
 
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -327,7 +328,7 @@ describe('Atomic card claiming and lease expiry', () => {
       eventService,
       kbService,
       roleService: {} as RoleService,
-    };
+    } as Services;
 
     // MUS-23: each server instance gets an auth context with its principal identity.
     // Pre-create principal + app_user rows so that agent registration's
@@ -372,7 +373,7 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Anonymous comment attempt' });
 
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -383,7 +384,7 @@ describe('Atomic card claiming and lease expiry', () => {
       eventService,
       kbService,
       roleService: {} as RoleService,
-    };
+    } as Services;
 
     const server = createMcpServer(services, { headers: {} } as any) as any;
 
@@ -403,10 +404,10 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Local install comment' });
 
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-    };
+    } as Services;
 
     const now = new Date().toISOString();
     await db.execute('INSERT OR IGNORE INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['local-agent-1', 'agent', now]);
@@ -429,10 +430,10 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Local install comment via agent_id' });
 
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-    };
+    } as Services;
 
     const now = new Date().toISOString();
     await db.execute('INSERT OR IGNORE INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['local-agent-2', 'agent', now]);
@@ -478,10 +479,10 @@ describe('Atomic card claiming and lease expiry', () => {
       const columns = await columnService.list(boards[0].id, auth);
       const card = await cardService.create({ column_id: columns[0].id, title: 'Hosted install comment' }, undefined, { auth });
 
-      const services: Services = {
+      const services = {
         projectService, boardService, columnService, cardService, commentService,
         documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-      };
+      } as Services;
 
       const now = new Date().toISOString();
       await db.execute('INSERT OR IGNORE INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['real-authenticated-user', 'user', now]);

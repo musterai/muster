@@ -253,11 +253,13 @@ describe('MUS-29: MCP OAuth over real HTTP', () => {
     let cursor: string | null = null;
     let firstCursor: string | null = null;
     do {
-      const response = await fetch(`${baseUrl}/api/v1/oauth/authorize/details?client_id=${client.client_id}&limit=37${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, {
+      const response: globalThis.Response = await fetch(`${baseUrl}/api/v1/oauth/authorize/details?client_id=${client.client_id}&limit=37${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, {
         headers: { Authorization: `Bearer ${approverToken}` },
       });
       expect(response.status).toBe(200);
-      const body = await response.json();
+      const body = await response.json() as {
+        agents: Array<{ id: string }>; roles: Array<{ id: string }>; page: { has_more: boolean; next_cursor: string | null };
+      };
       expect(body.agents.length + body.roles.length).toBeLessThanOrEqual(37);
       agents.push(...body.agents.map((agent: { id: string }) => agent.id));
       roles.push(...body.roles.map((role: { id: string }) => role.id));

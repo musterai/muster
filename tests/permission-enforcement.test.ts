@@ -141,7 +141,7 @@ describe('MUS-22: Permission enforcement', () => {
   // Acceptance criterion 1: every registered MCP tool is mapped
   // ================================================================
   it('AC1: the complete MCP permission inventory also rejects an empty move before service execution', async () => {
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -152,7 +152,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT);
 
     // This reads the SDK's actual registry. There is intentionally no copied
@@ -394,10 +394,10 @@ describe('MUS-22: Permission enforcement', () => {
   });
 
   it('tools/list advertises a description, behaviour hints and the real parameters of every tool', async () => {
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT);
     const { tools } = await withInMemoryMcpClient(server, (client) => client.listTools());
 
@@ -418,7 +418,7 @@ describe('MUS-22: Permission enforcement', () => {
   });
 
   it('MUS-59: MCP create_card enforces the shared strict REST constraints before CardService', async () => {
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -429,7 +429,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT) as any;
     const tool = server._registeredTools.create_card;
     const createSpy = vi.spyOn(cardService, 'create');
@@ -460,7 +460,7 @@ describe('MUS-22: Permission enforcement', () => {
   });
 
   it('MUS-59: documented register_agent compatibility fields are accepted but never select authority', async () => {
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -471,7 +471,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT) as any;
     const registerSpy = vi.spyOn(agentService, 'register');
     const result = await server._registeredTools.register_agent.handler({
@@ -538,7 +538,7 @@ describe('MUS-22: Permission enforcement', () => {
     const first = await cardService.create({ column_id: columns[0].id, title: 'Investigate login timeout' });
     const second = await cardService.create({ column_id: columns[0].id, title: 'Fix login redirect' });
 
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -549,7 +549,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT) as any;
     const tool = server._registeredTools.search_cards;
 
@@ -758,10 +758,10 @@ describe('MUS-22: Permission enforcement', () => {
 
     const comment = await commentService.create({ card_id: card.id, author_id: 'tool-author-01', content: 'Owned comment' });
 
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService,
-    };
+    } as Services;
 
     const originalMode = config.auth.mode;
     (config.auth as any).mode = 'enforced';

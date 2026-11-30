@@ -385,9 +385,9 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
 
     const owner = db.transaction(async tx => {
       retained = tx;
-      await events.create({ project_id: projectId, entity_type: 'probe', entity_id: 'owner', action: 'owner' }, tx);
+      await events.create({ project_id: projectId, entity_type: 'project', entity_id: 'owner', action: 'owner' }, tx);
       await tx.transaction(async nested => {
-        await events.create({ project_id: projectId, entity_type: 'probe', entity_id: 'nested', action: 'nested' }, nested);
+        await events.create({ project_id: projectId, entity_type: 'project', entity_id: 'nested', action: 'nested' }, nested);
       });
       signalOwnerReady();
       await ownerRelease;
@@ -395,7 +395,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     });
 
     await ownerReady;
-    const unrelated = events.create({ project_id: projectId, entity_type: 'probe', entity_id: 'unrelated', action: 'unrelated' });
+    const unrelated = events.create({ project_id: projectId, entity_type: 'project', entity_id: 'unrelated', action: 'unrelated' });
     releaseOwner();
 
     await expect(owner).rejects.toThrow('force owner rollback');
@@ -411,7 +411,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     let retained: DatabaseAdapter | undefined;
     await db.transaction(async tx => {
       retained = tx;
-      tx.afterCommit(async () => {
+      tx.afterCommit!(async () => {
         await db.execute(
           'INSERT INTO workspace (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
           ['after-commit-workspace', 'After commit', 'after-commit', new Date().toISOString(), new Date().toISOString()],
@@ -458,6 +458,13 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
       deviceGrantService: {} as Services['deviceGrantService'],
       mcpOAuthService: {} as Services['mcpOAuthService'],
       auditService,
+      cardAccessPolicy: {} as Services['cardAccessPolicy'],
+      cardLanePolicy: {} as Services['cardLanePolicy'],
+      transactionServiceFactory: {} as Services['transactionServiceFactory'],
+      cardRecordQueries: {} as Services['cardRecordQueries'],
+      cardMoveOperations: {} as Services['cardMoveOperations'],
+      cardAssignmentOperations: {} as Services['cardAssignmentOperations'],
+      cardRelationOperations: {} as Services['cardRelationOperations'],
     } satisfies Services;
     const auth: AuthContext = {
       principal: { id: 'mcp-audit-actor', kind: 'user' },

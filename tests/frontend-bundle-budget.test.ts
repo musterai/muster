@@ -23,7 +23,7 @@ function fixture() {
       file: files.board,
       src: 'components/KanbanBoard.tsx',
       isDynamicEntry: true,
-      imports: [],
+      imports: [] as string[],
     },
     'components/KnowledgeBase.tsx': {
       file: files.knowledge,
