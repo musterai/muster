@@ -222,6 +222,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
    * and no newer fetch has started; returns null when the result was dropped.
    */
   const refreshCardDetails = async (cardId: string): Promise<CardDetails | null> => {
+    // Not the card the user wants to see: do not start a fetch, and do not
+    // invalidate the one that is loading the selected card.
+    if (selectedCardIdRef.current !== cardId) return null;
     const token = ++cardRequestRef.current;
     const details = await api.getCardDetails(cardId);
     if (token !== cardRequestRef.current || selectedCardIdRef.current !== cardId) return null;
@@ -494,7 +497,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       if (!details) return;
       if (isEdit) startEditingFrom(details);
     } catch (err) {
-      if (selectedCardIdRef.current === cardId) reportCardError('Could not open card', err);
+      if (selectedCardIdRef.current !== cardId) return;
+      // Fall back to the card still on screen (if any) so it keeps refreshing.
+      selectCard(loadedCardIdRef.current);
+      reportCardError('Could not open card', err);
     }
   };
 

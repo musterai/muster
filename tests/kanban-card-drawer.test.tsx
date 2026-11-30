@@ -141,6 +141,25 @@ describe('card detail drawer', () => {
     expect(drawerTitle()).toBe('MUS-2: Bravo task');
   });
 
+  it('keeps refreshing the card on screen when opening another card fails', async () => {
+    const getDetails = vi.spyOn(api, 'getCardDetails').mockImplementation(async (id) => {
+      if (id === 'card-2') throw new ApiError(404, 'Card not found');
+      return details(cardA);
+    });
+    await act(async () => renderBoard());
+    await act(async () => openButton('MUS-1').click());
+    await flush();
+    await act(async () => renderBoard({ openCardRequest: { cardId: 'card-2', token: 1 } }));
+    await flush();
+    expect(alertText()).toContain('Could not open card: Card not found');
+    expect(drawerTitle()).toBe('MUS-1: Alpha task');
+
+    getDetails.mockClear();
+    await act(async () => renderBoard({ cards: [{ ...cardA }, cardB], openCardRequest: null }));
+    await flush();
+    expect(getDetails).toHaveBeenCalledWith('card-1');
+  });
+
   it('does not carry a comment draft over to another card', async () => {
     vi.spyOn(api, 'getCardDetails').mockImplementation(async (id) => details(id === 'card-1' ? cardA : cardB));
     const props = renderBoard;
@@ -185,11 +204,18 @@ describe('card detail drawer', () => {
         content: 'Agent finished the work', created_at: '2026-11-30T12:00:00Z', updated_at: '2026-11-30T12:00:00Z',
       } as CardDetails['comments'][number]],
     }));
+    // Unsaved input in the drawer must survive the refresh.
+    await act(async () => editTaskButton().click());
+    await setValue(document.querySelector<HTMLInputElement>('form input[type="text"]')!, 'Half-typed title');
+    await setValue(composer(), 'Half-typed comment');
+
     // A reload (poll or SSE event) hands the board a new cards array.
     await act(async () => renderBoard({ cards: [{ ...cardA }, cardB] }));
     await flush();
 
     expect(document.body.textContent).toContain('Agent finished the work');
+    expect(document.querySelector<HTMLInputElement>('form input[type="text"]')?.value).toBe('Half-typed title');
+    expect(composer().value).toBe('Half-typed comment');
   });
 
   it('keeps the card in its lane and explains a refused move', async () => {
