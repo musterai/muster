@@ -57,7 +57,9 @@
  * padding: 0 }`, `input { color: inherit }`, `svg { display: block }`) beat
  * every layered Stramien rule regardless of specificity. revert-layer in an
  * unlayered rule rolls those properties back to the layered (Stramien)
- * value, scoped to the grid. */
+ * value, scoped to the grid. Stramien 0.14's advice to declare a layer order
+ * does not help here: no layer order outranks unlayered Preflight. */
+.muster-audit-grid .st-grid,
 .muster-audit-grid .st-grid *,
 .muster-audit-grid .st-grid *::before,
 .muster-audit-grid .st-grid *::after {

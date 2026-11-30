@@ -32,7 +32,8 @@ export interface AuditLogGridProps {
 }
 
 // Stable module-level definitions: the grid compares columnDefs by identity
-// and rebuilds every column when the array changes.
+// and rebuilds every column when the array changes. With fitColumns the
+// widths are proportions of the grid's width, not pixels.
 const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   {
     ...relativeTimeColumn<AuditGridRow>({ style: 'short' }),
@@ -44,8 +45,8 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   {
     field: 'actor',
     headerName: 'Actor',
-    flex: 1,
-    minWidth: 140,
+    width: 170,
+    minWidth: 120,
     filter: 'text',
     // "System" already says what it is; only agents need the kind spelled out.
     cellSubtitle: ({ data }) => (data?.actor_kind === 'agent' ? 'agent' : null),
@@ -54,15 +55,15 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
     ...badgeColumn<AuditGridRow>({ map: AUDIT_ACTION_TONES, defaultTone: 'info' }),
     field: 'action',
     headerName: 'Action',
-    flex: 1,
-    minWidth: 180,
+    width: 210,
+    minWidth: 160,
   } as ColDef<AuditGridRow>,
   { field: 'target_type', headerName: 'Target', width: 120, filter: 'set' },
   {
     field: 'target_id',
     headerName: 'Target ID',
-    flex: 1,
-    minWidth: 140,
+    width: 200,
+    minWidth: 120,
     cellClass: 'muster-audit-mono',
   },
   { field: 'ip', headerName: 'IP', width: 130, cellClass: 'muster-audit-mono' },
@@ -140,6 +141,7 @@ export default function AuditLogGrid({ rows, resetKey, loading }: AuditLogGridPr
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
         columnChooser
+        fitColumns
         masterDetail
         detailRowHeight={260}
         detailCellRenderer={AuditPayloadDetail}
