@@ -367,4 +367,50 @@ describe('KnowledgeBaseView reliability', () => {
     expect(Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
       .some((button) => button.textContent?.includes('Show connections'))).toBe(false);
   });
+
+  it('clears the subjects spinner even when an entity context load starts meanwhile', async () => {
+    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+      items: [], page: { limit: 24, has_more: false, next_cursor: null },
+    });
+    const subject: KBEntitySummary = {
+      id: 'entity-alpha', name: 'Alpha server', type: 'server', identifier: null,
+      knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1,
+      incoming_relation_count: 0, outgoing_relation_count: 0, created_at: '', updated_at: '',
+    };
+    const entities = deferred<Awaited<ReturnType<typeof api.listKnowledgeEntities>>>();
+    vi.spyOn(api, 'listKnowledgeEntities').mockReturnValue(entities.promise);
+    const getEntityContext = vi.spyOn(api, 'getEntityContext').mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    const browseButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.includes('Browse & filters'))!;
+    await act(async () => browseButton.click());
+    const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.startsWith('Subjects'))!;
+    await act(async () => subjectsButton.click());
+    await settle();
+    expect(container.textContent).toContain('Loading subjects');
+
+    // A context load (here via back/forward navigation) starts while the
+    // subjects request is still in flight.
+    const previousUrl = window.location.href;
+    window.history.pushState({}, '', `${window.location.pathname}?kb_view=entities&kb_entity=${subject.id}`);
+    await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
+    expect(getEntityContext).toHaveBeenCalled();
+
+    await act(async () => entities.resolve({
+      items: [subject], page: { limit: 100, has_more: false, next_cursor: null },
+    }));
+    await settle();
+    window.history.replaceState({}, '', previousUrl);
+
+    expect(container.textContent).not.toContain('Loading subjects');
+    expect(container.textContent).toContain('Alpha server');
+  });
 });
