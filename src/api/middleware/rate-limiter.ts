@@ -1,7 +1,8 @@
 // File: src/api/middleware/rate-limiter.ts
 //
-// In-memory sliding-window rate limiter for failed bearer-token attempts,
-// keyed by client IP (MUS-24 scope: "Rate-limit failed bearer attempts per IP").
+// In-memory fixed-window rate limiter for failed credential and device-code
+// attempts, keyed by client IP (MUS-24 scope: "Rate-limit failed bearer
+// attempts per IP").
 //
 // This guards the token-verification path itself, not general API traffic.
 // A single process, in-memory counter is sufficient here — Muster runs as a
@@ -58,10 +59,13 @@ export function recordFailedAttempt(ip: string): void {
   }
 }
 
-/** Clear failure history for this IP — call on a successful verification. */
-export function recordSuccessfulAttempt(ip: string): void {
-  state.delete(ip);
-}
+// There is deliberately no "success resets the counter" hook.  Failures
+// age out with their window and nothing else: a caller holding one valid
+// credential (a low-privilege PAT, their own browser session) could
+// otherwise interleave a success after every few guesses — at an
+// authenticated endpoint such as device/approve, every request is such a
+// success — and guess indefinitely, which is exactly the budget this limiter
+// exists to impose.  An active lockout is likewise never lifted early.
 
 /** Test-only: reset all rate-limiter state between test runs. */
 export function resetRateLimiterState(): void {
