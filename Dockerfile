@@ -34,9 +34,9 @@ COPY package*.json ./
 # because the deliberately minimal runtime has no Python/compiler toolchain.
 COPY --from=builder --chown=muster:muster /app/node_modules ./node_modules
 
+# dist/ already holds db/migrations: `npm run build` copies them there.
 COPY --from=builder --chown=muster:muster /app/dist ./dist
 COPY --from=builder --chown=muster:muster /app/public ./public
-COPY --from=builder --chown=muster:muster /app/src/db/migrations ./dist/db/migrations
 
 # Data volume directory for SQLite database persistence
 RUN mkdir -p /app/data \
