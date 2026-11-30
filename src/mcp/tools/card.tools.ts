@@ -3,6 +3,7 @@ import { withPermission } from '../../shared/permission-enforcer.js';
 import { mcpCardCreateInputSchema } from '../../shared/card-input-schema.js';
 import { ValidationError } from '../../shared/errors.js';
 import {
+  actingAgentIdSchema,
   attributedAgentIdSchema,
   cardReferenceSchema,
   operatorOverrideSchema,
@@ -48,8 +49,9 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
   server.tool('create_card', {
     ...mcpCardCreateInputSchema.shape,
     column_id: mcpCardCreateInputSchema.shape.column_id.describe('Column id (from get_board)'),
-  }, withPermission('create_card', auth, async ({ operator_override, ...args }) => {
-    const card = await services.cardService.create(args, resolveActor(auth), {
+    agent_id: actingAgentIdSchema(),
+  }, withPermission('create_card', auth, async ({ operator_override, agent_id, ...args }) => {
+    const card = await services.cardService.create(args, resolveActor(auth, { agent_id }), {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
     return jsonResult(compactCardResult(card));
@@ -72,18 +74,19 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     due_date: z.string().nullable().optional(),
     is_epic: z.boolean().optional().describe('Card groups child cards (see link_card parent_of)'),
     operator_override: operatorOverrideSchema(),
-  }, withPermission('update_card', auth, async ({ card_id, operator_override, ...data }) => {
-    const details = await services.cardService.update(card_id, data, resolveActor(auth), {
+    agent_id: actingAgentIdSchema(),
+  }, withPermission('update_card', auth, async ({ card_id, operator_override, agent_id, ...data }) => {
+    const details = await services.cardService.update(card_id, data, resolveActor(auth, { agent_id }), {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
     return jsonResult(compactCardResult(details));
   }));
 
-  server.registerTool('move_card', { inputSchema: moveCardInputSchema }, withPermission('move_card', auth, async ({ card_id, target_column_id, position, operator_override }) => {
+  server.registerTool('move_card', { inputSchema: moveCardInputSchema.extend({ agent_id: actingAgentIdSchema() }) }, withPermission('move_card', auth, async ({ card_id, target_column_id, position, operator_override, agent_id }) => {
     if (target_column_id === undefined && position === undefined) {
       throw new ValidationError('target_column_id or position is required');
     }
-    const details = await services.cardService.move(card_id, { target_column_id, position }, resolveActor(auth), {
+    const details = await services.cardService.move(card_id, { target_column_id, position }, resolveActor(auth, { agent_id }), {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
     return jsonResult(compactCardResult(details));
@@ -139,41 +142,42 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     return jsonResult({ success: true, message: `Comment ${comment_id} deleted` });
   }));
 
-  server.tool('add_label', { card_id: cardReferenceSchema, label_id: z.string() }, withPermission('add_label', auth, async ({ card_id, label_id }) => {
-    await services.cardService.addLabel(card_id, label_id, resolveActor(auth), auth);
+  server.tool('add_label', { card_id: cardReferenceSchema, label_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('add_label', auth, async ({ card_id, label_id, agent_id }) => {
+    await services.cardService.addLabel(card_id, label_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult({ success: true });
   }));
-  server.tool('remove_label', { card_id: cardReferenceSchema, label_id: z.string() }, withPermission('remove_label', auth, async ({ card_id, label_id }) => {
-    await services.cardService.removeLabel(card_id, label_id, resolveActor(auth), auth);
+  server.tool('remove_label', { card_id: cardReferenceSchema, label_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('remove_label', auth, async ({ card_id, label_id, agent_id }) => {
+    await services.cardService.removeLabel(card_id, label_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult({ success: true });
   }));
-  server.tool('archive_card', { card_id: cardReferenceSchema }, withPermission('archive_card', auth, async ({ card_id }) => {
-    await services.cardService.archive(card_id, resolveActor(auth), auth);
+  server.tool('archive_card', { card_id: cardReferenceSchema, agent_id: actingAgentIdSchema() }, withPermission('archive_card', auth, async ({ card_id, agent_id }) => {
+    await services.cardService.archive(card_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult({ success: true });
   }));
-  server.tool('delete_card', { card_id: cardReferenceSchema }, withPermission('delete_card', auth, async ({ card_id }) => {
-    await services.cardService.delete(card_id, resolveActor(auth), auth);
+  server.tool('delete_card', { card_id: cardReferenceSchema, agent_id: actingAgentIdSchema() }, withPermission('delete_card', auth, async ({ card_id, agent_id }) => {
+    await services.cardService.delete(card_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult({ success: true, message: `Card ${card_id} deleted` });
   }));
 
-  server.tool('link_document_to_card', { card_id: cardReferenceSchema, document_id: z.string() }, withPermission('link_document_to_card', auth, async ({ card_id, document_id }) => {
-    await services.cardService.linkDocument(card_id, document_id, resolveActor(auth), auth);
+  server.tool('link_document_to_card', { card_id: cardReferenceSchema, document_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('link_document_to_card', auth, async ({ card_id, document_id, agent_id }) => {
+    await services.cardService.linkDocument(card_id, document_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
   }));
-  server.tool('unlink_document_from_card', { card_id: cardReferenceSchema, document_id: z.string() }, withPermission('unlink_document_from_card', auth, async ({ card_id, document_id }) => {
-    await services.cardService.unlinkDocument(card_id, document_id, resolveActor(auth), auth);
+  server.tool('unlink_document_from_card', { card_id: cardReferenceSchema, document_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('unlink_document_from_card', auth, async ({ card_id, document_id, agent_id }) => {
+    await services.cardService.unlinkDocument(card_id, document_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
   }));
   server.tool('link_card', {
     card_id: cardReferenceSchema,
     target_card_id: cardReferenceSchema,
     relation_type: z.enum(['blocks', 'blocked_by', 'relates_to', 'duplicates', 'parent_of', 'child_of']).describe('Read as: card_id <relation> target_card_id'),
-  }, withPermission('link_card', auth, async ({ card_id, target_card_id, relation_type }) => {
-    await services.cardService.linkCard(card_id, target_card_id, relation_type, resolveActor(auth), auth);
+    agent_id: actingAgentIdSchema(),
+  }, withPermission('link_card', auth, async ({ card_id, target_card_id, relation_type, agent_id }) => {
+    await services.cardService.linkCard(card_id, target_card_id, relation_type, resolveActor(auth, { agent_id }), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
   }));
-  server.tool('unlink_card', { card_id: cardReferenceSchema, link_id: z.string() }, withPermission('unlink_card', auth, async ({ card_id, link_id }) => {
-    await services.cardService.unlinkCard(card_id, link_id, resolveActor(auth), auth);
+  server.tool('unlink_card', { card_id: cardReferenceSchema, link_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('unlink_card', auth, async ({ card_id, link_id, agent_id }) => {
+    await services.cardService.unlinkCard(card_id, link_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
   }));
 
@@ -185,12 +189,13 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     external_ref: z.string().optional(),
     title: z.string().optional(),
     status: z.string().optional(),
-  }, withPermission('add_work_link', auth, async ({ card_id, ...data }) => {
-    await services.cardService.addWorkLink(card_id, data, resolveActor(auth), auth);
+    agent_id: actingAgentIdSchema(),
+  }, withPermission('add_work_link', auth, async ({ card_id, agent_id, ...data }) => {
+    await services.cardService.addWorkLink(card_id, data, resolveActor(auth, { agent_id }), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
   }));
-  server.tool('remove_work_link', { card_id: cardReferenceSchema, link_id: z.string() }, withPermission('remove_work_link', auth, async ({ card_id, link_id }) => {
-    await services.cardService.removeWorkLink(card_id, link_id, resolveActor(auth), auth);
+  server.tool('remove_work_link', { card_id: cardReferenceSchema, link_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('remove_work_link', auth, async ({ card_id, link_id, agent_id }) => {
+    await services.cardService.removeWorkLink(card_id, link_id, resolveActor(auth, { agent_id }), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
   }));
   server.tool('list_work_links', { card_id: cardReferenceSchema, cursor: z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/).optional(), limit: z.number().int().min(1).max(100).optional() }, withPermission('list_work_links', auth, async ({ card_id, cursor, limit }) => {

@@ -6,7 +6,7 @@ import { jsonResult } from '../tool-result.js';
 export function registerKnowledgeTools({ server, services, auth }: McpToolContext): void {
   const pageCursor = z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/).optional();
   const scope = {
-    kb_id: z.string().min(1).optional().describe('Pass kb_id or project_id, not both'),
+    kb_id: z.string().min(1).optional().describe('Exactly one of kb_id or project_id is required'),
     project_id: z.string().min(1).optional(),
   };
   const scopeInput = (value: { kb_id?: string; project_id?: string }) => {

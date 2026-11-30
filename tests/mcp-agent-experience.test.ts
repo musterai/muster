@@ -12,6 +12,7 @@ import { createDatabaseAdapter } from '../src/db/factory.js';
 import { Migrator } from '../src/db/migrator.js';
 import { AGENT_LIVENESS_INTERVAL_MS, refreshAgentLiveness } from '../src/mcp/agent-liveness.js';
 import { createMcpServer } from '../src/mcp/server.js';
+import { RoleService } from '../src/services/role.service.js';
 import { OPEN_AUTH_CONTEXT, type AuthContext } from '../src/shared/auth-context.js';
 import type { Services } from '../src/shared/services.js';
 import { withMcpClient } from './support/mcp-client.js';
@@ -97,6 +98,19 @@ describe('MCP responses against a real board', () => {
       expect(claimed).not.toHaveProperty('comments');
       expect(claimed.next_action).toContain('move_card');
     });
+  });
+
+  it('attributes open-mode card writes to the agent_id the caller passes', async () => {
+    const columns = await services.columnService.list(boardId);
+    await withMcpClient(createMcpServer(services), async (mcp) => {
+      await mcp.callJson('update_card', { card_id: cardIds[2], title: 'Renamed by the agent', agent_id: agentId });
+      await mcp.callJson('move_card', { card_id: cardIds[2], target_column_id: columns[1].id, agent_id: agentId });
+    });
+    const actors = await db.query<{ actor_id: string | null }>(
+      'SELECT actor_id FROM event WHERE entity_id = ? AND action != ? ORDER BY created_at', [cardIds[2], 'created'],
+    );
+    expect(actors.length).toBeGreaterThanOrEqual(2);
+    expect(actors.every((row) => row.actor_id === agentId)).toBe(true);
   });
 
   it('get_card returns the newest comments and pages back to the oldest', async () => {
@@ -186,6 +200,59 @@ describe('agent liveness on tool calls', () => {
     await refreshAgentLiveness(agentService, auth, 1_000 + AGENT_LIVENESS_INTERVAL_MS - 1);
     await refreshAgentLiveness(agentService, auth, 1_000 + AGENT_LIVENESS_INTERVAL_MS);
     expect(heartbeat).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('agent liveness against the real AgentService in enforced mode', () => {
+  let db: DatabaseAdapter;
+  let tempDir: string;
+  let originalMode: typeof config.auth.mode;
+
+  beforeEach(async () => {
+    originalMode = config.auth.mode;
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'muster-mcp-liveness-'));
+    db = createDatabaseAdapter(path.join(tempDir, 'muster.db'));
+    await new Migrator(db, path.join(process.cwd(), 'src/db/migrations')).run();
+  });
+
+  afterEach(async () => {
+    (config.auth as { mode: typeof config.auth.mode }).mode = originalMode;
+    await db.close();
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it('marks an idle, operator-bound agent active on its next tool call', async () => {
+    const now = new Date().toISOString();
+    const longAgo = new Date(Date.now() - 30 * 60_000).toISOString();
+    await db.execute('INSERT INTO workspace (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', ['ws', 'WS', 'ws', now, now]);
+    const roles = new RoleService(db);
+    await roles.seedPreset('ws');
+    const role = await roles.getByKey('ws', 'senior_engineer');
+    await db.execute('INSERT INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['operator', 'user', now]);
+    await db.execute('INSERT INTO app_user (id, display_name, status, created_at) VALUES (?, ?, ?, ?)', ['operator', 'Operator', 'active', now]);
+    await db.execute('INSERT INTO workspace_member (workspace_id, user_id, role_id, joined_at) VALUES (?, ?, ?, ?)', ['ws', 'operator', role!.id, now]);
+    await db.execute('INSERT INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['busy-agent', 'agent', now]);
+    await db.execute(
+      `INSERT INTO agent (id, name, status, last_seen_at, operator_user_id, role_id, workspace_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ['busy-agent', 'Busy Agent', 'idle', longAgo, 'operator', role!.id, 'ws', now],
+    );
+
+    (config.auth as { mode: typeof config.auth.mode }).mode = 'enforced';
+    const services = createApplicationServices(db);
+    const auth: AuthContext = {
+      principal: { kind: 'agent', id: 'busy-agent' },
+      workspace_id: 'ws',
+      is_workspace_member: true,
+      permissions: ['workspace.read'],
+      is_operator_override: false,
+      role_name: 'senior_engineer',
+    };
+    await withMcpClient(createMcpServer(services, undefined, auth), (mcp) => mcp.callJson('list_agents'));
+
+    const [row] = await db.query<{ status: string; last_seen_at: string }>('SELECT status, last_seen_at FROM agent WHERE id = ?', ['busy-agent']);
+    expect(row.status).toBe('active');
+    expect(row.last_seen_at > longAgo).toBe(true);
   });
 });
 

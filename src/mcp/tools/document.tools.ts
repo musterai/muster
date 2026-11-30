@@ -40,6 +40,7 @@ export function registerDocumentTools({ server, services, auth }: McpToolContext
     title: z.string().optional(),
     content: z.string().optional(),
     change_summary: z.string().optional(),
+    expected_version: z.number().int().positive().optional().describe('Version you edited (from get_document); a newer one is refused instead of overwritten'),
   }, withPermission('update_document', auth, async ({ document_id, ...data }) => {
     const author_id = resolveActor(auth);
     const result = await services.documentService.update(document_id, { ...data, author_id }, undefined, undefined, auth);

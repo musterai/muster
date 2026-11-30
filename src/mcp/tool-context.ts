@@ -33,6 +33,18 @@ export function attributedAgentIdSchema() {
     : z.string().optional().describe('Ignored: your token identifies you');
 }
 
+/**
+ * Optional acting-agent id on card writes. In open mode it is the only way
+ * the service learns who acts, which it needs to attribute the change and to
+ * refuse moves of cards another agent has claimed. Authenticated callers are
+ * identified by their token; resolveActor ignores this value for them.
+ */
+export function actingAgentIdSchema() {
+  return config.auth.mode === 'open'
+    ? z.string().min(1).optional().describe('Your agent id from register_agent; attributes the change and respects other agents\' claims')
+    : z.string().optional().describe('Ignored: your token identifies you');
+}
+
 export async function withMutationAudit<T>(
   services: Services,
   auth: AuthContext,

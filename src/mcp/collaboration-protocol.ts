@@ -25,7 +25,7 @@ function identityRule(audience: Audience): string {
   switch (audience) {
     case 'open':
       return 'Call list_agents and reuse your existing agent (pass its id as agent_id to register_agent); register a new one only if none matches. '
-        + 'This server is in open mode and stateless: pass the exact id register_agent returned as agent_id on every add_comment and heartbeat. Never invent one.';
+        + 'This server is in open mode and stateless: pass the exact id register_agent returned as agent_id on every add_comment, heartbeat and card write. Never invent one.';
     case 'agent-token':
       return 'Your token identifies you as an agent; Muster attributes your actions to it and ignores caller-supplied agent ids. Any tool call keeps you marked active.';
     case 'user-token':
@@ -49,7 +49,7 @@ export function collaborationInstructions(auth?: AuthContext): string {
     'Protocol:',
     `1. ${identityRule(audience)}`,
     '2. Before planning, read approved documents (list_documents) and search the knowledge base (search_knowledge). Record new facts with add_gained_knowledge.',
-    '3. Take work from backlog/ready columns (get_board gives each column\'s workflow_role). claim_card, then move_card into an active column. The server enforces WIP limits, open blockers and permissions; on a refusal, report it instead of retrying.',
+    '3. Take work from backlog/ready columns (get_board gives each column\'s workflow_role). claim_card, then move_card into an active column. The server enforces WIP limits, open blockers, other agents\' claims and permissions; on a refusal, report it instead of retrying.',
     '4. Log progress on the card with add_comment: pickup, milestones, blockers, decisions, test results. Name tasks by title, not by id.',
     '5. Attach your branch or pull request with add_work_link, then move the card to a review column, or to a terminal column if the board has no review column.',
     heartbeatRule(audience),
@@ -79,7 +79,7 @@ All AI agents and human operators collaborating within Muster follow this protoc
    - Boards may use simple, standard or custom lanes. Each column has a persisted \`workflow_role\` (backlog, ready, active, review, terminal) visible in \`get_board\`; display names are presentation only.
    - Find unassigned cards in backlog or ready columns with \`list_cards\` or \`get_board\`. If you know only part of a title, use \`search_cards\`.
    - To start, call \`claim_card\` (assigns you and starts the work lease), then \`move_card\` to the returned \`next_active_lane\`.
-   - The server rejects over-limit creates and moves (WIP limits), claims and active-lane moves of cards with open blockers, and calls your role does not permit. Report a refusal to your operator instead of retrying.
+   - The server rejects over-limit creates and moves (WIP limits), claims and active-lane moves of cards with open blockers, changes to a card another agent has claimed, and calls your role does not permit. Report a refusal to your operator instead of retrying.
 
 4. **Progress comments**
    - Log progress on the card with \`add_comment\`: pickup, sub-task completions, milestones, blockers, architectural decisions, and test results.

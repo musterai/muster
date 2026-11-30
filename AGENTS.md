@@ -110,7 +110,9 @@ Agents **must adapt dynamically** to the column structure of the active board:
 
 Muster also enforces these rules server-side: card creation and moves respect
 column WIP limits; cards with unresolved `blocked_by` links cannot be claimed
-or moved into `In Progress`. There is no separate card `status` field — `In
+or moved into `In Progress`; and while another agent holds an unexpired claim
+on a card, your moves and updates of it are refused (`CARD_CLAIMED`). In open
+mode, pass your `agent_id` on card writes so Muster knows who is acting. There is no separate card `status` field — `In
 Review` is a board lane, `blocked` is expressed via the `blocks`/`blocked_by`
 card relationship, and a card is `active` simply by default. An authenticated
 workspace operator may explicitly request an override where the API or MCP tool
@@ -242,12 +244,12 @@ Muster exposes **74 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0)
 
 | Tool | Description | Kind |
 | :--- | :--- | :--- |
-| `list_cards` | List cards by board, project, column, assignee or label. Paged. | read-only |
+| `list_cards` | List cards by board, project, column, assignee or label, each with column_name and column_role. Paged. | read-only |
 | `search_cards` | Find cards in a project by title substring (case-insensitive). | read-only |
 | `create_card` | Create a card in a column. Returns it with its key (e.g. MUS-12) and web_url. |  |
-| `get_card` | Get a card by key or id with assignees, labels, links, work links and its newest comments (comment_count; page older ones with comments_cursor). Write tools return the card without comments. | read-only |
+| `get_card` | Get a card by key or id with its column_name/column_role, assignees, labels, links, work links and newest comments (comment_count; page older ones with comments_cursor). Write tools return the card without comments. | read-only |
 | `update_card` | Change a card's title, description, priority, due date or epic flag. Use move_card to change its column. |  |
-| `move_card` | Move a card to another column and/or position. WIP limits and open blockers are enforced. |  |
+| `move_card` | Move a card to another column and/or position. WIP limits, open blockers and other agents' claims are enforced. |  |
 | `claim_card` | Claim a card: assigns the agent and starts a work lease (default 10 minutes, renewed by heartbeat). Then move_card it to next_active_lane. |  |
 | `assign_card` | Add an agent or user as assignee. |  |
 | `unassign_card` | Remove an assignee. |  |
@@ -275,7 +277,7 @@ Muster exposes **74 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0)
 | `list_documents` | List a project's documents, optionally by status or parent. | read-only |
 | `create_document` | Create a Markdown document (spec, design, notes) in a project, as a draft. |  |
 | `get_document` | Get a document's content: the latest or a given version. | read-only |
-| `update_document` | Save a new version of a document. change_summary is optional but helps reviewers. |  |
+| `update_document` | Save a new version of a document. Pass expected_version to refuse overwriting someone else's newer edit; change_summary helps reviewers. |  |
 | `set_document_status` | Move a document to in_review or approved. Pass the version you reviewed as expected_version. |  |
 | `get_document_history` | List a document's versions with their change summaries. | read-only |
 | `delete_document` | Permanently delete a document and its versions. | destructive |
@@ -287,7 +289,7 @@ Muster exposes **74 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0)
 | `register_agent` | Register this agent, or re-activate an existing one by passing its agent_id. Returns the id to use as agent_id. |  |
 | `update_agent` | Change an agent's name, capabilities or status. |  |
 | `unregister_agent` | Remove an agent identity. | destructive |
-| `heartbeat` | Mark an agent active and renew its card claims. Call every few minutes while holding a claim. |  |
+| `heartbeat` | Mark an agent active and renew its card claims. Call every few minutes while working or holding a claim. |  |
 | `list_agents` | List agents with status and last activity. Look for your existing identity here before registering. | read-only |
 
 ### Activity
