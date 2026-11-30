@@ -30,6 +30,7 @@ import {
   KBEntityContextOptions,
 } from '../shared/types.js';
 import { EventService } from './event.service.js';
+import { findIpv4, isIpv4 } from './helpers/ipv4.helper.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageInfo, PageOptions, toPage } from '../shared/pagination.js';
 import type { AuthContext } from '../shared/auth-context.js';
 import { OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
@@ -384,12 +385,14 @@ export class KBService {
     const now = new Date().toISOString();
     let existing: KBEntity | null = null;
 
+    let matchedByIdentifier = false;
     if (data.identifier) {
       const rows = await db.query<KBEntity>(
         'SELECT * FROM kb_entity WHERE kb_id = ? AND identifier = ?',
         [data.kb_id, data.identifier]
       );
       existing = rows[0] || null;
+      matchedByIdentifier = !!existing;
     }
 
     if (!existing && data.name) {
@@ -400,19 +403,26 @@ export class KBService {
       existing = rows[0] || null;
     }
 
-    const type = data.type || (this.detectEntityType(data.identifier || data.name));
     const metadataStr = data.metadata ? JSON.stringify(data.metadata) : null;
 
     let resEntity: KBEntity;
 
     if (existing) {
+      // Merge, don't replace: a known type is never swapped for a guess (auto-
+      // detection only classifies new entities), and an entity found by its
+      // identifier keeps its human name when the caller merely echoed the
+      // identifier as the name (e.g. "web-1" must not become "10.0.0.5").
+      const type = data.type || existing.type;
+      const name = data.name && !(matchedByIdentifier && data.name === data.identifier)
+        ? data.name
+        : existing.name;
       await db.execute(
         `UPDATE kb_entity SET name = ?, type = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
-        [data.name, type, data.identifier || existing.identifier, metadataStr || existing.metadata, now, existing.id]
+        [name, type, data.identifier || existing.identifier, metadataStr || existing.metadata, now, existing.id]
       );
       resEntity = {
         ...existing,
-        name: data.name,
+        name,
         type,
         identifier: data.identifier || existing.identifier,
         metadata: data.metadata || existing.metadata,
@@ -420,6 +430,7 @@ export class KBService {
       };
       await this.logEventForKb(data.kb_id, 'entity_updated', resEntity.id, actorId, { name: resEntity.name, type: resEntity.type, kb_id: data.kb_id }, db);
     } else {
+      const type = data.type || this.detectEntityType(data.identifier || data.name);
       const id = ulid();
       await db.execute(
         `INSERT INTO kb_entity (id, kb_id, name, type, identifier, metadata, created_at, updated_at)
@@ -440,6 +451,21 @@ export class KBService {
     }
 
     return resEntity;
+  }
+
+  /** Return the matching entity unchanged, or create it from `data`. */
+  private async findOrCreateEntity(data: UpsertKBEntity, actorId: string | undefined, db: DatabaseAdapter, auth: AuthContext): Promise<KBEntity> {
+    const lookups: Array<[string, string]> = [];
+    if (data.identifier) lookups.push(['identifier', data.identifier]);
+    if (data.name) lookups.push(['name', data.name]);
+    for (const [field, value] of lookups) {
+      const rows = await db.query<KBEntity>(
+        `SELECT * FROM kb_entity WHERE kb_id = ? AND ${field} = ? ORDER BY created_at, id LIMIT 1`,
+        [data.kb_id, value],
+      );
+      if (rows[0]) return rows[0];
+    }
+    return this.upsertEntity(data, actorId, db, auth);
   }
 
   async getEntityById(id: string, adapter: DatabaseAdapter = this.db, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<KBEntity | null> {
@@ -478,9 +504,17 @@ export class KBService {
     return toPage(rows, limit, row => encodeCursor(scope, [row.name, row.id]));
   }
 
-  async deleteEntity(id: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    await assertResourceWorkspace(this.db, auth, 'kb_entity', id);
-    await this.db.execute('DELETE FROM kb_entity WHERE id = ?', [id]);
+  async deleteEntity(id: string, auth: AuthContext = OPEN_AUTH_CONTEXT, actorId: string | undefined = auth.principal?.id): Promise<void> {
+    await this.db.transaction(async db => {
+      await assertResourceWorkspace(db, auth, 'kb_entity', id);
+      const rows = await db.query<KBEntity>('SELECT * FROM kb_entity WHERE id = ?', [id]);
+      const existing = rows[0];
+      if (!existing) return;
+      const result = await db.execute('DELETE FROM kb_entity WHERE id = ?', [id]);
+      if (result.changes > 0) {
+        await this.logEventForKb(existing.kb_id, 'entity_deleted', id, actorId, { name: existing.name, type: existing.type, kb_id: existing.kb_id }, db);
+      }
+    });
   }
 
   async updateEntity(id: string, data: Partial<UpsertKBEntity>, actorId?: string, adapter?: DatabaseAdapter, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<KBEntity> {
@@ -534,8 +568,11 @@ export class KBService {
     let entityId = data.entity_id || null;
 
     // Auto-resolve entity if name or identifier provided or detected in content
+    // A fact only *references* its entity. When the entity already exists it
+    // is attached untouched; name/type from the fact (or auto-detection) are
+    // used only to create a missing entity. Edits go through upsert/update.
     if (!entityId && (data.entity_name || data.entity_identifier)) {
-      const entity = await this.upsertEntity({
+      const entity = await this.findOrCreateEntity({
         kb_id: data.kb_id,
         name: data.entity_name || data.entity_identifier || 'Unknown Entity',
         identifier: data.entity_identifier,
@@ -545,19 +582,19 @@ export class KBService {
     } else if (!entityId) {
       // Auto-detect IP or email pattern in title or content if available
       const text = `${data.title} ${data.content}`;
-      const ipMatch = text.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+      const ipMatch = findIpv4(text);
       const emailMatch = text.match(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/);
 
       if (ipMatch) {
-        const entity = await this.upsertEntity({
+        const entity = await this.findOrCreateEntity({
           kb_id: data.kb_id,
-          name: ipMatch[0],
-          identifier: ipMatch[0],
+          name: ipMatch,
+          identifier: ipMatch,
           type: 'ip_address',
         }, actorId, db, auth);
         entityId = entity.id;
       } else if (emailMatch) {
-        const entity = await this.upsertEntity({
+        const entity = await this.findOrCreateEntity({
           kb_id: data.kb_id,
           name: emailMatch[0],
           identifier: emailMatch[0],
@@ -735,7 +772,8 @@ export class KBService {
     }
 
     if (data.entity_name || data.entity_identifier) {
-      const entity = await this.upsertEntity({
+      // Re-pointing a fact references an entity; it must not rename/retype it.
+      const entity = await this.findOrCreateEntity({
         kb_id: existing.kb_id,
         name: data.entity_name || data.entity_identifier || 'Unknown Entity',
         identifier: data.entity_identifier,
@@ -829,9 +867,22 @@ export class KBService {
   }
 
 
-  async deleteRelation(id: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    await assertResourceWorkspace(this.db, auth, 'kb_relation', id);
-    await this.db.execute('DELETE FROM kb_relation WHERE id = ?', [id]);
+  async deleteRelation(id: string, auth: AuthContext = OPEN_AUTH_CONTEXT, actorId: string | undefined = auth.principal?.id): Promise<void> {
+    await this.db.transaction(async db => {
+      await assertResourceWorkspace(db, auth, 'kb_relation', id);
+      const rows = await db.query<KBRelation>('SELECT * FROM kb_relation WHERE id = ?', [id]);
+      const existing = rows[0];
+      if (!existing) return;
+      const result = await db.execute('DELETE FROM kb_relation WHERE id = ?', [id]);
+      if (result.changes > 0) {
+        await this.logEventForKb(existing.kb_id, 'relation_deleted', id, actorId, {
+          kb_id: existing.kb_id,
+          source_entity_id: existing.source_entity_id,
+          target_entity_id: existing.target_entity_id,
+          relation_type: existing.relation_type,
+        }, db);
+      }
+    });
   }
 
   // --- Bounded read model ---
@@ -1761,7 +1812,7 @@ export class KBService {
 
   private detectEntityType(str?: string | null): string {
     if (!str) return 'custom';
-    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(str)) return 'ip_address';
+    if (isIpv4(str)) return 'ip_address';
     if (/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(str)) return 'email';
     if (/^(server|host|node)-/i.test(str)) return 'server';
     if (/^(db|database|postgres|mysql|redis)-/i.test(str)) return 'database';

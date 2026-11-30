@@ -242,6 +242,10 @@ export interface Card {
   board_slug?: string;
   project_id?: string;
   project_slug?: string;
+  /** Name of the lane the card is in, so callers need no board fetch. */
+  column_name?: string;
+  /** Workflow role of that lane (e.g. "review", "terminal"); null when unclassified. */
+  column_role?: ColumnWorkflowRole | null;
 }
 
 /** Collection representation: large markdown bodies are detail-only. */
@@ -356,6 +360,11 @@ export interface UpdateDocument {
   content?: string;
   change_summary?: string;
   author_id?: string;
+  /**
+   * Optimistic concurrency: when set, the update is refused with a
+   * ConflictError unless the stored version still equals this value.
+   */
+  expected_version?: number;
 }
 
 export interface DocumentVersion {
