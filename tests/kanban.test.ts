@@ -25,6 +25,9 @@ const makeCard = (
   updated_at: updatedAt,
   archived: 0,
   is_epic: 0,
+  claimed_by: null,
+  claimed_at: null,
+  claim_expires_at: null,
 });
 
 describe('kanban card arrangement', () => {

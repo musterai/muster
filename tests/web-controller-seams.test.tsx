@@ -32,7 +32,7 @@ const columns: Column[] = [
 const cards: Card[] = [{
   id: 'card-1', key: 'MUS-1', board_id: board.id, column_id: 'todo', title: 'Test card',
   description: null, position: 'm', priority: 'medium', due_date: null,
-  created_at: '', updated_at: '', archived: 0, is_epic: 0,
+  created_at: '', updated_at: '', archived: 0, is_epic: 0, claimed_by: null, claimed_at: null, claim_expires_at: null,
 }];
 
 let container: HTMLDivElement;
