@@ -65,7 +65,7 @@ All agents operating on Muster **must** conform to the following workflow rules 
 
 - When your token belongs to the agent itself (MCP OAuth or an agent token), any tool call refreshes your `last_seen_at` and `active` status (at most once a minute), so you don't need `heartbeat` just to look alive.
 - In open mode, or with a person's token (for example through `muster connect`), the caller is not an agent, so call `heartbeat` with your `agent_id` every few minutes while working.
-- A claim from `claim_card` is a work lease of 10 minutes by default. Only `heartbeat` renews it, in either mode:
+- A claim from `claim_card` is a work lease of 10 minutes by default. While it is live, other agents cannot move or update the card (`CARD_CLAIMED`); humans and operator overrides can. Moving the card to a done (terminal) lane or archiving it releases the claim. Only `heartbeat` renews a claim, in either mode:
 
 ```json
 { "agent_id": "<your_agent_id>" }

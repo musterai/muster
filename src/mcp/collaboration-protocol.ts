@@ -36,8 +36,8 @@ function identityRule(audience: Audience): string {
 
 function heartbeatRule(audience: Audience): string {
   return audience === 'agent-token'
-    ? 'Call heartbeat every few minutes while you hold a claim: it renews your claims (a claim lapses after 10 minutes by default).'
-    : 'Call heartbeat with your agent id every few minutes while working: it marks your agent active and renews its claims (a claim lapses after 10 minutes by default).';
+    ? 'Call heartbeat every few minutes while you hold a claim: it renews your claims (a claim lapses after 10 minutes by default, and is released when the card reaches a done lane or is archived).'
+    : 'Call heartbeat with your agent id every few minutes while working: it marks your agent active and renews its claims (a claim lapses after 10 minutes by default, and is released when the card reaches a done lane or is archived).';
 }
 
 /** Short form for the server instructions; keep it well under ~300 tokens. */
