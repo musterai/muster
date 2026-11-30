@@ -14,7 +14,8 @@ import { registerDocumentTools } from './tools/document.tools.js';
 import { registerAgentTools } from './tools/agent.tools.js';
 import { registerKnowledgeTools } from './tools/knowledge.tools.js';
 import { registerRoleTools } from './tools/role.tools.js';
-import { cardLinkInstructions } from './card-links.js';
+import { collaborationInstructions, collaborationProtocolPrompt } from './collaboration-protocol.js';
+import { refreshAgentLiveness } from './agent-liveness.js';
 
 const z = zod;
 type InternalMcpServer = {
@@ -117,7 +118,18 @@ function toolErrorResult(error: unknown): { isError: true; content: Array<{ type
 type McpToolGuardBinding = {
   toolName: string;
   inputSchema: zod.ZodObject;
+  /** Runs after input validation, before the permission check; must not throw. */
+  beforeCall?: () => Promise<void>;
 };
+
+export interface McpPermissionBoundaryOptions {
+  /**
+   * Called once per tool call, after the input is valid and before the
+   * permission check and handler. Awaited, so it never overlaps the
+   * handler's transaction on a single-connection database.
+   */
+  beforeToolCall?: () => Promise<void>;
+}
 
 function guardMcpToolHandler(
   binding: McpToolGuardBinding,
@@ -134,6 +146,7 @@ function guardMcpToolHandler(
     const input = supplyOpenModeCommentIdentity(toolName, auth, handlerArgs[0] ?? {});
     const parsed = viaSdk ? input : await inputSchema.parseAsync(input);
     handlerArgs[0] = parsed;
+    await binding.beforeCall?.();
 
     // This is intentionally centralized at registration rather than left to
     // individual handlers. A future tool can neither run unwrapped nor omit a
@@ -266,7 +279,11 @@ export function assertMcpToolPermissionInventory(server: McpServer): void {
  * Both APIs end in one `registerTool` call with a strict input object, the
  * catalog description and behaviour hints, and a guarded handler.
  */
-export function installMcpPermissionBoundary(server: McpServer, auth: AuthContext): void {
+export function installMcpPermissionBoundary(
+  server: McpServer,
+  auth: AuthContext,
+  options: McpPermissionBoundaryOptions = {},
+): void {
   const internal = server as unknown as InternalMcpServer;
   if (internal[mcpPermissionBoundaryInstalled]) return;
   const existingToolNames = getRegisteredMcpToolNames(server);
@@ -288,7 +305,7 @@ export function installMcpPermissionBoundary(server: McpServer, auth: AuthContex
     }
     const entry = catalogEntry(toolName);
     const inputSchema = strictMcpInputObject(toolName, toolConfig.inputSchema);
-    const binding: McpToolGuardBinding = { toolName, inputSchema };
+    const binding: McpToolGuardBinding = { toolName, inputSchema, beforeCall: options.beforeToolCall };
     const registered = rawRegisterTool(
       toolName,
       {
@@ -327,59 +344,20 @@ export type { Services } from '../shared/services.js';
 
 
 export function createMcpServer(services: Services, req?: Request, auth: AuthContext = OPEN_AUTH_CONTEXT): McpServer {
-  const linkedCardGuidance = cardLinkInstructions();
   const server = new McpServer({
     name: 'muster',
     version: '1.0.0',
   }, {
-    instructions: linkedCardGuidance,
+    instructions: collaborationInstructions(auth),
   });
-  installMcpPermissionBoundary(server, auth);
+  installMcpPermissionBoundary(server, auth, {
+    beforeToolCall: () => refreshAgentLiveness(services.agentService, auth),
+  });
 
-  // --- MCP Collaboration Prompts ---
+  // Kept for clients that let a user load it; the short form above is what
+  // models actually see.
   server.prompt('collaboration_protocol', {}, () => ({
-    messages: [
-      {
-        role: 'user',
-        content: {
-          type: 'text',
-          text: `# Muster — Standard Operating Protocol
-
-All AI agents and human operators collaborating within Muster must follow this protocol:
-
-**Linked Card References & Instance URL**:
-   - ${linkedCardGuidance}
-
-1. **Identity Lookup, Re-Binding & Status**:
-   - Upon connecting, call \`list_agents\` to check if an existing identity (or UI pre-registration like \`antigravity-client\`) exists.
-   - If an existing or pre-registered agent is found, pass its \`id\` as \`agent_id\` when calling \`register_agent\` or issuing a \`heartbeat\` to re-bind and activate that identity instead of creating a duplicate row.
-   - **Open mode is stateless:** capture the exact \`id\` returned by \`register_agent\` (or re-bound) and reuse it as \`agent_id\` on every \`heartbeat\` and \`add_comment\` call. Registration and heartbeat do not authenticate or bind later MCP requests. Never omit or invent this ID.
-   - **Authenticated mode:** the bearer token identifies the caller. Muster derives attribution from that principal instead of trusting a caller-supplied ID.
-   - Emit periodic \`heartbeat\` pings to maintain 'active' status.
-
-2. **Design Specifications & Knowledge Bases First**:
-   - Before executing tasks, call \`list_documents\` to inspect approved system specs.
-   - Check Knowledge Bases: Call \`list_knowledge_bases\` and \`search_knowledge\` (or \`get_entity_knowledge\`) for the project to inspect existing domain knowledge, facts, constraints, entities, and gotchas before planning or implementation.
-   - Record Gained Knowledge: When discovering new facts, system specs, constraints, or entity relations during work, add them to the Knowledge Base via \`add_gained_knowledge\` or \`upsert_kb_entity\`.
-   - If architectural changes are required, create or update a document via \`create_document\` / \`update_document\` and submit for review (\`set_document_status\` → 'in_review').
-
-3. **Kanban Card Workflow & Flexible Board Structures**:
-   - Boards are flexible and may use simple, standard, or custom lane layouts. Inspect each column's persisted workflow role via \`get_board\`; display names are presentation only.
-   - Call \`list_cards\` or \`get_board\` to find unassigned cards in \`backlog\` or \`ready\` role columns. When you know only part of a card title, use \`search_cards\` with the project ID and title query.
-   - When starting work on a task, call \`claim_card\` to record yourself as the assignee and create the work lease, then call \`move_card\` to advance it to the returned active workflow lane. Always respect column WIP limits; the server rejects over-limit creates/moves and unresolved blockers on claims or moves into any active lane.
-
-4. **Mandatory Progress Comments on Cards**:
-   - Agents **MUST ALWAYS** log their progress as comments directly on the target card using \`add_comment\`.
-   - Post card comments for task pickup, sub-task completions, intermediate milestones, blockers, architectural decisions, and test/verification results.
-   - Always state current work using full human-readable task titles and work summaries out loud (e.g. \`Working on Muster Task "Create user authentication middleware"\`), never raw ID strings like \`Work on card #01J3K...\`.
-   - On a local/open-mode install, \`agent_id\` is REQUIRED on every \`add_comment\` call: pass the exact \`id\` returned by \`register_agent\`. You can edit or delete your own comments afterward with \`update_comment\` / \`delete_comment\`.
-
-5. **Peer Review & Task Completion**:
-   - Before moving a card to a \`review\` role lane, attach the branch, pull request, or commit you worked on via \`add_work_link\` — the human operator should never have to go find the work themselves.
-   - When implementation is completed, if a \`review\` role column exists on the board, move the card there for verification. If no \`review\` role exists, post verification notes and move directly to a \`terminal\` role column.`,
-        },
-      },
-    ],
+    messages: [{ role: 'user', content: { type: 'text', text: collaborationProtocolPrompt(auth) } }],
   }));
 
   registerWorkspaceTools({ server, services, auth });
