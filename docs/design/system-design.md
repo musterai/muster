@@ -388,73 +388,17 @@ Both transports are supported simultaneously. The Streamable HTTP endpoint lives
 
 ### 5.2 MCP Tools
 
-Tools are grouped by domain. Every tool returns structured JSON results.
-
-#### Board Management
-
-| Tool           | Parameters           | Description                                |
-| -------------- | -------------------- | ------------------------------------------ |
-| `list_boards`  | `project_id`         | List all boards in a project               |
-| `create_board` | `project_id`, `name` | Create a new board with default columns    |
-| `get_board`    | `board_id`           | Get board with all columns and card counts |
-
-#### Column Management
-
-| Tool            | Parameters                                    | Description                     |
-| --------------- | --------------------------------------------- | ------------------------------- |
-| `create_column` | `board_id`, `name`, `position?`, `wip_limit?` | Add a column to a board         |
-| `update_column` | `column_id`, `name?`, `wip_limit?`            | Update column properties        |
-| `move_column`   | `column_id`, `position`                       | Reorder a column                |
-| `delete_column` | `column_id`                                   | Remove a column (must be empty) |
-
-#### Card Management
-
-| Tool            | Parameters                                                                 | Description                              |
-| --------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
-| `list_cards`    | `project_id?`, `board_id?`, `column_id?`, `assignee_id?`, `label?`, `archived?` | List/filter cards                     |
-| `search_cards`  | `project_id`, `query`, `exclude_card_id?`, `limit?`                         | Search active cards by title substring   |
-| `create_card`   | `column_id`, `title`, `description?`, `priority?`, `labels?`, `assignees?` | Create a card                            |
-| `get_card`      | `card_id` (ULID or key e.g. `MUS-49`)                                  | Get full card details including comments |
-| `update_card`   | `card_id`, `title?`, `description?`, `priority?`, `due_date?`              | Update card fields                       |
-| `move_card`     | `card_id`, `target_column_id`, `position?`                                 | Move a card to a different column        |
-| `assign_card`   | `card_id`, `agent_id`                                                      | Assign an agent to a card                |
-| `unassign_card` | `card_id`, `agent_id`                                                      | Remove an agent from a card              |
-| `add_comment`   | `card_id`, `content`                                                       | Add a comment to a card                  |
-| `add_label`     | `card_id`, `label_id`                                                      | Tag a card with a label                  |
-| `archive_card`  | `card_id`                                                                  | Archive a completed card                 |
+Tools are grouped by domain and every tool returns compact JSON. The
+canonical list, with the descriptions agents see in `tools/list`, is
+`src/mcp/tool-catalog.ts`; the generated reference lives in
+[AGENTS.md](../../AGENTS.md) (MCP Tool Reference). It is not repeated here
+because hand-kept copies drifted from the code.
 
 All card references accepted by card-scoped tools, including `card_id` and
 `target_card_id`, may be either the immutable card ULID or the human-readable
 card key (for example `MUS-49`). The service layer resolves keys before writing
 foreign-key and relationship columns, so persisted and returned relationship
 records always use immutable IDs.
-
-#### Document Management
-
-| Tool                   | Parameters                                            | Description                                              |
-| ---------------------- | ----------------------------------------------------- | -------------------------------------------------------- |
-| `list_documents`       | `project_id`, `status?`, `parent_id?`                 | List/filter documents                                    |
-| `create_document`      | `project_id`, `title`, `content`, `parent_id?`        | Create a design doc                                      |
-| `get_document`         | `document_id`, `version?`                             | Read a document (optionally a specific version)          |
-| `update_document`      | `document_id`, `title?`, `content?`, `change_summary` | Update a document (creates a new version)                |
-| `set_document_status`  | `document_id`, `status`                               | Move doc through workflow (draft → in_review → approved) |
-| `get_document_history` | `document_id`                                         | List all versions of a document                          |
-
-#### Agent & Project Management
-
-| Tool                  | Parameters                                            | Description                                                      |
-| --------------------- | ----------------------------------------------------- | ---------------------------------------------------------------- |
-| `register_agent`      | `project_id`, `name`, `type`, `role`, `capabilities?` | Register a new agent                                             |
-| `heartbeat`           | `agent_id`                                            | Update last-seen timestamp and status                            |
-| `list_agents`         | `project_id`                                          | List all registered agents and their status                      |
-| `get_project_summary` | `project_id`                                          | High-level project overview (boards, card counts, active agents) |
-
-#### Event & Activity
-
-| Tool               | Parameters                                                     | Description                                |
-| ------------------ | -------------------------------------------------------------- | ------------------------------------------ |
-| `get_activity`     | `project_id`, `entity_type?`, `entity_id?`, `since?`, `limit?` | Query the event log                        |
-| `subscribe_events` | `project_id`, `entity_type?`, `entity_id?`                     | Subscribe to real-time events (SSE stream) |
 
 ### 5.3 MCP Resources
 

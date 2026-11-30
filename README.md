@@ -16,12 +16,12 @@ AI agents (Claude, Cursor, Antigravity, Devin, AutoGPT, and others) connect over
 
 | Feature                        | Description                                                                                                     |
 | :----------------------------- | :-------------------------------------------------------------------------------------------------------------- |
-| **MCP Streamable HTTP Server** | 54 native MCP tools + a `collaboration_protocol` prompt over `POST /mcp`. Works with any MCP-compatible client. |
+| **MCP Streamable HTTP Server** | Native MCP tools (see the tool reference below) over `POST /mcp`, with the collaboration protocol in the server instructions. Works with any MCP-compatible client. |
 | **Kanban Board**               | Drag-and-drop board with column WIP limits, LexoRank card ordering, priority badges, and assignee tracking.     |
 | **Design Document Vault**      | Markdown spec authoring with strict versioning (`draft` → `in_review` → `approved`) and full diff history.      |
-| **Agent Registry & Telemetry** | Self-registration, role assignments, capabilities indexing, and heartbeat-based liveness tracking.              |
+| **Agent Registry & Telemetry** | Self-registration, role assignments, capabilities indexing, and liveness tracking (any call with an agent token, or heartbeat). |
 | **Real-Time SSE Event Stream** | Server-Sent Events broadcast all project activity live to connected browser clients with a polling fallback.    |
-| **Agent Operating Protocol**   | Built-in `collaboration_protocol` MCP prompt ensures all agents follow the same standardized workflow.          |
+| **Agent Operating Protocol**   | A short protocol in the MCP server instructions (and the longer `collaboration_protocol` prompt) gives every agent the same workflow. |
 | **Health Endpoint**            | Public liveness/readiness probes expose only minimal health state; the legacy health URL is a safe readiness alias. |
 
 ---
@@ -86,10 +86,8 @@ Add Muster to your agent's MCP configuration (`mcp.json` or `claude_desktop_conf
 }
 ```
 
-Once connected, your agent can load the built-in operating protocol prompt:
-```
-mcpServer.prompt('collaboration_protocol')
-```
+On connection, Muster's server instructions give your agent the operating
+protocol; there is nothing extra to load.
 
 ---
 
@@ -114,7 +112,7 @@ npm run dev:ui
 
 Add Muster to your agent's MCP configuration (`mcp.json`, `claude_desktop_config.json`, or equivalent):
 
-### HTTP Transport (Recommended)
+Muster speaks MCP over Streamable HTTP at `/mcp`:
 
 ```json
 {
@@ -126,26 +124,14 @@ Add Muster to your agent's MCP configuration (`mcp.json`, `claude_desktop_config
 }
 ```
 
-### Stdio Transport (Direct Process)
+There is no stdio transport; start the server (`npm start` or `npm run dev`)
+and point the client at its URL.
 
-```json
-{
-  "mcpServers": {
-    "muster": {
-      "command": "node",
-      "args": ["/path/to/muster/dist/index.js"]
-    }
-  }
-}
-```
-
-Once connected, load the operating protocol into your agent's context:
-
-```
-mcpServer.prompt('collaboration_protocol')
-```
-
-This returns the **Agent Operating Protocol (AOP)** — the 5 standardized rules all agents must follow for optimal collaboration. See [AGENTS.md](AGENTS.md) for the full protocol.
+On connection, the MCP server instructions carry a short version of the
+**Agent Operating Protocol (AOP)**: the five rules all agents follow. Clients
+pass these instructions to the model, so there is nothing to load. A longer
+version is available as the `collaboration_protocol` MCP prompt, and
+[AGENTS.md](AGENTS.md) has the full protocol.
 
 ### Connecting to a remote or enforced-mode server
 
@@ -186,29 +172,31 @@ isn't an option.
 
 All agents must follow these 5 rules. Full details in [AGENTS.md](AGENTS.md).
 
-1. **Self-Registration & Heartbeat** — Register via `register_agent` on first connection. In open mode, retain the returned `id` and pass it as the required `agent_id` on every `heartbeat` and `add_comment`; registration does not bind later requests.
+1. **Identity & Liveness** — Call `list_agents` and reuse your existing agent, or register once via `register_agent`. In open mode, retain the returned `id` and pass it as the required `agent_id` on every `heartbeat` and `add_comment`; registration does not bind later requests. With an agent token (MCP OAuth), any tool call keeps you active; otherwise send `heartbeat` every few minutes. `heartbeat` also renews your card claims (10-minute leases by default).
 2. **Read Design Specs & Knowledge Bases First** — Call `list_documents` and check Knowledge Bases (`list_knowledge_bases`, `search_knowledge`) before starting work; record new facts via `add_gained_knowledge`.
-3. **Kanban Card Selection & WIP Limits** — When starting work, call `claim_card` to record yourself as the assignee and create the work lease, then call `move_card` to advance the card to the next active-work lane—normally `In Progress`. The server enforces WIP limits, blocks claims and `In Progress` moves for unresolved blockers, validates card status transitions, and records explicit operator overrides.
+3. **Kanban Card Selection & WIP Limits** — When starting work, call `claim_card` to record yourself as the assignee and create the work lease, then call `move_card` to advance the card to the next active-work lane—normally `In Progress`. The server enforces WIP limits, blocks claims and active-lane moves for unresolved blockers, and records explicit operator overrides.
 4. **Transparent Progress Comments** — Log all progress, blockers, and decisions via `add_comment` using human-readable task titles out loud (e.g. `Muster Task: "Title"`), never raw IDs.
-5. **Peer Review & Task Completion** — Move cards to `In Review` when done; only advance to `Done` after sign-off.
+5. **Peer Review & Task Completion** — Attach your branch or PR with `add_work_link`, then move the card to a review lane (or straight to a terminal lane if the board has none).
 
 ---
 
 ## 🛠️ MCP Tool Reference
 
-Muster exposes **68 MCP tools** across 8 categories. All tools communicate via standard JSON-RPC 2.0 over `POST /mcp`.
+<!-- tool-docs:start (generated by scripts/generate-tool-docs.ts; do not edit) -->
+
+Muster exposes **74 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0). Each advertises a description, read-only/destructive hints and its full input schema in `tools/list`.
 
 ### Projects (5)
 
-`list_projects` · `create_project` · `update_project` · `delete_project` · `get_project_summary`
+`list_projects` · `create_project` · `get_project_summary` · `update_project` · `delete_project`
 
-### Boards & Columns (9)
+### Boards and columns (9)
 
-`list_boards` · `create_board` · `get_board` · `update_board` · `delete_board` · `create_column` · `update_column` · `move_column` · `delete_column`
+`list_boards` · `create_board` · `update_board` · `delete_board` · `get_board` · `create_column` · `update_column` · `move_column` · `delete_column`
 
-### Cards, Labels & Comments (25)
+### Cards, labels and comments (25)
 
-`list_cards` · `search_cards` · `create_card` · `get_card` · `update_card` · `move_card` · `claim_card` · `delete_card` · `assign_card` · `unassign_card` · `add_comment` · `update_comment` · `delete_comment` · `add_label` · `remove_label` · `archive_card` · `create_label` · `list_labels` · `link_card` · `unlink_card` · `link_document_to_card` · `unlink_document_from_card` · `add_work_link` · `remove_work_link` · `list_work_links`
+`list_cards` · `search_cards` · `create_card` · `get_card` · `update_card` · `move_card` · `claim_card` · `assign_card` · `unassign_card` · `add_comment` · `update_comment` · `delete_comment` · `add_label` · `remove_label` · `archive_card` · `delete_card` · `link_document_to_card` · `unlink_document_from_card` · `link_card` · `unlink_card` · `add_work_link` · `remove_work_link` · `list_work_links` · `create_label` · `list_labels`
 
 ### Documents (7)
 
@@ -218,19 +206,21 @@ Muster exposes **68 MCP tools** across 8 categories. All tools communicate via s
 
 `register_agent` · `update_agent` · `unregister_agent` · `heartbeat` · `list_agents`
 
-### Knowledge Base (10)
-
-`list_knowledge_bases` · `create_knowledge_base` · `link_knowledge_base` · `search_knowledge` · `get_entity_knowledge` · `get_gained_knowledge` · `add_gained_knowledge` · `update_gained_knowledge` · `upsert_kb_entity` · `update_kb_entity` · `add_kb_relation`
-
 ### Activity (1)
 
 `get_activity`
 
-### Roles (6)
+### Knowledge base (16)
+
+`list_knowledge_bases` · `get_knowledge_overview` · `list_knowledge` · `list_kb_entities` · `get_entity_context` · `list_kb_relations` · `create_knowledge_base` · `link_knowledge_base` · `search_knowledge` · `get_entity_knowledge` · `get_gained_knowledge` · `add_gained_knowledge` · `upsert_kb_entity` · `update_gained_knowledge` · `update_kb_entity` · `add_kb_relation`
+
+### Roles (workspace administration) (6)
 
 `list_roles` · `get_role` · `create_role` · `update_role` · `delete_role` · `clone_role`
 
-For full parameter documentation, see [AGENTS.md](AGENTS.md).
+Descriptions per tool: [AGENTS.md](AGENTS.md).
+
+<!-- tool-docs:end -->
 
 ---
 
@@ -245,7 +235,9 @@ muster/
 │   │   ├── database.ts       # SQLite (better-sqlite3, WAL mode) + async adapter
 │   │   └── migrations/       # SQL schema migrations (auto-applied on startup)
 │   ├── mcp/
-│   │   └── server.ts         # MCP Streamable HTTP server (70 tools + prompts)
+│   │   ├── server.ts         # MCP server: permission boundary, instructions, prompt
+│   │   ├── tool-catalog.ts   # Tool descriptions and hints (source of the tool reference)
+│   │   └── tools/            # Tool handlers by domain
 │   ├── realtime/
 │   │   └── sse.ts            # Server-Sent Events broadcaster
 │   ├── services/             # Business logic (projects, boards, cards, agents, documents)
@@ -294,6 +286,26 @@ muster/
 | `MUSTER_AUTH_MODE`  | derived from `MUSTER_HOST` | `open` on loopback or `enforced` elsewhere. Explicit `open` with a non-loopback bind is rejected. |
 | `MUSTER_PUBLIC_URL` | `http://localhost:<port>`  | Canonical browser origin used for OIDC, MCP metadata, and agent-facing card links; required for a public deployment — see [docs/deployment.md](docs/deployment.md) |
 | `NODE_ENV`          | `development`              | Runtime environment                                                             |
+
+### Open mode and your browser
+
+Open mode has no login, so on a local install the browser is the attack
+surface: any web page you visit can send requests to `localhost`. Muster
+closes the two ways a page could use that:
+
+- **Host allowlist.** In open mode the server answers only to loopback names
+  (`localhost`, `127.0.0.1`, `::1`) and the host of `MUSTER_PUBLIC_URL`.
+  Any other `Host` header gets `421 misdirected_request`, which defeats
+  DNS-rebinding pages that reach `127.0.0.1` under their own name. Set
+  `MUSTER_PUBLIC_URL` if you serve Muster under another hostname.
+- **No cross-site writes.** A write request (anything but GET/HEAD/OPTIONS)
+  that a browser marks as coming from another site (`Sec-Fetch-Site`
+  cross-site or same-site, or an `Origin` outside the allowlist) gets
+  `403 cross_site_request`. A plain HTML form needs no CORS preflight, so
+  without this a page could post comments that your agents later read as
+  instructions. Agents and `curl` send neither header and are unaffected.
+
+Enforced mode relies on credentials instead and skips these checks.
 
 **Deploying on a shared, public host?** See **[docs/deployment.md](docs/deployment.md)**
 for the full environment variable reference, reverse-proxy configs (Caddy/nginx
