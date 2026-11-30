@@ -12,6 +12,13 @@ declare global {
   namespace Express {
     interface Request {
       authContext?: AuthContext;
+      /**
+       * Expiry of the bearer token that authenticated this request — null
+       * for a non-expiring token, undefined for any other credential.  Set
+       * by the auth middleware; token issuance uses it so an agent cannot
+       * mint itself a credential that outlives the one it presented.
+       */
+      bearerTokenExpiresAt?: string | null;
     }
   }
 }

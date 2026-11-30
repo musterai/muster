@@ -172,6 +172,7 @@ export function createAuthMiddleware(
           return;
         }
 
+        req.bearerTokenExpiresAt = verification.expires_at;
 
         const principals = await db.query<{ kind: string }>('SELECT kind FROM principal WHERE id = ?', [verification.principal_id]);
         const principalKind = principals.length > 0 ? (principals[0].kind as 'user' | 'agent') : 'user';
