@@ -35,8 +35,9 @@ import {
   workspaceIdParamsSchema,
 } from '../schemas.js';
 import { sanitizeSameOriginPath } from '../../shared/url-security.js';
-import { ValidationError } from '../../shared/errors.js';
-import { bootstrapWorkspaceId } from '../../services/helpers/workspace-scope.helper.js';
+import { NotFoundError, ValidationError } from '../../shared/errors.js';
+import { assertWorkspace, bootstrapWorkspaceId } from '../../services/helpers/workspace-scope.helper.js';
+import { OPEN_AUTH_CONTEXT } from '../../shared/auth-context.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -350,7 +351,7 @@ export function createAuthRouter(
           email,
           role_id,
           created_by: createdBy,
-        }, tx);
+        }, tx, req.authContext || OPEN_AUTH_CONTEXT);
         await auditService.logAs(req.authContext, {
           workspace_id: req.params.workspaceId,
           action: 'invitation.create',
@@ -368,6 +369,7 @@ export function createAuthRouter(
 
   router.get('/workspaces/:workspaceId/invitations', ...validateRequest({ query: collectionQuerySchema, params: workspaceIdParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
+      assertWorkspace(req.authContext || OPEN_AUTH_CONTEXT, req.params.workspaceId);
       const invitations = await invitationService.listPage(req.params.workspaceId, {
         cursor: req.query.cursor as string | undefined,
         limit: req.query.limit as number | undefined,
@@ -381,6 +383,9 @@ export function createAuthRouter(
   router.delete('/invitations/:id', ...validateRequest({ params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const invite = await invitationService.getById(req.params.id);
+      // Another workspace's invitation is indistinguishable from a missing one.
+      if (invite) assertWorkspace(req.authContext || OPEN_AUTH_CONTEXT, invite.workspace_id);
+      else if (config.auth.mode !== 'open') throw new NotFoundError('Resource not found');
       await db.transaction(async tx => {
         await invitationService.revoke(req.params.id, tx);
         await auditService.logAs(req.authContext, {
