@@ -8,6 +8,7 @@ import { ulid } from 'ulid';
 import { DatabaseAdapter } from '../db/adapter.js';
 import { AuthContext } from '../shared/auth-context.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
+import { bootstrapWorkspaceId } from './helpers/workspace-scope.helper.js';
 
 export interface AuditRecord {
   id: string;
@@ -44,8 +45,7 @@ export class AuditService {
     // privileged action the audit call is a side effect of.
     let workspaceId = entry.workspace_id;
     if (!workspaceId) {
-      const rows = await adapter.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-      workspaceId = rows[0]?.id || null;
+      workspaceId = await bootstrapWorkspaceId(adapter);
     }
     if (!workspaceId) return; // no workspace exists yet (first boot) — nothing to scope this to
 

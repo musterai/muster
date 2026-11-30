@@ -130,8 +130,7 @@ export function createAuthRouter(
         return;
       }
 
-      const wsRows = await db.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-      const workspaceId = wsRows[0]?.id;
+      const workspaceId = await bootstrapWorkspaceId(db);
 
       let admitted = false;
       if (workspaceId) {
