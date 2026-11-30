@@ -267,12 +267,18 @@ export const api = {
     fetchJSON<{ redirect_uri: string }>(`/oauth/authorize/consent`, { method: 'POST', body: JSON.stringify(payload) }),
 
   // Audit log (MUS-30)
-  getAuditLog: (workspaceId: string, filters: { actor_id?: string; action?: string } = {}) => {
+  // One cursor page, not the whole log: the admin grid appends pages on demand.
+  getAuditLog: (
+    workspaceId: string,
+    filters: { actor_id?: string; action?: string; since?: string; before?: string } = {},
+    page: { cursor?: string | null; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => {
     const qs = new URLSearchParams();
-    if (filters.actor_id) qs.set('actor_id', filters.actor_id);
-    if (filters.action) qs.set('action', filters.action);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return fetchAllPages<AuditRecord>(`/workspaces/${workspaceId}/audit-log${suffix}`);
+    for (const [key, value] of Object.entries(filters)) if (value) qs.set(key, value);
+    qs.set('limit', String(page.limit ?? 100));
+    if (page.cursor) qs.set('cursor', page.cursor);
+    return fetchJSON<Page<AuditRecord>>(`/workspaces/${encodeURIComponent(workspaceId)}/audit-log?${qs.toString()}`, { signal });
   },
 
   // Agents & Settings

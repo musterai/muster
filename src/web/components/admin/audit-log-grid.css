@@ -1,0 +1,132 @@
+/* File: src/web/components/admin/audit-log-grid.css
+ *
+ * Binds Stramien's --st-* tokens to Muster's semantic tokens, so the audit
+ * grid follows Muster's own light/dark toggle and colour profile (both are
+ * applied at the ramp on <html>; see DESIGN_LANGUAGE.md §2) instead of the
+ * grid's built-in palette or the OS colour scheme.
+ *
+ * Imported only by the lazily loaded AuditLogGrid. Deliberately unlayered:
+ * Stramien ships its CSS in @layer stramien.*, and unlayered rules beat
+ * layered ones without !important.
+ */
+
+.muster-audit-grid .st-grid {
+  --st-font-family: inherit;
+  --st-bg: var(--color-surface-elevated);
+  --st-surface: var(--color-surface-base);
+  --st-surface-elevated: var(--color-surface-elevated);
+  --st-row-odd: var(--color-surface-elevated);
+  --st-row-even: color-mix(in srgb, var(--color-surface-hover) 35%, var(--color-surface-elevated));
+  --st-row-hover: var(--color-surface-hover);
+  --st-row-selected: var(--color-accent-subtle);
+  --st-row-selected-hover: var(--color-accent-glow);
+  --st-border-color: var(--color-border-subtle);
+  --st-border-strong: var(--color-border-hover);
+  --st-text-primary: var(--color-text-primary);
+  --st-text-secondary: var(--color-text-muted);
+  --st-accent: var(--color-accent);
+  --st-accent-subtle: var(--color-accent-subtle);
+  --st-shadow-color: var(--color-scrim);
+  --st-success: var(--color-success);
+  --st-info: var(--color-info);
+  --st-warning: var(--color-warning);
+  --st-danger: var(--color-danger);
+  --st-purple: var(--color-accent);
+  --st-scrollbar-thumb: var(--color-border-hover);
+  --st-focus-ring: 2px solid var(--color-border-focus);
+
+  /* Dense "tactical" sizing, matching the 12px/10px type of the admin panels. */
+  --st-font-size: 12px;
+  --st-header-font-size: 10.5px;
+  --st-row-height: 30px;
+  --st-header-height: 32px;
+  --st-floating-filter-height: 30px;
+  --st-cell-padding-x: 10px;
+  --st-border-radius: var(--radius-lg);
+  --st-header-group-letter-spacing: 0.06em;
+}
+
+.muster-audit-grid .st-grid .st-header-cell,
+.muster-audit-grid .st-grid [role='columnheader'] {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Tailwind v3 emits Preflight as unlayered CSS, so its element resets
+ * (`* { border-width: 0 }`, `button { background-color: transparent;
+ * padding: 0 }`, `input { color: inherit }`, `svg { display: block }`) beat
+ * every layered Stramien rule regardless of specificity. revert-layer in an
+ * unlayered rule rolls those properties back to the layered (Stramien)
+ * value, scoped to the grid. */
+.muster-audit-grid .st-grid *,
+.muster-audit-grid .st-grid *::before,
+.muster-audit-grid .st-grid *::after {
+  border-width: revert-layer;
+  border-style: revert-layer;
+  border-color: revert-layer;
+}
+
+.muster-audit-grid .st-grid :is(button, input, select, textarea) {
+  font: revert-layer;
+  color: revert-layer;
+  line-height: revert-layer;
+  letter-spacing: revert-layer;
+  margin: revert-layer;
+  padding: revert-layer;
+  background-color: revert-layer;
+  background-image: revert-layer;
+  text-transform: revert-layer;
+  -webkit-appearance: revert-layer;
+  appearance: revert-layer;
+}
+
+.muster-audit-grid .st-grid :is(input, textarea)::placeholder {
+  color: revert-layer;
+  opacity: revert-layer;
+}
+
+.muster-audit-grid .st-grid :is(svg, img) {
+  display: revert-layer;
+  vertical-align: revert-layer;
+}
+
+.muster-audit-mono {
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+
+.muster-audit-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.muster-audit-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+}
+
+/* Prefixed so it outranks the border revert above (same layer, higher specificity). */
+.muster-audit-grid .st-grid .muster-audit-payload {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-base);
+  color: var(--color-text-secondary);
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
