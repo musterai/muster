@@ -107,6 +107,9 @@ export const App: React.FC = () => {
   // Boards whose detail fetch returned 404 for the current project; skipped
   // when choosing a fallback board so a stale list entry cannot loop.
   const missingBoardIdsRef = useRef<Set<string>>(new Set());
+  // Set while the latest load was incomplete; keeps the fallback poll running
+  // as a retry even while SSE is connected.
+  const lastLoadFailedRef = useRef(false);
   // MUS-45: card-completion alert for the human operator.
   const [completionBanner, setCompletionBanner] = useState<{ id: string; heading: string; detail: string } | null>(null);
   const [notificationState, setNotificationState] = useState<'granted' | 'denied' | 'default' | 'unsupported'>(() =>
@@ -266,13 +269,15 @@ export const App: React.FC = () => {
     const failures = [sumResult, boardsResult, agentsResult, usersResult, docsResult, eventsResult]
       .filter((result): result is PromiseRejectedResult => result.status === 'rejected')
       .map((result) => result.reason);
-    if (failures.some((err) => err instanceof ApiError && err.status === 502)) {
-      // The local muster connect proxy couldn't reach the upstream
-      // server — never render this as a silent empty board.
-      setConnectionError('Cannot reach the Muster server. Retrying…');
-    } else if (failures.length === 0) {
-      setConnectionError(null);
-    }
+    const reportUnreachable = (errors: unknown[]) => {
+      if (errors.some((err) => err instanceof ApiError && err.status === 502)) {
+        // The local muster connect proxy couldn't reach the upstream
+        // server — never render this as a silent empty board.
+        setConnectionError('Cannot reach the Muster server. Retrying…');
+      }
+    };
+    reportUnreachable(failures);
+    lastLoadFailedRef.current = failures.length > 0;
     for (const err of failures) console.error('Error loading project data:', err);
 
     // Apply every part that loaded; keep the previous value for the rest.
@@ -314,6 +319,7 @@ export const App: React.FC = () => {
       setColumns([]);
       setCards([]);
       setLoadedProjectId(projectId);
+      if (!lastLoadFailedRef.current) setConnectionError(null);
       return;
     }
     let boardDetails: Board & { columns?: Column[]; cards?: Card[] };
@@ -321,6 +327,8 @@ export const App: React.FC = () => {
       boardDetails = await api.getBoardDetails(targetBoardId, projectId);
     } catch (err) {
       if (!isCurrent()) return;
+      lastLoadFailedRef.current = true;
+      setLoadedProjectId(projectId);
       if (isNotFound(err) && targetBoardId !== 'all') {
         // The board vanished between the list and the detail fetch: pick
         // another board on a follow-up load instead of showing stale lanes.
@@ -329,6 +337,7 @@ export const App: React.FC = () => {
         selectedBoardSlugRef.current = null;
         load.requestFollowUp();
       } else {
+        reportUnreachable([err]);
         console.error('Error loading board details:', err);
       }
       return;
@@ -338,6 +347,7 @@ export const App: React.FC = () => {
     setColumns(boardDetails.columns || []);
     setCards(boardDetails.cards || []);
     setLoadedProjectId(projectId);
+    if (!lastLoadFailedRef.current) setConnectionError(null);
   }, [clearProjectState, loadProjects, rememberSelectedBoard]);
 
   const runProjectLoadRef = useRef(runProjectLoad);
@@ -490,6 +500,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     missingBoardIdsRef.current = new Set();
+    lastLoadFailedRef.current = false;
+    // Every switch re-seeds alert history from the project's next load, so
+    // events from a gap (A -> B -> A) are history too, not fresh.
+    eventTrackerRef.current.reset();
     if (!selectedProjectId) return;
     loadProjectData();
   }, [selectedProjectId, loadProjectData]);
@@ -536,7 +550,9 @@ export const App: React.FC = () => {
 
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
     const pollInterval = setInterval(() => {
-      if (sseConnected || isHidden()) return;
+      if (isHidden()) return;
+      // With a live stream, poll only to retry a load that failed.
+      if (sseConnected && !lastLoadFailedRef.current) return;
       loadProjectData();
     }, 3000);
     const handleVisibilityChange = () => {

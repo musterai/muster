@@ -217,6 +217,14 @@ describe('ProjectEventTracker', () => {
     expect(tracker.takeFresh('proj_2', otherHistory)).toEqual([]);
   });
 
+  it('re-seeds after reset, so a return to an earlier project does not alert on the gap', () => {
+    const tracker = new ProjectEventTracker();
+    tracker.seed('proj_1', history);
+    tracker.reset();
+    expect(tracker.isSeeded('proj_1')).toBe(false);
+    expect(tracker.takeFresh('proj_1', [makeEvent({ id: 'gap' }), ...history])).toEqual([]);
+  });
+
   it('ignores events that belong to another project', () => {
     const tracker = new ProjectEventTracker();
     tracker.seed('proj_1', []);

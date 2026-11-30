@@ -70,6 +70,12 @@ export class ProjectEventTracker {
     return this.projectId === projectId;
   }
 
+  /** Forget the seeded project; the next load seeds history again. */
+  reset(): void {
+    this.projectId = null;
+    this.seen = new Set();
+  }
+
   /** Record a project's initially loaded events as already seen. */
   seed(projectId: string, events: readonly Pick<Event, 'id'>[]): void {
     this.projectId = projectId;
