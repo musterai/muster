@@ -6,7 +6,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   getRetryAfterMs,
   recordFailedAttempt,
-  recordSuccessfulAttempt,
   resetRateLimiterState,
 } from '../src/api/middleware/rate-limiter.js';
 
@@ -35,12 +34,13 @@ describe('MUS-24: bearer-attempt rate limiter', () => {
     expect(getRetryAfterMs(bystander)).toBe(0);
   });
 
-  it('clears failure history for an IP on a successful attempt', () => {
+  it('keeps counting failures across successes in the same window (no interleaving bypass)', () => {
+    // There is no success hook: a caller with one valid credential must not
+    // be able to reset the budget between batches of guesses.
     const ip = '10.0.0.5';
     for (let i = 0; i < 9; i++) recordFailedAttempt(ip);
-    recordSuccessfulAttempt(ip);
-    for (let i = 0; i < 9; i++) recordFailedAttempt(ip);
-    // Still under threshold because success reset the counter in between
     expect(getRetryAfterMs(ip)).toBe(0);
+    recordFailedAttempt(ip);
+    expect(getRetryAfterMs(ip)).toBeGreaterThan(0);
   });
 });

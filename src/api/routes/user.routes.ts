@@ -14,6 +14,7 @@ import { assertPermissionsGrantable, PermissionDeniedError } from '../../shared/
 import { validateRequest } from '../middleware/validate.js';
 import { collectionQuerySchema, memberRoleSchema, workspaceMemberParamsSchema } from '../schemas.js';
 import { config } from '../../config/index.js';
+import { bootstrapWorkspaceId } from '../../services/helpers/workspace-scope.helper.js';
 
 function requireWorkspacePathScope(req: Request): void {
   if (config.auth.mode === 'open') return;
@@ -28,11 +29,7 @@ export function createUserRouter(db: DatabaseAdapter, userService: UserService, 
 
   router.get('/users', ...validateRequest({ query: collectionQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const authWorkspaceId = req.authContext?.workspace_id;
-      const wsRows = authWorkspaceId
-        ? []
-        : await db.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-      const workspaceId = authWorkspaceId || wsRows[0]?.id;
+      const workspaceId = req.authContext?.workspace_id || await bootstrapWorkspaceId(db);
       if (!workspaceId) {
         res.json({ items: [], page: { limit: req.query.limit || 50, has_more: false, next_cursor: null } });
         return;

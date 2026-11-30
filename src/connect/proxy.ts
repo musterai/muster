@@ -8,6 +8,13 @@
 // security boundary (any local process can reach 127.0.0.1), so every
 // local request must carry a per-session local token minted at startup;
 // requests without it are refused before anything is forwarded.
+//
+// The SPA learns that token from the HTML of its own shell, so the shell is
+// itself a credential and must not be readable by other web origins. Every
+// request is therefore first checked by loopbackOriginGuard: the Host header
+// must name a loopback address (a DNS-rebinding page reaches 127.0.0.1 under
+// its own hostname, and would otherwise read the token same-origin), and
+// requests that a browser labels as coming from another site are refused.
 
 import express, { Request, Response, NextFunction } from 'express';
 import http from 'node:http';
@@ -99,6 +106,60 @@ export function requireLocalToken(localToken: string) {
   };
 }
 
+const LOOPBACK_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+const SAFE_METHODS = new Set(['GET', 'HEAD']);
+
+function hostnameOf(hostHeader: string | undefined): string | null {
+  if (!hostHeader) return null;
+  try {
+    return new URL(`http://${hostHeader}`).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Browser-facing gate in front of everything this proxy serves.
+ *
+ * - Host must be a loopback name. The proxy only listens on 127.0.0.1, so any
+ *   other Host means a rebinding page (or a misconfigured client); refusing
+ *   it keeps the token-bearing shell away from foreign origins.
+ * - An Origin header, when present, must be exactly this proxy's own origin.
+ *   Non-browser clients (MCP agents, curl) send none and are unaffected.
+ * - Sec-Fetch-Site cross-site/same-site is refused, except a plain top-level
+ *   GET navigation (a link to the UI from elsewhere), whose response the
+ *   linking page can never read. An absent header is allowed — only
+ *   browsers send it.
+ */
+export function loopbackOriginGuard(req: Request, res: Response, next: NextFunction): void {
+  const host = hostnameOf(req.headers.host);
+  if (!host || !LOOPBACK_HOSTNAMES.has(host)) {
+    res.status(421).json({
+      error: 'misdirected_request',
+      message: 'The muster connect proxy only answers to loopback hostnames (127.0.0.1, localhost, [::1]).',
+    });
+    return;
+  }
+
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin !== `http://${req.headers.host}`) {
+    res.status(403).json({ error: 'cross_site_request', message: 'The muster connect proxy refuses requests from other origins.' });
+    return;
+  }
+
+  const fetchSite = req.headers['sec-fetch-site'];
+  if (fetchSite === 'cross-site' || fetchSite === 'same-site') {
+    const topLevelNavigation = SAFE_METHODS.has(req.method)
+      && req.headers['sec-fetch-mode'] === 'navigate'
+      && (req.headers['sec-fetch-dest'] === undefined || req.headers['sec-fetch-dest'] === 'document');
+    if (!topLevelNavigation) {
+      res.status(403).json({ error: 'cross_site_request', message: 'The muster connect proxy refuses requests from other origins.' });
+      return;
+    }
+  }
+  next();
+}
+
 /**
  * Streams a request through to the upstream Muster server unmodified.
  * Deliberately raw (http.request + pipe), not a buffering client — SSE and
@@ -164,6 +225,11 @@ function serveSpaShell(publicDir: string, localToken: string) {
       next();
       return;
     }
+    // The shell carries the local token: keep it out of caches, and keep
+    // the UI from being framed (clickjacking) by another origin.
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     const html = fs.readFileSync(indexPath, 'utf-8');
     const injected = html.includes('</head>')
       ? html.replace('</head>', `  <meta name="muster-local-token" content="${localToken}">\n  </head>`)
@@ -181,6 +247,8 @@ export function createConnectApp(options: ConnectProxyOptions): express.Express 
   // for proxyToUpstream() to pipe it through.
   const gate = requireLocalToken(options.localToken);
   const forward = proxyToUpstream(options.upstreamUrl, options.upstreamToken);
+
+  app.use(loopbackOriginGuard);
 
   app.use('/api', gate, forward);
   app.post('/mcp', gate, forward);

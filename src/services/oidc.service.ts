@@ -7,12 +7,20 @@
 // the card's own guidance: this is exactly where hand-rolled OIDC quietly
 // fails open.
 
+import crypto from 'node:crypto';
 import * as client from 'openid-client';
 import { DatabaseAdapter } from '../db/adapter.js';
 import { config } from '../config/index.js';
 
 /** How long an in-flight authorization attempt (state/nonce/PKCE) stays valid. */
 const TRANSACTION_TTL_MS = 10 * 60 * 1000;
+
+function statesMatch(browserState: string | null, stateParam: string): boolean {
+  if (!browserState) return false;
+  const a = Buffer.from(browserState, 'utf-8');
+  const b = Buffer.from(stateParam, 'utf-8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 export interface OidcCallbackResult {
   sub: string;
@@ -76,6 +84,14 @@ export class OidcService {
    * single-use state/nonce/PKCE verifier server-side.
    */
   async buildLoginUrl(redirectUri: string, redirectTo?: string | null): Promise<string> {
+    return (await this.beginLogin(redirectUri, redirectTo)).url;
+  }
+
+  /**
+   * Same as buildLoginUrl, but also returns the state so the caller can bind
+   * it to the browser that started the login (see handleCallback).
+   */
+  async beginLogin(redirectUri: string, redirectTo?: string | null): Promise<{ url: string; state: string }> {
     const oidcConfig = await this.getConfig();
 
     const state = client.randomState();
@@ -102,7 +118,7 @@ export class OidcService {
       code_challenge_method: 'S256',
     });
 
-    return url.href;
+    return { url: url.href, state };
   }
 
   /**
@@ -110,7 +126,7 @@ export class OidcService {
    * anything else runs — a replayed callback URL always sees "unknown state",
    * whether the first attempt succeeded or failed.
    */
-  async handleCallback(currentUrl: URL): Promise<OidcCallbackResult> {
+  async handleCallback(currentUrl: URL, options: { browserState?: string | null } = {}): Promise<OidcCallbackResult> {
     const stateParam = currentUrl.searchParams.get('state');
     if (!stateParam) throw new Error('Callback is missing the state parameter');
 
@@ -118,6 +134,16 @@ export class OidcService {
     await this.db.execute('DELETE FROM oidc_transaction WHERE state = ?', [stateParam]);
 
     if (rows.length === 0) throw new Error('Unknown, expired, or already-used authorization attempt');
+
+    // Login CSRF: server-side state alone proves the attempt was started by
+    // *someone*, not by this browser — an attacker could start a login with
+    // their own IdP account and feed the victim the callback URL, signing
+    // the victim into the attacker's account.  When the caller supplies the
+    // state cookie set at login, it must match.  The transaction is already
+    // consumed above, so a mismatch also burns the attacker's attempt.
+    if (options.browserState !== undefined && !statesMatch(options.browserState, stateParam)) {
+      throw new Error('Authorization attempt was not started by this browser');
+    }
     const txn = rows[0];
 
     if (new Date(txn.expires_at).getTime() <= Date.now()) {

@@ -10,6 +10,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import express, { Request, Response } from 'express';
 import type { AddressInfo } from 'node:net';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createConnectApp } from '../src/connect/proxy.js';
 
 async function listen(app: express.Express): Promise<{ server: ReturnType<typeof express.application.listen>; baseUrl: string }> {
@@ -266,5 +270,87 @@ describe('MUS-27: muster connect proxy', () => {
       });
       expect(response.status).toBe(200);
     } finally { clearTimeout(timeout); controller.abort(); }
+  });
+});
+
+describe('muster connect: the token-bearing SPA shell is loopback- and same-origin-only', () => {
+  const LOCAL_TOKEN = 'shell-local-token-0123456789';
+  let publicDir: string;
+  let proxyServer: ReturnType<typeof express.application.listen>;
+  let port: number;
+
+  beforeEach(async () => {
+    publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'muster-connect-shell-'));
+    fs.writeFileSync(path.join(publicDir, 'index.html'), '<html><head><title>Muster</title></head><body></body></html>');
+    const app = createConnectApp({
+      upstreamUrl: 'http://127.0.0.1:9', // never reached by these tests
+      upstreamToken: 'muster_pat_abcd1234_deadbeef',
+      localToken: LOCAL_TOKEN,
+      publicDir,
+    });
+    const listening = await listen(app);
+    proxyServer = listening.server;
+    port = (proxyServer.address() as AddressInfo).port;
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) => proxyServer.close(() => resolve()));
+    fs.rmSync(publicDir, { recursive: true, force: true });
+  });
+
+  /** Raw request so the Host header can be set exactly as a rebinding page would send it. */
+  function get(pathname: string, headers: Record<string, string>): Promise<{ status: number; body: string; headers: http.IncomingHttpHeaders }> {
+    return new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path: pathname, method: 'GET', headers }, (res) => {
+        let body = '';
+        res.setEncoding('utf-8');
+        res.on('data', (chunk) => { body += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode || 0, body, headers: res.headers }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  it('serves the shell with the token to a loopback Host, uncached and unframeable', async () => {
+    for (const host of [`127.0.0.1:${port}`, `localhost:${port}`]) {
+      const res = await get('/', { Host: host, 'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' });
+      expect(res.status).toBe(200);
+      expect(res.body).toContain(LOCAL_TOKEN);
+      expect(res.headers['cache-control']).toBe('no-store');
+      expect(res.headers['x-frame-options']).toBe('DENY');
+    }
+  });
+
+  it('refuses a DNS-rebinding Host without revealing the token, on every route', async () => {
+    for (const pathname of ['/', '/board/123', '/api/v1/health?local_token=' + LOCAL_TOKEN]) {
+      const res = await get(pathname, { Host: `attacker.example:${port}` });
+      expect(res.status).toBe(421);
+      expect(res.body).not.toContain(LOCAL_TOKEN);
+    }
+  });
+
+  it('refuses reads labelled cross-origin by the browser', async () => {
+    const host = `127.0.0.1:${port}`;
+    const foreignOrigin = await get('/', { Host: host, Origin: 'http://attacker.example' });
+    expect(foreignOrigin.status).toBe(403);
+    expect(foreignOrigin.body).not.toContain(LOCAL_TOKEN);
+
+    // Another local dev server is a different origin too.
+    const otherPort = await get('/', { Host: host, Origin: 'http://127.0.0.1:3000' });
+    expect(otherPort.status).toBe(403);
+
+    const crossSiteFetch = await get('/', { Host: host, 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'no-cors', 'Sec-Fetch-Dest': 'empty' });
+    expect(crossSiteFetch.status).toBe(403);
+    const sameSiteFetch = await get('/', { Host: host, 'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'cors' });
+    expect(sameSiteFetch.status).toBe(403);
+  });
+
+  it('still allows a top-level link into the UI and same-origin SPA requests', async () => {
+    const host = `127.0.0.1:${port}`;
+    const link = await get('/', { Host: host, 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' });
+    expect(link.status).toBe(200);
+    const sameOrigin = await get('/', { Host: host, Origin: `http://${host}`, 'Sec-Fetch-Site': 'same-origin' });
+    expect(sameOrigin.status).toBe(200);
   });
 });

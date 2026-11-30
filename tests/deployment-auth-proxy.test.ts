@@ -149,9 +149,11 @@ describe('MUS-72: proxied authentication routes', () => {
     expect(login.status).toBe(302);
     const authorizationUrl = new URL(login.headers.get('location')!);
     const callbackUrl = provider.authorize(authorizationUrl.searchParams);
+    // Carry the browser-binding state cookie from /auth/login, as a browser would.
+    const stateCookie = login.headers.get('set-cookie')?.match(/muster_oidc_state=[^;]+/)?.[0];
     const callback = await fetch(`${baseUrl}${callbackUrl.pathname}${callbackUrl.search}`, {
       redirect: 'manual',
-      headers: callbackHeaders,
+      headers: { ...(stateCookie ? { Cookie: stateCookie } : {}), ...(callbackHeaders as Record<string, string>) },
     });
     return { authorizationUrl, callback };
   }

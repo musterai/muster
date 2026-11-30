@@ -12,6 +12,10 @@ import crypto from 'node:crypto';
 import { ulid } from 'ulid';
 import { DatabaseAdapter } from '../db/adapter.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
+import { ValidationError } from '../shared/errors.js';
+import type { AuthContext } from '../shared/auth-context.js';
+import { assertPermissionsGrantable } from '../shared/permission-enforcer.js';
+import { assertWorkspace } from './helpers/workspace-scope.helper.js';
 
 const DEFAULT_INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -38,14 +42,36 @@ export interface CreatedInvitation extends Invitation {
 export class InvitationService {
   constructor(private db: DatabaseAdapter) {}
 
+  /**
+   * Create an invitation.  The invited role must belong to the invitation's
+   * workspace, always.  When the request's AuthContext is supplied (every
+   * transport does), the caller must also be scoped to that workspace and
+   * hold every permission the role grants — an invitation is a deferred role
+   * assignment, so it obeys the same "can't grant more than you hold" rule as
+   * changing a member's role.  Without that, anyone with member.invite could
+   * invite a second account of their own as Owner.
+   */
   async create(data: {
     workspace_id: string;
     email: string;
     role_id: string;
     created_by?: string | null;
     ttlMs?: number;
-  }, adapter?: DatabaseAdapter): Promise<CreatedInvitation> {
-    if (!adapter) return this.db.transaction(tx => this.create(data, tx));
+  }, adapter?: DatabaseAdapter, auth?: AuthContext): Promise<CreatedInvitation> {
+    if (!adapter) return this.db.transaction(tx => this.create(data, tx, auth));
+    if (auth) assertWorkspace(auth, data.workspace_id);
+    const roleRows = await adapter.query<{ workspace_id: string; permissions_json: string | string[] }>(
+      'SELECT workspace_id, permissions_json FROM role WHERE id = ?',
+      [data.role_id],
+    );
+    if (roleRows.length === 0 || roleRows[0].workspace_id !== data.workspace_id) {
+      throw new ValidationError('Role does not belong to this workspace');
+    }
+    if (auth) {
+      const raw = roleRows[0].permissions_json;
+      const permissions: string[] = typeof raw === 'string' ? JSON.parse(raw) : (raw || []);
+      assertPermissionsGrantable(auth, permissions);
+    }
     const id = ulid();
     const token = crypto.randomBytes(24).toString('hex');
     const tokenHash = hashInvitationToken(token);
