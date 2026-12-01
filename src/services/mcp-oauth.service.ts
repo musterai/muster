@@ -51,8 +51,16 @@ export type TokenResult =
   | { ok: true; token: CreatedApiToken; refreshToken: string }
   | { ok: false; error: string; error_description?: string };
 
-/** Loopback redirect URIs (RFC 8252 §7.3) may vary in port even if not pre-registered with that exact port. */
+/**
+ * Loopback redirect URIs (RFC 8252 §7.3) may vary in port even if not
+ * pre-registered with that exact port. Besides the IP literals this accepts
+ * the exact name `localhost`: the MCP authorization spec requires servers to
+ * allow localhost redirect URIs, and MCP clients such as Claude Code register
+ * http://localhost:<port>/callback. Browsers resolve that name to loopback
+ * themselves; subdomains like `x.localhost` are still refused.
+ */
 function isLoopbackHost(host: string): boolean {
+  if (host === 'localhost') return true;
   if (host === '::1' || host === '[::1]') return true;
   const parts = host.split('.');
   return parts.length === 4 && parts[0] === '127' && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255);

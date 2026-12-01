@@ -107,7 +107,8 @@ describe('MUS-29: McpOAuthService', () => {
 
   it.each([
     'http://remote.example/callback',
-    'http://localhost:5555/callback',
+    'http://evil.localhost:5555/callback',
+    'http://localhost.evil.example:5555/callback',
     'https://user:password@example.com/callback',
     'https://example.com/callback#fragment',
     'custom-scheme:/callback',
@@ -247,14 +248,22 @@ describe('MUS-29: redirect_uri validation (RFC 8252 loopback flexibility)', () =
   it('a loopback registration cannot be satisfied by a non-loopback request', () => {
     expect(redirectUriMatches('http://127.0.0.1:5555/callback', 'http://evil.com:5555/callback')).toBe(false);
   });
+
+  it('a localhost registration matches any port on the same host and path only', () => {
+    expect(redirectUriMatches('http://localhost:5555/callback', 'http://localhost:61234/callback')).toBe(true);
+    expect(redirectUriMatches('http://localhost:5555/callback', 'http://localhost:5555/other')).toBe(false);
+    expect(redirectUriMatches('http://localhost:5555/callback', 'http://127.0.0.1:5555/callback')).toBe(false);
+  });
 });
 
 describe('MUS-63: OAuth redirect transport validation', () => {
-  it('allows HTTPS and literal loopback HTTP only', () => {
+  it('allows HTTPS and loopback HTTP only (IP literals and exactly localhost)', () => {
     expect(isSecureOAuthRedirectUri('https://client.example/callback')).toBe(true);
     expect(isSecureOAuthRedirectUri('http://127.0.0.1:49152/callback')).toBe(true);
     expect(isSecureOAuthRedirectUri('http://[::1]:49152/callback')).toBe(true);
-    expect(isSecureOAuthRedirectUri('http://localhost:49152/callback')).toBe(false);
+    // MCP clients (Claude Code) register localhost; the MCP spec requires it.
+    expect(isSecureOAuthRedirectUri('http://localhost:49152/callback')).toBe(true);
+    expect(isSecureOAuthRedirectUri('http://sub.localhost:49152/callback')).toBe(false);
     expect(isSecureOAuthRedirectUri('http://client.example/callback')).toBe(false);
   });
 });
