@@ -162,7 +162,9 @@ export function createAuthMiddleware(
         const verification = await tokenService.verify(tokenString);
 
         if (!verification) {
-          recordFailedAttempt(clientIp);
+          // Count guesses only; a revoked or expired token Muster issued is
+          // refused just the same, but is no attempt to find a valid one.
+          if (!(await tokenService.isIssuedToken(tokenString))) recordFailedAttempt(clientIp);
           if (config.auth.mode === 'enforced' && !isPublic) {
             send401(req, _res, { error: 'unauthorized', message: 'Authentication required.' });
             return;

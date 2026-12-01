@@ -522,6 +522,23 @@ export class TokenService {
   }
 
   /**
+   * Whether a token string that failed verify() is one Muster issued (now
+   * revoked or expired), as opposed to a guess. The bearer lockout counts
+   * only guesses: a client presenting its own dead token (after a role
+   * change revoked it, or past its expiry) learns nothing by retrying, and
+   * counting it would lock out everyone sharing that client's address.
+   */
+  async isIssuedToken(tokenString: string): Promise<boolean> {
+    if (!tokenString.startsWith(`${TOKEN_BRAND}_`)) return false;
+    const hash = hashToken(tokenString);
+    const rows = await this.db.query<{ token_hash: string }>(
+      'SELECT token_hash FROM api_token WHERE token_hash = ?',
+      [hash],
+    );
+    return rows.length > 0 && timingSafeEqual(hash, rows[0].token_hash);
+  }
+
+  /**
    * Revoke a token immediately by setting revoked_at.
    */
   async revoke(id: string, adapter?: DatabaseAdapter): Promise<boolean> {
