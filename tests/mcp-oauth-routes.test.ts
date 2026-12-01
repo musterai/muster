@@ -144,6 +144,46 @@ describe('MUS-29: MCP OAuth over real HTTP', () => {
     expect(challenge).toContain(`resource_metadata="${baseUrl}/.well-known/oauth-protected-resource"`);
   });
 
+  it('accepts the registration and authorize request an MCP client like Claude Code sends', async () => {
+    // Extra standard metadata and parameters must be ignored, not refused
+    // (RFC 7591 §2, RFC 6749 §3.1), and the redirect URI uses localhost.
+    const redirectUri = 'http://localhost:61234/callback';
+    const registerRes = await fetch(`${baseUrl}/api/v1/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Claude Code (muster)',
+        client_uri: 'https://claude.ai',
+        redirect_uris: [redirectUri],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+        scope: 'mcp',
+        software_id: 'claude-code',
+        software_version: '2.1.326',
+      }),
+    });
+    expect(registerRes.status).toBe(201);
+    const client = await registerRes.json();
+
+    const { challenge } = pkcePair();
+    const authorizeRes = await fetch(`${baseUrl}/api/v1/oauth/authorize?${new URLSearchParams({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      resource: `${baseUrl}/mcp`,
+      state: 'abc',
+      scope: 'mcp',
+    }).toString()}`, { redirect: 'manual' });
+    expect(authorizeRes.status).toBe(302);
+    const location = authorizeRes.headers.get('location') ?? '';
+    expect(location).toContain('/mcp/authorize?');
+    // Unknown parameters are dropped, not relayed to the consent screen.
+    expect(location).not.toContain('scope=');
+  });
+
   it('an /mcp request with a valid access token from the full OAuth flow succeeds', async () => {
     const resource = `${baseUrl}/mcp`;
     // 1. Dynamic client registration.

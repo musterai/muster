@@ -40,6 +40,11 @@ export const isoDateSchema = z.string()
   }, 'must be a valid ISO date or datetime');
 
 const strictObject = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
+// OAuth requests must tolerate parameters and client metadata this server does
+// not use: RFC 6749 §3.1 and RFC 7591 §2 require ignoring unrecognized ones,
+// and MCP clients send extras such as scope and client_uri. Unknown keys are
+// dropped, never passed on; known ones are validated as strictly as elsewhere.
+const oauthObject = <T extends z.ZodRawShape>(shape: T) => z.object(shape);
 const nonEmptyUpdate = <T extends z.ZodObject>(schema: T) => schema.refine(value => Object.keys(value).length > 0, {
   message: 'at least one field is required',
 });
@@ -448,8 +453,8 @@ export const deviceApproveSchema = strictObject({ user_code: textSchema(MAX_LABE
 export const deviceDenySchema = deviceApproveSchema;
 
 export const oauthTokenSchema = z.union([
-  strictObject({ grant_type: z.literal('urn:ietf:params:oauth:grant-type:device_code'), device_code: textSchema(MAX_QUERY) }),
-  strictObject({
+  oauthObject({ grant_type: z.literal('urn:ietf:params:oauth:grant-type:device_code'), device_code: textSchema(MAX_QUERY) }),
+  oauthObject({
     grant_type: z.literal('authorization_code'),
     code: textSchema(MAX_QUERY),
     client_id: textSchema(MAX_QUERY),
@@ -457,7 +462,7 @@ export const oauthTokenSchema = z.union([
     code_verifier: textSchema(MAX_QUERY),
     resource: urlSchema,
   }),
-  strictObject({
+  oauthObject({
     grant_type: z.literal('refresh_token'),
     refresh_token: textSchema(MAX_QUERY),
     client_id: textSchema(MAX_QUERY),
@@ -465,14 +470,14 @@ export const oauthTokenSchema = z.union([
   }),
 ]);
 
-export const oauthRegisterSchema = strictObject({
+export const oauthRegisterSchema = oauthObject({
   client_name: textSchema(MAX_NAME).optional(),
   redirect_uris: z.array(urlSchema).min(1).max(20),
   token_endpoint_auth_method: z.enum(['none']).optional(),
   grant_types: z.array(z.enum(['authorization_code', 'refresh_token'])).min(1).max(2).optional(),
   response_types: z.array(z.literal('code')).min(1).max(1).optional(),
 });
-export const oauthAuthorizeQuerySchema = strictObject({
+export const oauthAuthorizeQuerySchema = oauthObject({
   response_type: z.literal('code'),
   client_id: textSchema(MAX_QUERY),
   redirect_uri: urlSchema,
