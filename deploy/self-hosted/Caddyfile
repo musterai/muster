@@ -1,0 +1,30 @@
+# The only edge of the self-hosted stack: TLS for Muster and Keycloak.
+# Certificates come from Let's Encrypt via the DNS-01 challenge against
+# Porkbun, so both hostnames may point at a private LAN address.
+{
+	# Add `email you@example.com` here for Let's Encrypt expiry notices;
+	# Caddy renews on its own either way.
+	admin off
+	acme_dns porkbun {
+		api_key {env.PORKBUN_API_KEY}
+		api_secret_key {env.PORKBUN_API_SECRET_KEY}
+	}
+}
+
+{$MUSTER_HOST} {
+	reverse_proxy muster-backend:6878 {
+		# Never relay a client-supplied forwarding chain; write one fresh hop
+		# for Muster, which trusts exactly this container's address.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {http.request.host}
+	}
+}
+
+{$SSO_HOST} {
+	reverse_proxy keycloak:8080 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {http.request.host}
+	}
+}
