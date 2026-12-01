@@ -37,6 +37,8 @@ export interface WorkerConfig {
    * always allowed; everything else is refused.
    */
   allowed_commands: string[];
+  /** Let the coding agent search the web and read pages (off by default). */
+  web: boolean;
   limits: { max_minutes: number };
   /** Seconds between board checks while idle. */
   poll_seconds: number;
@@ -78,6 +80,7 @@ export function defaultWorkerConfig(server: string, agent: AgentKind): WorkerCon
     agent,
     projects: {},
     allowed_commands: [...DEFAULT_ALLOWED_COMMANDS],
+    web: false,
     limits: { max_minutes: 45 },
     poll_seconds: 30,
   };
@@ -108,7 +111,8 @@ export function parseWorkerConfig(raw: unknown): WorkerConfig {
   const pollSeconds = Number(value.poll_seconds ?? 30);
   if (!Number.isFinite(maxMinutes) || maxMinutes < 1) throw new Error('worker.json: limits.max_minutes must be at least 1');
   if (!Number.isFinite(pollSeconds) || pollSeconds < 5) throw new Error('worker.json: poll_seconds must be at least 5');
-  return { server: value.server, agent, projects, allowed_commands: allowed.map((c: string) => c.trim()), limits: { max_minutes: maxMinutes }, poll_seconds: pollSeconds };
+  if (value.web !== undefined && typeof value.web !== 'boolean') throw new Error('worker.json: "web" must be true or false');
+  return { server: value.server, agent, projects, allowed_commands: allowed.map((c: string) => c.trim()), web: value.web === true, limits: { max_minutes: maxMinutes }, poll_seconds: pollSeconds };
 }
 
 export function readWorkerConfig(file = workerConfigPath()): WorkerConfig | null {

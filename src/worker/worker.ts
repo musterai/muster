@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { WorkerConfig, WorkerProject } from './config.js';
 import { buildAgentLaunch, buildPrompt, removeSecretFiles, type AgentLaunch } from './agents.js';
 import { MusterBoard, ToolError, type BoardCard, type BoardColumn, type BoardComment } from './board.js';
-import { cardBranch, commitLeftovers, prepareWorktree, removeWorktree, summarizeBranch } from './git.js';
+import { cardBranch, commitLeftovers, commitsSince, headCommit, prepareWorktree, removeWorktree, summarizeBranch } from './git.js';
 
 /** Claim lease; heartbeats renew it well before it lapses. */
 export const CLAIM_TTL_SECONDS = 600;
@@ -60,8 +60,15 @@ export async function findWork(ctx: WorkerContext): Promise<Work | null> {
     const remote = projects.find((p) => p.key_prefix === prefix);
     if (!remote) continue;
     const cards = await ctx.board.assignedCards(remote.id);
-    const card = cards.find((c) => (c.column_role === 'ready' || c.column_role === 'active') && !liveClaimByOther(c, ctx.board.agentId));
-    if (card) return { card, prefix, project };
+    const candidates = cards.filter((c) => (c.column_role === 'ready' || c.column_role === 'active') && !liveClaimByOther(c, ctx.board.agentId));
+    for (const candidate of candidates) {
+      // Once the worker has had its turn, the card waits for a person: a run
+      // that failed, asked a question or was handed back is taken again only
+      // after someone else comments. This also stops retry loops.
+      const details = await ctx.board.card(candidate.id, 100);
+      const touched = (details.comments ?? []).some((c) => c.author_id === ctx.board.agentId);
+      if (!touched || feedbackSince(details.comments, ctx.board.agentId).length > 0) return { card: candidate, prefix, project };
+    }
   }
   return null;
 }
@@ -75,6 +82,21 @@ export function feedbackSince(comments: BoardComment[] = [], agentId: string): A
   return ordered.slice(lastOwn + 1)
     .filter((comment) => comment.author_id !== agentId)
     .map((comment) => ({ author: comment.author_name || comment.author_id, content: comment.content }));
+}
+
+export interface AgentResult {
+  kind: 'done' | 'blocked';
+  detail?: string;
+}
+
+/** The agent's closing `RESULT: done` / `RESULT: blocked: ...` line, if it wrote one. */
+export function parseResult(output: string): AgentResult | null {
+  const lines = output.trim().split('\n').map((line) => line.trim().replace(/^[`*]+|[`*]+$/g, '').trim()).filter(Boolean);
+  for (let i = lines.length - 1; i >= 0 && i >= lines.length - 5; i--) {
+    const match = /^RESULT:\s*(done|blocked)\b[:\s-]*(.*)$/i.exec(lines[i]);
+    if (match) return { kind: match[1].toLowerCase() as AgentResult['kind'], ...(match[2] ? { detail: match[2].trim() } : {}) };
+  }
+  return null;
 }
 
 function firstColumn(columns: BoardColumn[], role: string): BoardColumn | undefined {
@@ -157,7 +179,7 @@ export async function runAgent(ctx: WorkerContext, cardId: string, launch: Agent
     : { status: 'failed', exitCode, output, reason: exitCode === null ? 'the agent could not be started' : `the agent exited with code ${exitCode}` };
 }
 
-export type CardOutcome = 'review' | 'failed' | 'stopped' | 'skipped';
+export type CardOutcome = 'review' | 'blocked' | 'failed' | 'stopped' | 'skipped';
 
 /** Claims one card and works it through to review, or hands it back. */
 export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutcome> {
@@ -194,13 +216,15 @@ export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutc
       prompt: buildPrompt({
         key: card.key, title: details.title, description: details.description, branch,
         agentId: board.agentId, allowedCommands: config.allowed_commands, maxMinutes: config.limits.max_minutes,
-        resumed: prepared.resumed, feedback,
+        resumed: prepared.resumed, feedback, web: config.web,
       }),
       server: config.server,
       token: ctx.token,
       allowedCommands: config.allowed_commands,
+      web: config.web,
       runDir,
     });
+    const before = await headCommit(worktree);
     await board.comment(card.id, prepared.resumed
       ? `Picked up again by ${config.agent} on branch \`${branch}\`${feedback.length ? ` with ${feedback.length} new comment${feedback.length === 1 ? '' : 's'} as feedback` : ''} (limit ${config.limits.max_minutes} min).`
       : `Started by ${config.agent} on branch \`${branch}\` (limit ${config.limits.max_minutes} min).`);
@@ -208,6 +232,8 @@ export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutc
 
     const run = await runAgent(ctx, card.id, launch, worktree, inActiveLane);
     const leftovers = await commitLeftovers(worktree, card.key);
+    const newCommits = await commitsSince(worktree, before);
+    const result = parseResult(run.output);
     const summary = await summarizeBranch(worktree, project.base);
     const minutes = Math.max(1, Math.round((Date.now() - started) / 60_000));
     const changes = [
@@ -215,6 +241,23 @@ export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutc
       summary.diffstat ? fence(summary.diffstat) : '',
       leftovers ? '_The worker committed changes the agent left uncommitted._' : '',
     ].filter(Boolean).join('\n\n');
+
+    // Review only for work the agent stands behind: an explicit done, or
+    // without a verdict at least a commit in this run.
+    const blocked = run.status === 'completed' && (result?.kind === 'blocked' || (!result && newCommits === 0));
+    if (blocked) {
+      const reason = result?.detail || 'the agent reported no result and changed nothing';
+      await board.comment(card.id, [
+        `**Needs input:** ${reason}`,
+        'Reply here with a comment and the worker picks the card up again.',
+        changes,
+        '**Agent summary:**',
+        fence(tail(run.output.trim() || '(no output)', COMMENT_OUTPUT_CHARS)),
+      ].join('\n\n'));
+      await board.release(card.id);
+      log(`${card.key}: needs input (${reason})`);
+      return 'blocked';
+    }
 
     if (run.status === 'completed') {
       if (project.branch_url && summary.commits.length) {

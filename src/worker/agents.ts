@@ -25,6 +25,8 @@ export interface LaunchInput {
   server: string;
   token: string;
   allowedCommands: string[];
+  /** Web search and page fetches allowed. */
+  web?: boolean;
   /** Private directory for per-run files (0700). */
   runDir: string;
 }
@@ -43,6 +45,7 @@ export function buildAgentLaunch(input: LaunchInput): AgentLaunch {
     const allowedTools = [
       'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite',
       'mcp__muster',
+      ...(input.web ? ['WebSearch', 'WebFetch'] : []),
       ...input.allowedCommands.map(claudeBashRule),
     ];
     return {
@@ -70,7 +73,7 @@ export function buildAgentLaunch(input: LaunchInput): AgentLaunch {
   writePrivateFileAtomic(opencodeConfig, JSON.stringify({
     $schema: 'https://opencode.ai/config.json',
     mcp: { muster: { type: 'remote', url: mcpUrl, headers, enabled: true } },
-    permission: { edit: 'allow', bash, webfetch: 'deny' },
+    permission: { edit: 'allow', bash, webfetch: input.web ? 'allow' : 'deny' },
   }));
   return {
     command: 'opencode',
@@ -94,6 +97,7 @@ export interface CardBrief {
   agentId: string;
   allowedCommands: string[];
   maxMinutes: number;
+  web?: boolean;
   /** The branch holds commits from an earlier run of this card. */
   resumed?: boolean;
   /** Comments people left since the worker's last run, oldest first. */
@@ -123,10 +127,18 @@ export function buildPrompt(card: CardBrief): string {
     '- The card is already claimed for you and is in an active lane. Do not move it, archive it or release the claim: the worker that started you does that when you finish.',
     `- Muster is available as an MCP server (tools prefixed mcp__muster). Use add_comment with agent_id "${card.agentId}" for short progress notes on decisions or blockers. Read linked documents with get_card and get_document when the card refers to them.`,
     `- Shell commands you may run: ${card.allowedCommands.map((c) => `\`${c}\``).join(', ')}. Other commands are refused.`,
+    card.web
+      ? '- You may search the web and read pages. Check facts there instead of guessing, and cite your sources.'
+      : '- You have no web access. If the card needs information you cannot find in the repository or in Muster, stop and say so.',
     '- Commit your work on this branch with clear messages. Do not push.',
     '- Run the relevant tests before you finish.',
     `- You have at most ${card.maxMinutes} minutes.`,
     '',
     'When you are done, end with a short summary: what you changed, the test results, and anything a reviewer should check.',
+    '',
+    'Then finish with exactly one last line:',
+    '- `RESULT: done` when the card\'s request is fully handled, or',
+    '- `RESULT: blocked: <what you need>` when you could not do it properly: missing access or information, an unclear request, tests you cannot fix.',
+    'Never report done for partial, guessed or unverified work; say blocked and ask instead. A blocked card waits on the board for an answer.',
   ].join('\n');
 }

@@ -63,6 +63,14 @@ export async function commitLeftovers(worktree: string, cardKey: string): Promis
   return true;
 }
 
+export async function headCommit(worktree: string): Promise<string> {
+  return git(worktree, ['rev-parse', 'HEAD']);
+}
+
+export async function commitsSince(worktree: string, from: string): Promise<number> {
+  return Number(await git(worktree, ['rev-list', '--count', `${from}..HEAD`]));
+}
+
 export interface BranchSummary {
   commits: string[];
   diffstat: string;

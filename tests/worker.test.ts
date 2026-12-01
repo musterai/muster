@@ -18,7 +18,7 @@ import { createMcpServer, Services } from '../src/mcp/server.js';
 import { MusterBoard } from '../src/worker/board.js';
 import { buildAgentLaunch, buildPrompt } from '../src/worker/agents.js';
 import { parseWorkerConfig, type WorkerConfig } from '../src/worker/config.js';
-import { findWork, runWorker, workCard, type WorkerContext } from '../src/worker/worker.js';
+import { findWork, parseResult, runWorker, workCard, type WorkerContext } from '../src/worker/worker.js';
 import { createCardServiceForTest } from './support/card-service.js';
 import { createDocumentServiceForTest } from './support/document-service.js';
 
@@ -67,12 +67,33 @@ describe('agent launch', () => {
     expect(config.mcp.muster.headers.Authorization).toBe('Bearer secret-token');
   });
 
+  it('allows web search and fetches only when the config says so', () => {
+    const tools = (web: boolean) => {
+      const launch = buildAgentLaunch({ kind: 'claude', prompt: 'p', server: 'https://m.example', token: 't', allowedCommands: [], web, runDir });
+      return launch.args[launch.args.indexOf('--allowedTools') + 1];
+    };
+    expect(tools(false)).not.toContain('WebSearch');
+    expect(tools(true)).toContain('WebSearch');
+    expect(tools(true)).toContain('WebFetch');
+    const open = buildAgentLaunch({ kind: 'opencode', prompt: 'p', server: 'https://m.example', token: 't', allowedCommands: [], web: true, runDir });
+    expect(JSON.parse(fs.readFileSync(open.env.OPENCODE_CONFIG, 'utf8')).permission.webfetch).toBe('allow');
+  });
+
+  it('reads the agent verdict from its last lines', () => {
+    expect(parseResult('summary\nRESULT: done')).toEqual({ kind: 'done' });
+    expect(parseResult('summary\n**RESULT: blocked: need web access to check the CLI flags**')).toEqual({ kind: 'blocked', detail: 'need web access to check the CLI flags' });
+    expect(parseResult('`RESULT: blocked - unclear which repo`')).toEqual({ kind: 'blocked', detail: 'unclear which repo' });
+    expect(parseResult('I am done with it.')).toBeNull();
+  });
+
   it('tells the agent not to move the card or push', () => {
     const prompt = buildPrompt({ key: 'MUS-1', title: 'T', description: 'D', branch: 'muster/MUS-1', agentId: 'a1', allowedCommands: ['npm test'], maxMinutes: 10 });
     expect(prompt).toContain('MUS-1');
     expect(prompt).toContain('muster/MUS-1');
     expect(prompt).toMatch(/Do not move it/);
     expect(prompt).toMatch(/Do not push/);
+    expect(prompt).toContain('RESULT: done');
+    expect(prompt).toContain('no web access');
   });
 });
 
@@ -97,7 +118,7 @@ describe('muster worker against the MCP server', () => {
   function context(overrides: Partial<WorkerConfig> = {}, extra: Partial<WorkerContext> = {}): WorkerContext {
     const config: WorkerConfig = {
       server: 'https://muster.test', agent: 'claude', projects: { [prefix()]: { repo, base: 'main', branch_url: 'https://forge.test/r/src/branch/{branch}' } },
-      allowed_commands: ['npm test'], limits: { max_minutes: 1 }, poll_seconds: 5, ...overrides,
+      allowed_commands: ['npm test'], web: false, limits: { max_minutes: 1 }, poll_seconds: 5, ...overrides,
     };
     return {
       board, config, token: 'test-token', worktreesRoot: path.join(tmp, 'worktrees'), runRoot: tmp,
@@ -286,8 +307,40 @@ describe('muster worker against the MCP server', () => {
     expect((await services.cardService.getById(card.id)).column_id).toBe(lane('review').id);
   });
 
+  it('leaves a blocked card in its lane with the question, and waits for a comment before trying again', async () => {
+    await writeFakeAgent(`console.log('I could not check the flags.'); console.log('RESULT: blocked: I need web access to check the CLI flags');`);
+    const card = await readyCard('research the cli');
+    expect(await workCard(context(), (await findWork(context()))!)).toBe('blocked');
+    const after = await services.cardService.getById(card.id);
+    expect(after.column_id).toBe(lane('active').id);
+    expect(after.claimed_by).toBeNull();
+    expect((await comments(card.id)).join('\n')).toContain('**Needs input:** I need web access to check the CLI flags');
+
+    // No new comment: the worker does not take it again (no retry loop).
+    expect(await findWork(context())).toBeNull();
+    const person = (await services.agentService.register({ name: 'Person' })).id;
+    await services.commentService.create({ card_id: card.id, content: 'Web access is on now.', author_id: person });
+    expect((await findWork(context()))?.card.id).toBe(card.id);
+  });
+
+  it('does not send a run that changed nothing and gave no verdict to review', async () => {
+    await writeFakeAgent(`console.log('Looked around.');`);
+    const card = await readyCard('vague');
+    expect(await workCard(context(), (await findWork(context()))!)).toBe('blocked');
+    expect((await services.cardService.getById(card.id)).column_id).toBe(lane('active').id);
+    expect((await comments(card.id)).join('\n')).toContain('reported no result and changed nothing');
+  });
+
+  it('does not retry a failed card until someone comments', async () => {
+    await writeFakeAgent(`process.exit(1);`);
+    const card = await readyCard('flaky');
+    expect(await workCard(context(), (await findWork(context()))!)).toBe('failed');
+    expect((await services.cardService.getById(card.id)).column_id).toBe(lane('ready').id);
+    expect(await findWork(context())).toBeNull();
+  });
+
   it('runWorker --once works one card and returns when there is nothing', async () => {
-    await writeFakeAgent(`console.log('ok');`);
+    await writeFakeAgent(`console.log('ok');\nconsole.log('RESULT: done');`);
     await runWorker(context(), { once: true });
     const card = await readyCard('once');
     await runWorker(context(), { once: true });

@@ -128,6 +128,23 @@ final summary so a crashed agent leaves a trace.
 The MCP config file is written per run with mode 0600 and removed afterwards.
 The token is never put on a command line or in the agent's environment.
 
+### Outcome of a run
+
+The agent ends with `RESULT: done` or `RESULT: blocked: <what it needs>`.
+
+- **done**, or no verdict but commits in this run: the card goes to review.
+- **blocked**, or no verdict and nothing committed: the card stays in its
+  lane with a *Needs input* comment, and the claim is released.
+- **failed** (non-zero exit, timeout): back to ready with the last output.
+
+After a run the worker takes the card again only when someone else has
+commented since its last comment. A question waits for an answer, a failure
+is not retried in a loop, and a reviewer returns a card by commenting and
+moving it to ready or an active lane; the comments become the next run's
+feedback, on the same branch.
+
+Web search is off unless `worker.json` sets `"web": true`.
+
 ### Stopping a run
 
 The worker kills the agent and releases the claim when:
