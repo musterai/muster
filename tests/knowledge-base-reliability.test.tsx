@@ -109,7 +109,7 @@ const gridCell = (container: HTMLElement, text: string) =>
   Array.from(container.querySelectorAll<HTMLElement>('[role="gridcell"]')).find((cell) => cell.textContent?.includes(text));
 
 describe('KnowledgeBaseView reliability', () => {
-  it('renders the bounded read model as a stream and caches overview while searching', async () => {
+  it('opens on a table of every answer and caches the overview while searching', async () => {
     vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
     const getKnowledgeOverview = vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
     const listKnowledge = vi.spyOn(api, 'listKnowledge').mockResolvedValue({
@@ -126,16 +126,9 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
 
     expect(getKnowledgeOverview).toHaveBeenCalledTimes(1);
-    expect(listKnowledge).toHaveBeenCalledWith(
-      { project_id: project.id },
-      expect.objectContaining({ q: undefined }),
-      { limit: 24 },
-      expect.any(AbortSignal),
-    );
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { limit: 100 });
     expect(getGraphTree).not.toHaveBeenCalled();
-    expect(container.querySelector('ul[aria-label="Shared knowledge answers"]')).not.toBeNull();
-    expect(container.querySelector('ul[aria-label="Shared knowledge answers"] li')).not.toBeNull();
-    expect(container.textContent).toContain('Fast stream fact');
+    expect(gridCell(container, 'Fast stream fact')).toBeDefined();
     expect(container.textContent).toContain('48 answers in scope');
     expect(container.textContent).toContain('18 subjects');
     expect(container.textContent).toContain('22 connections');
@@ -152,12 +145,9 @@ describe('KnowledgeBaseView reliability', () => {
 
     expect(searchKnowledge).not.toHaveBeenCalled();
     expect(getKnowledgeOverview).toHaveBeenCalledTimes(1);
-    expect(listKnowledge).toHaveBeenLastCalledWith(
-      { project_id: project.id },
-      expect.objectContaining({ q: 'stream' }),
-      { limit: 24 },
-      expect.any(AbortSignal),
-    );
+    // The question fills the same table with the server's ranked answers.
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, { q: 'stream' }, { limit: 100 });
+    expect(container.textContent).toContain('Answers for “stream”');
   });
 
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {
@@ -292,7 +282,7 @@ describe('KnowledgeBaseView reliability', () => {
     expect(getGraphTree).not.toHaveBeenCalled();
   });
 
-  it('opens subjects from Browse & filters and loads optional connections on demand', async () => {
+  it('opens subjects from the table and loads optional connections on demand', async () => {
     vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
     vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
     vi.spyOn(api, 'listKnowledge').mockResolvedValue({
@@ -340,10 +330,7 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
 
     expect(getEntityContext).not.toHaveBeenCalled();
-    const browseButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((button) => button.textContent?.includes('Browse & filters'))!;
-    await act(async () => browseButton.click());
-    expect(container.querySelector('[role="group"][aria-label="Browse mode"]')).not.toBeNull();
+    expect(container.querySelector('[role="group"][aria-label="Knowledge table"]')).not.toBeNull();
     const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
       .find((button) => button.textContent?.startsWith('Subjects'))!;
     await act(async () => subjectsButton.click());
@@ -400,9 +387,6 @@ describe('KnowledgeBaseView reliability', () => {
       await Promise.resolve();
     });
     await settle();
-    const browseButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((button) => button.textContent?.includes('Browse & filters'))!;
-    await act(async () => browseButton.click());
     const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
       .find((button) => button.textContent?.startsWith('Subjects'))!;
     await act(async () => subjectsButton.click());
@@ -427,14 +411,14 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).toContain('Alpha server');
   });
 
-  it('Browse loads every answer in scope into one table, with no second set of filters', async () => {
+  it('shows one table with the ask box: no ledger, no Browse toggle, no second set of filters', async () => {
     window.history.replaceState({}, '', window.location.pathname);
     vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
     vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
     const listKnowledge = vi.spyOn(api, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
       options.cursor === 'page-2'
         ? { items: [browseSummary('f-2', 'Second page answer')], page: { limit: 100, has_more: false, next_cursor: null } }
-        : { items: [browseSummary('f-1', 'First page answer')], page: { limit: options.limit ?? 24, has_more: true, next_cursor: 'page-2' } }
+        : { items: [browseSummary('f-1', 'First page answer')], page: { limit: 100, has_more: true, next_cursor: 'page-2' } }
     ));
 
     await act(async () => {
@@ -442,11 +426,6 @@ describe('KnowledgeBaseView reliability', () => {
       await Promise.resolve();
     });
     await settle();
-    expect(container.textContent).toContain('Ask the knowledge base');
-
-    const browseButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((button) => button.textContent?.includes('Browse & filters'))!;
-    await act(async () => browseButton.click());
     await settle();
 
     // Unfiltered, page by page, until the scope is exhausted.
@@ -454,8 +433,9 @@ describe('KnowledgeBaseView reliability', () => {
     expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { cursor: 'page-2', limit: 100 });
     expect(gridCell(container, 'First page answer')).toBeDefined();
     expect(gridCell(container, 'Second page answer')).toBeDefined();
-    // The table is the only place to search and filter.
+    expect(container.textContent).toContain('Ask the knowledge base');
+    expect(container.textContent).not.toContain('Answer ledger');
+    expect(container.textContent).not.toContain('Browse & filters');
     expect(container.textContent).not.toContain('Refine results');
-    expect(container.textContent).not.toContain('Ask the knowledge base');
   });
 });

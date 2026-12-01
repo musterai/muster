@@ -174,7 +174,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   );
   const [selectedKbId, setSelectedKbId] = useState<string>(initialKnowledgeUrl.scope);
   const [viewMode, setViewMode] = useState<KnowledgeUrlState['view']>(initialKnowledgeUrl.view);
-  const [browseOpen, setBrowseOpen] = useState<boolean>(initialKnowledgeUrl.view !== 'explore');
   const [showConnections, setShowConnections] = useState<boolean>(initialKnowledgeUrl.view === 'graph');
 
   const [searchQuery, setSearchQuery] = useState<string>(initialKnowledgeUrl.query);
@@ -332,9 +331,11 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           const response = await api.listKnowledgeEntities(scope, {}, cursor ? { cursor, limit: 100 } : { limit: 100 }, activeSignal);
           if (requestId !== entitiesRequestRef.current || activeSignal.aborted) return;
           readModelAvailableRef.current = true;
-          all.push(...response.items);
+          const before = all.length;
+          for (const entity of response.items) if (!all.some((known) => known.id === entity.id)) all.push(entity);
           setEntities([...all]);
-          cursor = response.page.has_more && response.page.next_cursor ? response.page.next_cursor : undefined;
+          const next = response.page.has_more && response.page.next_cursor ? response.page.next_cursor : undefined;
+          cursor = next && next !== cursor && all.length > before ? next : undefined;
         } while (cursor && all.length < BROWSE_LIMIT);
         return;
       }
@@ -415,7 +416,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     }
   };
 
-  const loadBrowseFacts = async (scope: KBReadScopeInput) => {
+  const loadBrowseFacts = async (scope: KBReadScopeInput, question: string) => {
     const requestId = ++browseFactsRequestRef.current;
     const isCurrent = () => requestId === browseFactsRequestRef.current;
     setBrowseFacts([]);
@@ -428,8 +429,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     let cursor: string | undefined;
     try {
       do {
-        const page = await api.listKnowledge(scope, {}, cursor ? { cursor, limit: BROWSE_PAGE_SIZE } : { limit: BROWSE_PAGE_SIZE });
+        const filters = question ? { q: question } : {};
+        const page = await api.listKnowledge(scope, filters, cursor ? { cursor, limit: BROWSE_PAGE_SIZE } : { limit: BROWSE_PAGE_SIZE });
         if (!isCurrent()) return;
+        const before = all.length;
         for (const fact of page.items) {
           if (!seen.has(fact.id)) {
             seen.add(fact.id);
@@ -438,7 +441,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         }
         // Show each page as it arrives; the table appends instead of resetting.
         setBrowseFacts([...all]);
-        cursor = page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined;
+        const next = page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined;
+        // A page with nothing new, or a cursor that repeats, would loop forever.
+        cursor = next && next !== cursor && all.length > before ? next : undefined;
       } while (cursor && all.length < BROWSE_LIMIT);
       setBrowseFactsTruncated(Boolean(cursor));
     } catch (error) {
@@ -484,21 +489,13 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
     if (scope && readModelAvailableRef.current !== false) {
       try {
-        const browseFilters = {
-          // REST calls this parameter q; keep the controller aligned with the
-          // bounded browse/search contract instead of the legacy search route.
-          q: search || undefined,
-        };
-        const [readOverview, browsePage] = await Promise.all([
-          cachedOverview || api.getKnowledgeOverview(scope, { facet_limit: 20 }, controller.signal),
-          api.listKnowledge(scope, browseFilters, { limit: EXPLORE_PAGE_SIZE }, controller.signal),
-        ]);
+        // The answers themselves load into the table (loadBrowseFacts); this
+        // snapshot is the overview behind the counts and the Answers tab.
+        const readOverview = cachedOverview || await api.getKnowledgeOverview(scope, { facet_limit: 20 }, controller.signal);
         if (!isCurrent()) return;
         readModelAvailableRef.current = true;
         if (!cachedOverview && scopeCacheKey) overviewCacheRef.current.set(scopeCacheKey, readOverview);
         setOverview(readOverview);
-        setFactSummaries(browsePage.items);
-        setFacts(browsePage.items.map(summaryAsFact));
         setFactsLoading(false);
         return;
       } catch (error) {
@@ -627,12 +624,15 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     return () => dataAbortRef.current?.abort();
   }, [selectedKbId, debouncedSearchQuery, currentProject?.id, loadedKbsForProject, kbs]);
 
-  // Browse > Answers loads the whole scope when it opens or the scope changes.
+  // The Answers table: everything in scope, or the answers to the question in
+  // the ask box, ranked by the server.
+  const tableView: 'facts' | 'entities' = viewMode === 'entities' ? 'entities' : 'facts';
+  const question = normalizeKnowledgeQuery(debouncedSearchQuery);
   useEffect(() => {
-    if (!browseOpen || viewMode !== 'facts' || readModelAvailableRef.current === false) return;
+    if (showConnections || tableView !== 'facts' || readModelAvailableRef.current === false) return;
     const scope = selectedScope();
-    if (scope) void loadBrowseFacts(scope);
-  }, [browseOpen, viewMode, selectedKbId, currentProject?.id]);
+    if (scope) void loadBrowseFacts(scope, question);
+  }, [showConnections, tableView, question, selectedKbId, currentProject?.id]);
 
   // Legacy servers do not expose a bounded overview/context read model. Keep
   // their graph request on-demand so opening Explore never pays for the
@@ -646,7 +646,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       const next = parseKnowledgeUrl(window.location.search);
       setSelectedKbId(next.scope);
       setViewMode(next.view);
-      setBrowseOpen(next.view === 'facts' || next.view === 'entities');
       setShowConnections(next.view === 'graph');
       setSearchQuery(next.query);
       setContextDepth(next.depth);
@@ -838,7 +837,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const handleSelectGraphNode = async (node: KBGraphNode) => {
     setViewMode('graph');
     setShowConnections(true);
-    setBrowseOpen(false);
     setContextDepth(1);
     updateKnowledgeUrl({ view: 'graph', entityId: node.id, factId: null, depth: 1 }, false);
     if (onSelectEntity) onSelectEntity(node.id);
@@ -895,9 +893,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const handleSelectEntitySummary = (entity: KBEntitySummary | KBGraphNode) => {
     const kbId = 'kb_id' in entity ? entity.kb_id : entity.knowledge_base.id;
     setViewMode('entities');
-    // Browsing is the discovery surface; once a subject is chosen, collapse it
-    // so its evidence drawer is immediately useful without another click.
-    setBrowseOpen(false);
     setShowConnections(false);
     setContextDepth(1);
     updateKnowledgeUrl({ view: 'entities', entityId: entity.id, factId: null, depth: 1 }, false);
@@ -915,7 +910,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
   const handleChangeView = (nextView: KnowledgeUrlState['view']) => {
     setViewMode(nextView);
-    setBrowseOpen(nextView === 'facts' || nextView === 'entities');
     setShowConnections(nextView === 'graph');
     updateKnowledgeUrl({ view: nextView }, false);
     if (nextView === 'entities') {
@@ -930,7 +924,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     setContext(null);
     setSelectedFact(null);
     setShowConnections(false);
-    setBrowseOpen(false);
     updateKnowledgeUrl({ scope, entityId: null, factId: null }, false);
     if (onSelectEntity) onSelectEntity(null);
   };
@@ -945,7 +938,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       source: null,
     }));
   const displayedGraph = context ? contextAsGraph(context) : graphTree;
-  const exploreFactSummaries = displayedFactSummaries.slice(0, EXPLORE_PAGE_SIZE);
   const displayedEntities = entities.length > 0 ? entities : displayedGraph.nodes.map((node) => ({
     id: node.id,
     name: node.name,
@@ -971,8 +963,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     updated_at: '',
   } : null;
   const contextInspectorFacts = context?.facts.items.map(summaryAsFact) ?? [];
-  const projectSummaries = exploreFactSummaries.filter((summary) => !kbs.find((kb) => kb.id === summary.knowledge_base.id)?.is_global);
-  const sharedSummaries = exploreFactSummaries.filter((summary) => Boolean(kbs.find((kb) => kb.id === summary.knowledge_base.id)?.is_global));
   const detailEntity = contextInspectorEntity || selectedEntity?.entity || null;
   const detailFacts = selectedEntity?.facts || contextInspectorFacts;
   const hasContext = Boolean(context || selectedEntity || displayedGraph.nodes.length > 0);
@@ -981,15 +971,14 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     const entityId = context?.root.id || selectedEntity?.entity.id;
     if (!entityId) return;
     setShowConnections(true);
-    setBrowseOpen(false);
     setViewMode('graph');
     updateKnowledgeUrl({ view: 'graph', entityId, depth: context?.depth || contextDepth }, false);
   };
 
   const handleCloseConnections = () => {
     setShowConnections(false);
-    setViewMode('explore');
-    updateKnowledgeUrl({ view: 'explore' }, true);
+    setViewMode('facts');
+    updateKnowledgeUrl({ view: 'facts' }, true);
   };
 
   const handleOpenSummaryEntity = (summary: KBFactBrowseSummary) => {
@@ -1018,54 +1007,6 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
               </aside>
   );
 
-  const renderAnswerList = (summaries: KBFactBrowseSummary[], label: string) => (
-    summaries.length === 0 ? null : (
-      <ul className="divide-y divide-muster-border" aria-label={label}>
-        {summaries.map((summary) => (
-          <li key={summary.id} className="group flex min-w-0 items-stretch gap-2 py-1">
-            <button
-              type="button"
-              onClick={() => void handleSelectFact(summary)}
-              className="flex min-w-0 flex-1 items-start gap-3 rounded-md px-2 py-3 text-left outline-none transition-colors hover:bg-muster-surface-hover focus-visible:bg-muster-surface-hover"
-            >
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-muster-border text-[10px] font-bold uppercase muster-accent" aria-hidden="true">
-                {summary.category.slice(0, 1)}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="truncate text-sm font-semibold muster-text-primary">{summary.title}</span>
-                  {summary.source && <span className="muster-badge muster-badge-success normal-case tracking-normal">Sourced</span>}
-                </span>
-                <span className="mt-1 block line-clamp-2 text-xs leading-relaxed muster-text-secondary">{summary.excerpt}</span>
-                <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] muster-text-muted">
-                  <span>{summary.knowledge_base.name}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{displayKnowledgeType(summary.category)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{Math.round(summary.confidence * 100)}% confidence</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatKnowledgeDate(summary.updated_at || summary.created_at)}</span>
-                </span>
-              </span>
-              <ArrowUpRight className="mt-1 h-4 w-4 shrink-0 muster-text-faint" aria-hidden="true" />
-            </button>
-            {summary.entity && (
-              <button
-                type="button"
-                className="muster-btn muster-btn-ghost my-2 mr-1 max-w-[9rem] shrink-0 self-start px-2 text-left text-[11px]"
-                onClick={() => handleOpenSummaryEntity(summary)}
-                title={`Open subject ${summary.entity.name}`}
-              >
-                <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{summary.entity.name}</span>
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-    )
-  );
-
   const categoryOptions = (
     <>
       <option value="constraint">Constraint</option>
@@ -1088,7 +1029,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.18em] muster-accent">Knowledge</p>
               <h1 id="knowledge-home-title" className="mt-1 text-xl font-bold tracking-tight muster-text-primary sm:text-2xl">What do you need to know?</h1>
-              <p className="mt-1 max-w-2xl text-xs leading-relaxed muster-text-secondary sm:text-sm">Ask a question, scan the project ledger, or open evidence and connections when you need more context.</p>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed muster-text-secondary sm:text-sm">Ask a question, or search and filter everything the team has recorded. Open an answer for its evidence.</p>
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1102,7 +1043,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           </div>
         </header>
 
-        {!browseOpen && <section className="muster-panel muster-accent-border p-3 sm:p-4" aria-labelledby="knowledge-question-title">
+        <section className="muster-panel muster-accent-border p-3 sm:p-4" aria-labelledby="knowledge-question-title">
           <div className="flex items-center gap-2 text-xs font-semibold muster-text-primary">
             <Sparkles className="h-4 w-4 muster-accent" aria-hidden="true" />
             <h2 id="knowledge-question-title">Ask the knowledge base</h2>
@@ -1115,7 +1056,12 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
               type="text"
               placeholder="Ask what the team knows…"
               value={searchQuery}
-              onChange={(event) => { setSearchQuery(event.target.value); updateKnowledgeUrl({ query: event.target.value }, true); }}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                // The question searches answers, so show them.
+                if (event.target.value.trim() && viewMode === 'entities') setViewMode('facts');
+                updateKnowledgeUrl({ query: event.target.value, ...(event.target.value.trim() && viewMode === 'entities' ? { view: 'facts' as const } : {}) }, true);
+              }}
               onKeyDown={(event) => { if (event.key === 'Escape' && searchQuery) { setSearchQuery(''); updateKnowledgeUrl({ query: '' }, true); } }}
               className="muster-input muster-input-lg w-full pl-10 pr-10 text-sm"
             />
@@ -1131,9 +1077,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
             <span>{overview?.totals.entities ?? '—'} subjects</span>
             <span aria-hidden="true">·</span>
             <span>{overview?.totals.relations ?? '—'} connections</span>
-            {factsLoading && <span role="status" aria-live="polite" className="muster-accent">Updating answers…</span>}
+            {browseFactsLoading && <span role="status" aria-live="polite" className="muster-accent">Updating answers…</span>}
           </div>
-        </section>}
+        </section>
 
         {kbsError && <div role="alert" className="muster-badge muster-badge-danger flex w-full items-center justify-between gap-3 p-3 text-xs normal-case tracking-normal"><span>Knowledge bases could not be loaded: {kbsError}</span><button type="button" onClick={() => void loadKBs(false)} className="muster-btn muster-btn-danger-soft text-xs">Retry</button></div>}
         {browseError && <div role="alert" className="muster-badge muster-badge-danger flex items-center gap-2 p-3 text-xs normal-case tracking-normal"><CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />{browseError}<button type="button" onClick={() => void refreshData()} className="muster-btn muster-btn-secondary ml-auto text-xs">Retry</button></div>}
@@ -1141,30 +1087,20 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold muster-text-primary">{searchQuery.trim() ? `Answers for “${searchQuery.trim()}”` : 'Project knowledge'}</h2>
-            <p className="mt-1 text-xs muster-text-muted">{searchQuery.trim() ? 'Concise answers first. Open one for evidence.' : 'Relevant knowledge first, with shared material clearly marked.'}</p>
+            <h2 className="text-sm font-semibold muster-text-primary">{question && tableView === 'facts' ? `Answers for “${searchQuery.trim()}”` : tableView === 'facts' ? 'All answers' : 'All subjects'}</h2>
+            <p className="mt-1 text-xs muster-text-muted">{question && tableView === 'facts' ? 'Most relevant first. Clear the question to see everything.' : 'Search, sort and filter in the table. Open a row for its evidence.'}</p>
           </div>
           <div className="flex items-center gap-2">
-            <button type="button" className={`muster-btn min-h-[40px] text-xs ${browseOpen ? 'muster-btn-soft' : 'muster-btn-secondary'}`} aria-expanded={browseOpen} onClick={() => { setBrowseOpen((open) => !open); if (!browseOpen) setViewMode('facts'); }}>
-              <SlidersHorizontal className="h-3.5 w-3.5" />Browse &amp; filters
-            </button>
+            <div className="muster-segmented" role="group" aria-label="Knowledge table"><button type="button" aria-pressed={tableView === 'facts'} onClick={() => handleChangeView('facts')} className="muster-segmented-item min-h-[40px] text-xs">Answers {overview ? `(${overview.totals.facts})` : ''}</button><button type="button" aria-pressed={tableView === 'entities'} onClick={() => handleChangeView('entities')} className="muster-segmented-item min-h-[40px] text-xs">Subjects {overview ? `(${overview.totals.entities})` : ''}</button></div>
             {hasContext && <button type="button" className="muster-btn muster-btn-secondary min-h-[40px] text-xs" onClick={handleShowConnections}><Network className="h-3.5 w-3.5" />Show connections</button>}
           </div>
         </div>
 
-        {!browseOpen && !showConnections && (
+        {!showConnections && (
           <div className={selectedFact || detailEntity ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]' : ''}>
-            <section className="muster-panel min-w-0 p-3 sm:p-4" aria-labelledby="knowledge-answers-title">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <h3 id="knowledge-answers-title" className="text-xs font-semibold uppercase tracking-[0.14em] muster-text-muted">Answer ledger</h3>
-                <span className="text-xs muster-text-faint">{exploreFactSummaries.length}{overview && overview.totals.facts > exploreFactSummaries.length ? ` of ${overview.totals.facts}` : ''} shown</span>
-              </div>
-              {factsLoading && exploreFactSummaries.length === 0 ? <div className="space-y-3 py-3" role="status" aria-live="polite">{[1, 2, 3].map((item) => <div key={item} className="animate-pulse border-b border-muster-border py-4"><div className="h-3 w-2/3 rounded bg-muster-surface-hover" /><div className="mt-2 h-2 w-full rounded bg-muster-surface-hover" /><div className="mt-2 h-2 w-1/2 rounded bg-muster-surface-hover" /></div>)}</div> : factsError && exploreFactSummaries.length === 0 ? <div className="py-10 text-center" role="alert"><p className="text-sm muster-text-danger">{factsError}</p><button type="button" onClick={() => void refreshData()} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : exploreFactSummaries.length === 0 ? <div className="py-12 text-center"><BookOpen className="mx-auto h-7 w-7 muster-text-faint" aria-hidden="true" /><p className="mt-2 text-sm font-medium muster-text-primary">{searchQuery.trim() ? 'No answers match this question' : 'No knowledge has been added yet'}</p><p className="mt-1 text-xs muster-text-muted">{searchQuery.trim() ? 'Try a few meaningful terms, or clear the question to browse.' : 'Add the first operational learning for this project.'}</p>{searchQuery.trim() ? <button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { setSearchQuery(''); updateKnowledgeUrl({ query: '' }, true); }}>Clear question</button> : <button type="button" className="muster-btn muster-btn-primary mt-3 text-xs" onClick={() => setShowAddFactModal(true)}>Add knowledge</button>}</div> : (
-                <>
-                  {projectSummaries.length > 0 && <div className="mb-1"><p className="px-2 py-2 text-[11px] font-semibold uppercase tracking-[0.14em] muster-accent">Project knowledge</p>{renderAnswerList(projectSummaries, 'Project knowledge answers')}</div>}
-                  {sharedSummaries.length > 0 && <div className="mt-3"><p className="border-t border-muster-border px-2 py-3 text-[11px] font-semibold uppercase tracking-[0.14em] muster-text-muted">Shared knowledge</p>{renderAnswerList(sharedSummaries, 'Shared knowledge answers')}</div>}
-                </>
-              )}
+            <section className="min-w-0" aria-label={tableView === 'facts' ? 'Answers' : 'Knowledge subjects'}>
+              {tableView === 'facts' && <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading answers…</div>}><LazyKnowledgeFactsGrid key={question ? 'ranked' : 'all'} ranked={Boolean(question)} facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading : factsLoading} onOpenFact={(summary) => void handleSelectFact(summary)} />{browseFactsTruncated && <p className="mt-2 text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base or ask a question to narrow it.</p>}</Suspense>}
+              {tableView === 'entities' && (entitiesError && displayedEntities.length === 0 ? <div role="alert" className="muster-panel py-10 text-center text-sm muster-text-danger">{entitiesError}<button type="button" onClick={() => { const scope = selectedScope(); if (scope) void loadEntitiesData(scope); }} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading subjects…</div>}><LazyKnowledgeEntitiesGrid entities={displayedEntities} resetKey={selectedKbId} loading={entitiesLoading} onOpenEntity={handleSelectEntitySummary} /></Suspense>)}
             </section>
 
             {selectedFact && renderFactDetail()}
@@ -1181,18 +1117,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           </div>
         )}
 
-        {browseOpen && !showConnections && (
-          <section className="min-w-0" aria-labelledby="knowledge-browse-title">
-            <div className="muster-panel mb-3 flex flex-wrap items-center justify-between gap-3 p-3"><div><h3 id="knowledge-browse-title" className="text-sm font-semibold muster-text-primary">Browse knowledge</h3><p className="mt-1 text-xs muster-text-muted">Everything in scope as a table. Search, sort and filter in the table itself.</p></div><div className="muster-segmented" role="group" aria-label="Browse mode"><button type="button" aria-pressed={viewMode === 'facts'} onClick={() => handleChangeView('facts')} className="muster-segmented-item min-h-[40px] text-xs">Answers {overview ? `(${overview.totals.facts})` : ''}</button><button type="button" aria-pressed={viewMode === 'entities'} onClick={() => handleChangeView('entities')} className="muster-segmented-item min-h-[40px] text-xs">Subjects {overview ? `(${overview.totals.entities})` : ''}</button></div></div>
-            {viewMode === 'facts' && <section aria-label="Browse answers" className={selectedFact ? 'grid min-w-0 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)]' : undefined}><div className="min-w-0"><Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading answers…</div>}><LazyKnowledgeFactsGrid facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading : factsLoading} onOpenFact={(summary) => void handleSelectFact(summary)} />{browseFactsTruncated && <p className="mt-2 text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base to see the rest.</p>}</Suspense></div>{renderFactDetail()}</section>}
-            {viewMode === 'entities' && <section aria-label="Knowledge subjects">{entitiesError && displayedEntities.length === 0 ? <div role="alert" className="muster-panel py-10 text-center text-sm muster-text-danger">{entitiesError}<button type="button" onClick={() => { const scope = selectedScope(); if (scope) void loadEntitiesData(scope); }} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading subjects…</div>}><LazyKnowledgeEntitiesGrid entities={displayedEntities} resetKey={selectedKbId} loading={entitiesLoading} onOpenEntity={handleSelectEntitySummary} /></Suspense>}</section>}
-          </section>
-        )}
-
         {showConnections && (
           <section className="min-w-0" aria-labelledby="knowledge-connections-surface-title">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 id="knowledge-connections-surface-title" className="text-sm font-semibold muster-text-primary">Connections for {context?.root.name || selectedEntity?.entity.name || 'this subject'}</h2><p className="mt-1 text-xs muster-text-muted">The visual is optional; the entity and relation list remains the complete accessible path.</p></div><button type="button" className="muster-btn muster-btn-secondary min-h-[40px] text-xs" onClick={handleCloseConnections}><X className="h-3.5 w-3.5" />Back to answers</button></div>
-            {contextLoading && !hasContext ? <div className="muster-panel flex min-h-[360px] items-center justify-center text-sm muster-text-muted" role="status">Loading bounded connections…</div> : contextError && !hasContext ? <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center" role="alert"><p className="text-sm muster-text-danger">{contextError}</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { const entityId = context?.root.id || selectedEntity?.entity.id; if (entityId) void loadContextData(entityId, context?.root.knowledge_base.id || selectedEntity?.entity.kb_id); }}>Retry</button></div> : hasContext && displayedGraph.nodes.length > 0 ? <LazyBoundary label="Knowledge connections" resetKey={`${selectedKbId}:${context?.root.id || selectedEntity?.entity.id || 'scope'}`}><LazyKnowledgeConnections data={displayedGraph} selectedEntityId={context?.root.id || selectedEntity?.entity.id} searchQuery={searchQuery} onSelectNode={handleSelectGraphNode} onRequestDepthTwo={context?.depth === 1 ? handleRequestDepthTwo : undefined} /></LazyBoundary> : <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center"><Network className="h-8 w-8 muster-text-faint" aria-hidden="true" /><p className="mt-2 text-sm font-medium muster-text-primary">Choose a subject before opening connections.</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { setShowConnections(false); setBrowseOpen(true); setViewMode('entities'); }}>Browse subjects</button></div>}
+            {contextLoading && !hasContext ? <div className="muster-panel flex min-h-[360px] items-center justify-center text-sm muster-text-muted" role="status">Loading bounded connections…</div> : contextError && !hasContext ? <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center" role="alert"><p className="text-sm muster-text-danger">{contextError}</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { const entityId = context?.root.id || selectedEntity?.entity.id; if (entityId) void loadContextData(entityId, context?.root.knowledge_base.id || selectedEntity?.entity.kb_id); }}>Retry</button></div> : hasContext && displayedGraph.nodes.length > 0 ? <LazyBoundary label="Knowledge connections" resetKey={`${selectedKbId}:${context?.root.id || selectedEntity?.entity.id || 'scope'}`}><LazyKnowledgeConnections data={displayedGraph} selectedEntityId={context?.root.id || selectedEntity?.entity.id} searchQuery={searchQuery} onSelectNode={handleSelectGraphNode} onRequestDepthTwo={context?.depth === 1 ? handleRequestDepthTwo : undefined} /></LazyBoundary> : <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center"><Network className="h-8 w-8 muster-text-faint" aria-hidden="true" /><p className="mt-2 text-sm font-medium muster-text-primary">Choose a subject before opening connections.</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { setShowConnections(false); setViewMode('entities'); }}>Show subjects</button></div>}
           </section>
         )}
       </section>

@@ -1,8 +1,8 @@
 // File: src/web/components/KnowledgeGrids.tsx
 //
-// The Browse tables of the knowledge base: Answers (facts) and Subjects
-// (entities). Browse loads the whole scope and leaves all searching, sorting
-// and filtering to these tables. Loaded only through React.lazy from
+// The knowledge base tables: Answers (facts) and Subjects (entities). The
+// knowledge view loads the whole scope, or the server's answers to a question,
+// and leaves all further searching, sorting and filtering to these tables. Loaded only through React.lazy from
 // KnowledgeBase, so the grid library stays out of the startup bundle until
 // someone opens Browse. Clicking a row opens the answer or subject detail.
 
@@ -105,6 +105,7 @@ const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
 
 const DEFAULT_COL_DEF = { sortable: true, resizable: true, movable: true };
 const FACT_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
+const NO_SORT: typeof FACT_SORT = [];
 const ENTITY_SORT = [{ colId: 'facts', sort: 'desc' as const }];
 const gridStyle = { height: '100%' };
 const byId = (row: { id: string }) => row.id;
@@ -115,11 +116,13 @@ export interface KnowledgeFactsGridProps {
   /** Changes when the facts are replaced (new scope, filters or search). */
   resetKey: unknown;
   loading: boolean;
+  /** Rows are search results in relevance order: start unsorted. */
+  ranked?: boolean;
   onOpenFact: (summary: KBFactBrowseSummary) => void;
   onRowsNearEnd?: () => void;
 }
 
-export function KnowledgeFactsGrid({ facts, resetKey, loading, onOpenFact, onRowsNearEnd }: KnowledgeFactsGridProps) {
+export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, onOpenFact, onRowsNearEnd }: KnowledgeFactsGridProps) {
   const { theme } = useTheme();
   const rows = useCachedRows(facts, toFactRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
@@ -134,7 +137,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, onOpenFact, onRow
         getRowId={getRowId}
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const fact = byIdMap.get(data.id); if (fact) onOpenFact(fact); }}
-        initialSortModel={FACT_SORT}
+        initialSortModel={ranked ? NO_SORT : FACT_SORT}
         theme={theme.mode}
         density="compact"
         globalSearch={{ placeholder: 'Search answers…', showResultCount: true }}
@@ -144,7 +147,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, onOpenFact, onRow
         loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Browse answers"
-        noRowsMessage="No answers match these filters."
+        noRowsMessage="No answers found."
       />
     </div>
   );
