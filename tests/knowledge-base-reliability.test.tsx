@@ -426,4 +426,36 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).not.toContain('Loading…');
     expect(container.textContent).toContain('Alpha server');
   });
+
+  it('Browse loads every answer in scope into one table, with no second set of filters', async () => {
+    window.history.replaceState({}, '', window.location.pathname);
+    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(api, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
+      options.cursor === 'page-2'
+        ? { items: [browseSummary('f-2', 'Second page answer')], page: { limit: 100, has_more: false, next_cursor: null } }
+        : { items: [browseSummary('f-1', 'First page answer')], page: { limit: options.limit ?? 24, has_more: true, next_cursor: 'page-2' } }
+    ));
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(container.textContent).toContain('Ask the knowledge base');
+
+    const browseButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.includes('Browse & filters'))!;
+    await act(async () => browseButton.click());
+    await settle();
+
+    // Unfiltered, page by page, until the scope is exhausted.
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { limit: 100 });
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { cursor: 'page-2', limit: 100 });
+    expect(gridCell(container, 'First page answer')).toBeDefined();
+    expect(gridCell(container, 'Second page answer')).toBeDefined();
+    // The table is the only place to search and filter.
+    expect(container.textContent).not.toContain('Refine results');
+    expect(container.textContent).not.toContain('Ask the knowledge base');
+  });
 });

@@ -1,9 +1,10 @@
 // File: src/web/components/KnowledgeGrids.tsx
 //
 // The Browse tables of the knowledge base: Answers (facts) and Subjects
-// (entities). Loaded only through React.lazy from KnowledgeBase, so the grid
-// library stays out of the startup bundle until someone opens Browse.
-// Clicking a row opens the same detail as the lists did.
+// (entities). Browse loads the whole scope and leaves all searching, sorting
+// and filtering to these tables. Loaded only through React.lazy from
+// KnowledgeBase, so the grid library stays out of the startup bundle until
+// someone opens Browse. Clicking a row opens the answer or subject detail.
 
 import '@stramien/core/styles.css';
 import './grid/grid-theme.css';
@@ -83,17 +84,11 @@ const FACT_COLUMNS: ColDef<FactRow>[] = [
   // The hidden Excerpt column keeps the body searchable and in the CSV.
   { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false },
   { field: 'category', headerName: 'Category', width: 130, minWidth: 100, filter: 'set' },
-  {
-    field: 'subject',
-    headerName: 'Subject',
-    width: 170,
-    minWidth: 110,
-    filter: 'text',
-    cellSubtitle: ({ data }) => data?.subject_type || null,
-  },
+  { field: 'subject', headerName: 'Subject', width: 170, minWidth: 110, filter: 'text' },
+  { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set' },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
   { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
-  { field: 'source', headerName: 'Source', width: 160, minWidth: 90 },
+  { field: 'source', headerName: 'Source', width: 140, minWidth: 90, filter: 'text' },
   { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
 ];
@@ -142,7 +137,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, onOpenFact, onRow
         initialSortModel={FACT_SORT}
         theme={theme.mode}
         density="compact"
-        globalSearch={{ placeholder: 'Search loaded answers…', showResultCount: true }}
+        globalSearch={{ placeholder: 'Search answers…', showResultCount: true }}
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
         columnChooser
         fitColumns

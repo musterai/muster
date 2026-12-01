@@ -207,6 +207,8 @@ export interface KBGraphTree {
 }
 
 export interface KBBrowseFilters {
+  /** Search terms; the REST parameter is `q`. */
+  q?: string;
   query?: string;
   category?: string;
   entity_id?: string;
