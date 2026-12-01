@@ -175,6 +175,7 @@ async function runWorkerInit(flags: Flags): Promise<void> {
     userToken: credential!.token,
     name: typeof flags.name === 'string' ? flags.name : undefined,
     agent,
+    role: typeof flags.role === 'string' ? flags.role : undefined,
   });
   console.log(`Registered this machine as agent "${result.agentName}" (${result.agentId}).`);
   console.log(`Its token is in ${result.credentialsPath} (mode 0600).`);
@@ -226,7 +227,7 @@ const ALLOWED_FLAGS: Record<string, string[]> = {
   connect: ['server', 'port', 'write-config', 'help', 'h'],
   login: ['server', 'paste', 'help', 'h'],
   logout: ['server', 'local-only', 'help', 'h'],
-  worker: ['server', 'name', 'agent', 'once', 'help', 'h'],
+  worker: ['server', 'name', 'agent', 'role', 'once', 'help', 'h'],
 };
 
 function validateFlags(subcommand: string, flags: Flags): void {
@@ -264,7 +265,7 @@ async function main() {
     console.log(`  connect --server <url>     Proxy local MCP connection to remote server`);
     console.log(`  login --server <url>       Authenticate with remote server`);
     console.log(`  logout --server <url>      Log out of remote server`);
-    console.log(`  worker init --server <url> Register this machine as a worker agent (--name, --agent claude|opencode)`);
+    console.log(`  worker init --server <url> Register this machine as a worker agent (--name, --agent claude|opencode, --role)`);
     console.log(`  worker [--once]            Pick up assigned cards and run them with the coding agent\n`);
     console.log(`Options for serve:`);
     console.log(`  --db, -d <name|path>       Database name or file path (e.g. --db dev)\n`);

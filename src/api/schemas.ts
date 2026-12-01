@@ -259,6 +259,9 @@ export const agentRegisterSchema = strictObject({
   name: textSchema(MAX_NAME).optional(),
   capabilities: capabilities.optional(),
   status: agentStatus.optional(),
+  /** The role a new agent acts under, by id or key; the caller must be able to grant it. */
+  role_id: optionalId,
+  role_key: textSchema(MAX_NAME).optional(),
 });
 export const agentUpdateSchema = nonEmptyUpdate(strictObject({
   name: textSchema(MAX_NAME).optional(),

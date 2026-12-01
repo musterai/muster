@@ -8,6 +8,8 @@ import { agentRegisterSchema, agentUpdateSchema, collectionQuerySchema, idParams
 import { config } from '../../config/index.js';
 import { DatabaseAdapter } from '../../db/adapter.js';
 import { AuditService } from '../../services/audit.service.js';
+import { assertPermissionsGrantable } from '../../shared/permission-enforcer.js';
+import { ValidationError } from '../../shared/errors.js';
 
 function getAuth(req: Request): AuthContext | undefined {
   return (req as any).authContext;
@@ -44,10 +46,33 @@ export function createAgentRouter(
   router.post('/agents', ...validateRequest({ body: agentRegisterSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const auth = getAuth(req);
+      const { role_id: roleId, role_key: roleKey, ...registration } = req.body;
+      // A role makes the agent able to hold tokens (its authority is the
+      // intersection of its role and its operator's). Same rule as OAuth
+      // consent: a role from the caller's workspace, with nothing the caller
+      // could not grant themselves.
+      let restrictToRoleId: string | undefined;
+      if (roleId || roleKey) {
+        if (!auth?.workspace_id) throw new ValidationError('A role can only be set by a signed-in workspace member');
+        const rows = await db.query<{ id: string; permissions_json: string }>(
+          'SELECT id, permissions_json FROM role WHERE workspace_id = ? AND (id = ? OR key = ?) LIMIT 1',
+          [auth.workspace_id, roleId ?? '', roleKey ?? ''],
+        );
+        if (!rows[0]) throw new ValidationError(`Unknown role ${roleId ?? roleKey}`);
+        assertPermissionsGrantable(auth, JSON.parse(rows[0].permissions_json || '[]'));
+        restrictToRoleId = rows[0].id;
+        // Changing an existing agent's role is an identity change that must
+        // revoke its tokens; that is the update path, not registration.
+        const existingId = registration.id || registration.agent_id;
+        const existing = existingId ? await agentService.getById(existingId) : null;
+        if (existing?.role_id && existing.role_id !== restrictToRoleId) {
+          throw new ValidationError('This agent already has a role; change it through the agent settings');
+        }
+      }
       const agent = await agentService.register(
-        req.body,
+        registration,
         getOperatorUserId(req),
-        undefined,
+        restrictToRoleId,
         auth?.workspace_id || undefined,
         config.auth.mode === 'enforced' ? auth : null,
       );
