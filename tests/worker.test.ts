@@ -250,6 +250,42 @@ describe('muster worker against the MCP server', () => {
     expect((await comments(card.id)).join('\n')).toContain('moved, archived or unassigned');
   });
 
+  it('picks a card up again when a person returns it to an active lane, with their comments as feedback', async () => {
+    // The fake agent records its instructions and commits one file per run.
+    await writeFakeAgent(`
+      import fs from 'node:fs';
+      import { execFileSync } from 'node:child_process';
+      const run = fs.existsSync('run-1.txt') ? 2 : 1;
+      fs.writeFileSync('run-' + run + '.txt', process.argv[2] ?? '');
+      execFileSync('git', ['add', '.']);
+      execFileSync('git', ['commit', '-q', '-m', 'Run ' + run]);
+      console.log('run ' + run + ' done');
+    `);
+    const withPrompt = context({}, { launchOverride: (launch) => ({ ...launch, command: process.execPath, args: [fakeAgent, launch.args[1]] }) });
+    const card = await readyCard('research');
+    expect(await workCard(withPrompt, (await findWork(withPrompt))!)).toBe('review');
+
+    // Review: a person asks for a change and drags the card back to active.
+    const reviewer = (await services.agentService.register({ name: 'Reviewer' })).id;
+    await services.commentService.create({ card_id: card.id, content: 'Gemini CLI was replaced; look at Antigravity CLI instead.', author_id: reviewer });
+    await services.cardService.move(card.id, { target_column_id: lane('active').id });
+    expect(await findWork(context({ projects: {} }))).toBeNull();
+
+    const work = (await findWork(withPrompt))!;
+    expect(work.card.id).toBe(card.id);
+    expect(await workCard(withPrompt, work)).toBe('review');
+
+    const branch = `muster/${card.key}`;
+    expect(git(repo, 'log', '--format=%s', `main..${branch}`).split('\n')).toEqual(['Run 2', 'Run 1']);
+    const secondPrompt = git(repo, 'show', `${branch}:run-2.txt`);
+    expect(secondPrompt).toContain('Feedback since the last run');
+    expect(secondPrompt).toContain('look at Antigravity CLI instead');
+    expect(secondPrompt).toContain('continues earlier work');
+    expect(git(repo, 'show', `${branch}:run-1.txt`)).not.toContain('Feedback since the last run');
+    expect((await comments(card.id)).join('\n')).toContain('Picked up again by claude');
+    expect((await services.cardService.getById(card.id)).column_id).toBe(lane('review').id);
+  });
+
   it('runWorker --once works one card and returns when there is nothing', async () => {
     await writeFakeAgent(`console.log('ok');`);
     await runWorker(context(), { once: true });

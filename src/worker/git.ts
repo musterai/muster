@@ -29,8 +29,14 @@ async function branchExists(repo: string, branch: string): Promise<boolean> {
   }
 }
 
-/** Creates (or recreates) the card's worktree and returns its path. */
-export async function prepareWorktree(repo: string, base: string, cardKey: string, worktreesRoot: string): Promise<string> {
+export interface PreparedWorktree {
+  dir: string;
+  /** The branch already existed: this run continues earlier work on it. */
+  resumed: boolean;
+}
+
+/** Creates (or recreates) the card's worktree. */
+export async function prepareWorktree(repo: string, base: string, cardKey: string, worktreesRoot: string): Promise<PreparedWorktree> {
   const branch = cardBranch(cardKey);
   const dir = path.join(worktreesRoot, cardKey);
   fs.mkdirSync(worktreesRoot, { recursive: true, mode: 0o700 });
@@ -39,12 +45,13 @@ export async function prepareWorktree(repo: string, base: string, cardKey: strin
     await git(repo, ['worktree', 'remove', '--force', dir]).catch(() => fs.rmSync(dir, { recursive: true, force: true }));
     await git(repo, ['worktree', 'prune']);
   }
-  if (await branchExists(repo, branch)) {
+  const resumed = await branchExists(repo, branch);
+  if (resumed) {
     await git(repo, ['worktree', 'add', dir, branch]);
   } else {
     await git(repo, ['worktree', 'add', '-b', branch, dir, base]);
   }
-  return dir;
+  return { dir, resumed };
 }
 
 /** Commits whatever the agent left uncommitted, so no work is lost with the worktree. */

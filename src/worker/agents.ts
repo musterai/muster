@@ -94,6 +94,10 @@ export interface CardBrief {
   agentId: string;
   allowedCommands: string[];
   maxMinutes: number;
+  /** The branch holds commits from an earlier run of this card. */
+  resumed?: boolean;
+  /** Comments people left since the worker's last run, oldest first. */
+  feedback?: Array<{ author: string; content: string }>;
 }
 
 /** The coding agent's instructions for one card. */
@@ -104,6 +108,16 @@ export function buildPrompt(card: CardBrief): string {
     '## The card',
     card.description?.trim() || '(no description)',
     '',
+    ...(card.feedback?.length ? [
+      '## Feedback since the last run',
+      'The card came back to you with these comments. Address them first.',
+      '',
+      ...card.feedback.flatMap((f) => [`**${f.author}:**`, f.content.trim(), '']),
+    ] : []),
+    ...(card.resumed ? [
+      `This continues earlier work: the branch \`${card.branch}\` already has commits from a previous run. Build on them rather than starting over.`,
+      '',
+    ] : []),
     '## How this run works',
     `- You are in a git worktree on branch \`${card.branch}\`. Work only here.`,
     '- The card is already claimed for you and is in an active lane. Do not move it, archive it or release the claim: the worker that started you does that when you finish.',

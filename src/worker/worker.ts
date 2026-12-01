@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { WorkerConfig, WorkerProject } from './config.js';
 import { buildAgentLaunch, buildPrompt, removeSecretFiles, type AgentLaunch } from './agents.js';
-import { MusterBoard, ToolError, type BoardCard, type BoardColumn } from './board.js';
+import { MusterBoard, ToolError, type BoardCard, type BoardColumn, type BoardComment } from './board.js';
 import { cardBranch, commitLeftovers, prepareWorktree, removeWorktree, summarizeBranch } from './git.js';
 
 /** Claim lease; heartbeats renew it well before it lapses. */
@@ -48,17 +48,33 @@ function liveClaimByOther(card: BoardCard, agentId: string, now = Date.now()): b
   return Boolean(card.claimed_by && card.claimed_by !== agentId && card.claim_expires_at && Date.parse(card.claim_expires_at) > now);
 }
 
-/** Cards this machine may take: assigned to it, in a ready lane, free, in a configured project. */
+/**
+ * Cards this machine may take: assigned to it, free, in a configured project,
+ * and either in a ready lane or back in an active lane without a claim, which
+ * is how a person returns a reviewed card for more work (or what an
+ * interrupted run leaves behind).
+ */
 export async function findWork(ctx: WorkerContext): Promise<Work | null> {
   const projects = await ctx.board.projects();
   for (const [prefix, project] of Object.entries(ctx.config.projects)) {
     const remote = projects.find((p) => p.key_prefix === prefix);
     if (!remote) continue;
     const cards = await ctx.board.assignedCards(remote.id);
-    const card = cards.find((c) => c.column_role === 'ready' && !liveClaimByOther(c, ctx.board.agentId));
+    const card = cards.find((c) => (c.column_role === 'ready' || c.column_role === 'active') && !liveClaimByOther(c, ctx.board.agentId));
     if (card) return { card, prefix, project };
   }
   return null;
+}
+
+/** Comments by others after this worker's last comment: what a reviewer asked for. */
+export function feedbackSince(comments: BoardComment[] = [], agentId: string): Array<{ author: string; content: string }> {
+  const ordered = [...comments].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  let lastOwn = -1;
+  ordered.forEach((comment, index) => { if (comment.author_id === agentId) lastOwn = index; });
+  if (lastOwn === -1) return [];
+  return ordered.slice(lastOwn + 1)
+    .filter((comment) => comment.author_id !== agentId)
+    .map((comment) => ({ author: comment.author_name || comment.author_id, content: comment.content }));
 }
 
 function firstColumn(columns: BoardColumn[], role: string): BoardColumn | undefined {
@@ -163,26 +179,34 @@ export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutc
   let columns: BoardColumn[] = [];
 
   try {
-    const details = await board.card(card.id);
+    const details = await board.card(card.id, 100);
     columns = details.board_id ? await board.columns(details.board_id) : [];
-    if (claim.nextActiveLaneId) await board.move(card.id, claim.nextActiveLaneId);
+    // A card returned for rework is already in an active lane: leave it there.
+    const alreadyActive = details.column_role === 'active';
+    if (!alreadyActive && claim.nextActiveLaneId) await board.move(card.id, claim.nextActiveLaneId);
+    const inActiveLane = alreadyActive || Boolean(claim.nextActiveLaneId);
+    const feedback = feedbackSince(details.comments, board.agentId);
 
-    worktree = await prepareWorktree(project.repo, project.base, card.key, ctx.worktreesRoot);
+    const prepared = await prepareWorktree(project.repo, project.base, card.key, ctx.worktreesRoot);
+    worktree = prepared.dir;
     launch = buildAgentLaunch({
       kind: config.agent,
       prompt: buildPrompt({
         key: card.key, title: details.title, description: details.description, branch,
         agentId: board.agentId, allowedCommands: config.allowed_commands, maxMinutes: config.limits.max_minutes,
+        resumed: prepared.resumed, feedback,
       }),
       server: config.server,
       token: ctx.token,
       allowedCommands: config.allowed_commands,
       runDir,
     });
-    await board.comment(card.id, `Started by ${config.agent} on branch \`${branch}\` (limit ${config.limits.max_minutes} min).`);
+    await board.comment(card.id, prepared.resumed
+      ? `Picked up again by ${config.agent} on branch \`${branch}\`${feedback.length ? ` with ${feedback.length} new comment${feedback.length === 1 ? '' : 's'} as feedback` : ''} (limit ${config.limits.max_minutes} min).`
+      : `Started by ${config.agent} on branch \`${branch}\` (limit ${config.limits.max_minutes} min).`);
     log(`${card.key}: running ${config.agent} in ${worktree}`);
 
-    const run = await runAgent(ctx, card.id, launch, worktree, Boolean(claim.nextActiveLaneId));
+    const run = await runAgent(ctx, card.id, launch, worktree, inActiveLane);
     const leftovers = await commitLeftovers(worktree, card.key);
     const summary = await summarizeBranch(worktree, project.base);
     const minutes = Math.max(1, Math.round((Date.now() - started) / 60_000));

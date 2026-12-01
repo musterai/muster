@@ -26,6 +26,14 @@ export interface BoardCard {
   claimed_by: string | null;
   claim_expires_at: string | null;
   assignees?: Array<{ id: string }>;
+  comments?: BoardComment[];
+}
+
+export interface BoardComment {
+  author_id: string;
+  author_name?: string | null;
+  content: string;
+  created_at: string;
 }
 
 export interface BoardColumn {
@@ -89,8 +97,8 @@ export class MusterBoard {
     return cards.filter((card) => !card.archived);
   }
 
-  async card(cardId: string): Promise<BoardCard> {
-    return this.call('get_card', { card_id: cardId });
+  async card(cardId: string, commentsLimit?: number): Promise<BoardCard> {
+    return this.call('get_card', { card_id: cardId, ...(commentsLimit ? { comments_limit: commentsLimit } : {}) });
   }
 
   async columns(boardId: string): Promise<BoardColumn[]> {
