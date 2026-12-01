@@ -333,6 +333,16 @@ describe('muster worker against the MCP server', () => {
     expect((await comments(card.id)).join('\n')).toContain('reported no result and changed nothing');
   });
 
+  it('takes a card again when a person moves it back, even without a comment', async () => {
+    await writeFakeAgent(`console.log('RESULT: blocked: unclear');`);
+    const card = await readyCard('drag me back');
+    expect(await workCard(context(), (await findWork(context()))!)).toBe('blocked');
+    expect(await findWork(context())).toBeNull();
+    const person = (await services.agentService.register({ name: 'Mover' })).id;
+    await services.cardService.move(card.id, { target_column_id: lane('ready').id }, person);
+    expect((await findWork(context()))?.card.id).toBe(card.id);
+  });
+
   it('does not retry a failed card until someone comments', async () => {
     await writeFakeAgent(`process.exit(1);`);
     const card = await readyCard('flaky');

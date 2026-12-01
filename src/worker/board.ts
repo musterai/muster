@@ -101,6 +101,12 @@ export class MusterBoard {
     return this.call('get_card', { card_id: cardId, ...(commentsLimit ? { comments_limit: commentsLimit } : {}) });
   }
 
+  /** A card's recent activity (moves, claims, ...), newest first. */
+  async activity(projectId: string, cardId: string): Promise<Array<{ action: string; actor_id: string | null; created_at: string }>> {
+    const page = await this.call('get_activity', { project_id: projectId, entity_type: 'card', entity_id: cardId, limit: 100 });
+    return page.items ?? page;
+  }
+
   async columns(boardId: string): Promise<BoardColumn[]> {
     const board = await this.call('get_board', { board_id: boardId, limit: 1 });
     return board.columns ?? [];

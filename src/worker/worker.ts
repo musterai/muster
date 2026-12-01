@@ -64,10 +64,15 @@ export async function findWork(ctx: WorkerContext): Promise<Work | null> {
     for (const candidate of candidates) {
       // Once the worker has had its turn, the card waits for a person: a run
       // that failed, asked a question or was handed back is taken again only
-      // after someone else comments. This also stops retry loops.
+      // after someone else comments on it or moves it. This also stops retry
+      // loops. Each run ends with one comment by the worker, which marks it.
       const details = await ctx.board.card(candidate.id, 100);
-      const touched = (details.comments ?? []).some((c) => c.author_id === ctx.board.agentId);
-      if (!touched || feedbackSince(details.comments, ctx.board.agentId).length > 0) return { card: candidate, prefix, project };
+      const own = (details.comments ?? []).filter((c) => c.author_id === ctx.board.agentId);
+      if (own.length === 0 || feedbackSince(details.comments, ctx.board.agentId).length > 0) return { card: candidate, prefix, project };
+      const lastOwn = own.map((c) => c.created_at).sort().at(-1)!;
+      const events = await ctx.board.activity(remote.id, candidate.id);
+      const movedBySomeoneElse = events.some((e) => e.action === 'moved' && e.actor_id !== ctx.board.agentId && e.created_at > lastOwn);
+      if (movedBySomeoneElse) return { card: candidate, prefix, project };
     }
   }
   return null;
