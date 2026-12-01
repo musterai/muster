@@ -17,6 +17,8 @@ import type {
 } from '../shared/types.js';
 import { assertHttpUrl } from '../shared/url.js';
 import { CardRuleError } from '../shared/errors.js';
+import { boardRulesForColumn } from './card-agent-rules.js';
+import { resolveActorKind } from './card-claim.guard.js';
 import { canonicalizeCardLink } from './helpers/card-links.helper.js';
 import { resolveCardId } from './helpers/card-id.helper.js';
 import {
@@ -69,9 +71,29 @@ export class CardRelationOperations {
     idOrKey: string,
     documentId: string,
     auth: AuthContext = OPEN_AUTH_CONTEXT,
+    actorId?: string,
   ): Promise<void> {
     const cardId = await resolveCardId(this.db, idOrKey);
     await assertResourcesWorkspace(this.db, auth, [['card', cardId], ['document', documentId]]);
+    // Unlinking would lift the design gate, so it stays a person's call while
+    // the design is not approved (docs/design/agent-guidance.md).
+    const actor = await resolveActorKind(this.db, actorId, { auth });
+    if (actor?.kind === 'agent') {
+      const rows = await this.db.query<{ status: string; title: string; column_id: string }>(
+        `SELECT d.status, d.title, c.column_id FROM card_document cd
+           JOIN document d ON d.id = cd.document_id JOIN card c ON c.id = cd.card_id
+          WHERE cd.card_id = ? AND cd.document_id = ?`,
+        [cardId, documentId],
+      );
+      const link = rows[0];
+      if (link && link.status !== 'approved' && (await boardRulesForColumn(this.db, link.column_id)).enabled) {
+        throw new CardRuleError(
+          'CARD_DESIGN_PENDING',
+          `The design "${link.title}" is not approved, so only a person can unlink it from this card. Ask for its review instead.`,
+          { rule: 'design_pending', operation: 'unlink_document', document_id: documentId },
+        );
+      }
+    }
     await this.db.execute(
       'DELETE FROM card_document WHERE card_id = ? AND document_id = ?',
       [cardId, documentId],

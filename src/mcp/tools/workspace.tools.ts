@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ValidationError } from '../../shared/errors.js';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { resolveActor, withMutationAudit, type McpToolContext } from '../tool-context.js';
 import { withCardWebUrl } from '../card-links.js';
@@ -79,8 +80,13 @@ export function registerWorkspaceTools({ server, services, auth }: McpToolContex
     })
   );
 
-  server.tool('update_board', { board_id: z.string(), name: z.string() }, withPermission('update_board', auth, async ({ board_id, name }) => {
-    const board = await services.boardService.update(board_id, { name }, resolveActor(auth), undefined, auth);
+  server.tool('update_board', {
+    board_id: z.string(),
+    name: z.string().optional(),
+    agent_rules: z.boolean().optional().describe('Agent lane rules: design gate, review evidence, no self-review. On by default'),
+  }, withPermission('update_board', auth, async ({ board_id, name, agent_rules }) => {
+    if (name === undefined && agent_rules === undefined) throw new ValidationError('name or agent_rules is required');
+    const board = await services.boardService.update(board_id, { name, agent_rules }, resolveActor(auth), undefined, auth);
     return jsonResult(board);
   }));
 

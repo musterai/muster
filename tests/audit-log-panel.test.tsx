@@ -119,9 +119,17 @@ describe('AuditLogPanel', () => {
   });
 
   it('loads the first page, then appends the next cursor page on "Load more"', async () => {
+    // The grid also asks for the next page by itself while it is underfilled
+    // (infinite scroll), and whether it does so before the click depends on
+    // when its lazy chunk renders. Hold the second page until the end so the
+    // test sees the same states either way, with exactly one request for it.
+    let releaseSecondPage!: () => void;
+    const secondPage = new Promise<Page<AuditRecord>>((resolve) => {
+      releaseSecondPage = () => resolve(page([record('3', { actor_id: 'a-1', actor_kind: 'agent' })], null));
+    });
     getAuditLog
       .mockResolvedValueOnce(page([record('1'), record('2', { action: 'token.revoke' })], 'cursor-2'))
-      .mockResolvedValueOnce(page([record('3', { actor_id: 'a-1', actor_kind: 'agent' })], null));
+      .mockReturnValueOnce(secondPage);
 
     await act(async () => {
       root.render(<AuditLogPanel workspaceId="ws" users={users} agents={agents} onError={() => {}} />);
@@ -131,10 +139,13 @@ describe('AuditLogPanel', () => {
     expect(getAuditLog).toHaveBeenCalledWith('ws', {}, { cursor: null, limit: AUDIT_PAGE_SIZE }, expect.any(AbortSignal));
     expect(container.textContent).toContain('2 loaded · more available');
 
-    const loadMore = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('older entries'))!;
+    const loadMore = [...container.querySelectorAll('button')].find((b) => /older entries|Loading…/.test(b.textContent ?? ''))!;
     await act(async () => loadMore.click());
     await flush();
+    releaseSecondPage();
+    await flush();
 
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
     expect(getAuditLog).toHaveBeenLastCalledWith('ws', {}, { cursor: 'cursor-2', limit: AUDIT_PAGE_SIZE }, expect.any(AbortSignal));
     expect(container.textContent).toContain('3 loaded');
     expect(container.textContent).not.toContain('more available');

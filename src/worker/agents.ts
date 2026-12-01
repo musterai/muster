@@ -125,7 +125,8 @@ export function buildPrompt(card: CardBrief): string {
     '## How this run works',
     `- You are in a git worktree on branch \`${card.branch}\`. Work only here.`,
     '- The card is already claimed for you and is in an active lane. Do not move it, archive it or release the claim: the worker that started you does that when you finish.',
-    `- Muster is available as an MCP server (tools prefixed mcp__muster). Read linked documents with get_card and get_document when the card refers to them. Use add_comment (agent_id "${card.agentId}") only for what a person should read mid-run, such as a decision you had to make; never for status like starting or finishing, which the board already shows, and not for your final summary, which the worker posts for you.`,
+    `- Muster is available as an MCP server (tools prefixed mcp__muster). Read linked documents with get_card and get_document when the card refers to them. Use add_comment (agent_id "${card.agentId}") for what a person needs to read mid-run: a decision you had to make, a blocker or a question. Never comment status like starting or finishing, which the board already shows, nor your final summary, which the worker posts for you.`,
+    '- If the card needs a design or plan that nobody has approved yet, do not implement it. Write it with create_document (pass the card\'s card_id), submit it with set_document_status in_review, and finish with `RESULT: blocked: design "<title>" is waiting for review`.',
     `- Shell commands you may run: ${card.allowedCommands.map((c) => `\`${c}\``).join(', ')}. Other commands are refused.`,
     card.web
       ? '- You may search the web and read pages. Check facts there instead of guessing, and cite your sources.'

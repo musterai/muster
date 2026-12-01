@@ -166,6 +166,7 @@ describe('MUS-22: Permission enforcement', () => {
     const moveSpy = vi.spyOn(cardService, 'move');
     await expect((server as any)._registeredTools.move_card.handler({
       card_id: 'MUS-59',
+      agent_id: 'agent-without-db-check',
     }, {})).rejects.toThrow(/target_column_id or position is required/);
     expect(moveSpy).not.toHaveBeenCalled();
     expect(() => assertMcpToolPermissionInventory(server)).not.toThrow();

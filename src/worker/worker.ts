@@ -68,6 +68,9 @@ export async function findWork(ctx: WorkerContext): Promise<Work | null> {
       // after someone else comments on it or moves it. This also stops retry
       // loops. Each run ends with one comment by the worker, which marks it.
       const details = await ctx.board.card(candidate.id, 100);
+      // A card whose design is not approved waits; the server would refuse
+      // the claim (CARD_DESIGN_PENDING) anyway.
+      if ((details.linked_documents ?? []).some((doc) => doc.status !== 'approved')) continue;
       const own = (details.comments ?? []).filter((c) => c.author_id === ctx.board.agentId);
       if (own.length === 0 || feedbackSince(details.comments, ctx.board.agentId).length > 0) return { card: candidate, prefix, project };
       const lastOwn = own.map((c) => c.created_at).sort().at(-1)!;
@@ -338,9 +341,11 @@ export async function runWorker(ctx: WorkerContext, options: RunOptions = {}): P
       ctx.log(`could not read the board: ${err.message}`);
     }
     if (work) {
-      await workCard(ctx, work);
+      const outcome = await workCard(ctx, work);
       if (options.once) return;
-      continue;
+      // A refused claim leaves the board as it was: wait for the next event
+      // or poll instead of asking for the same card again at once.
+      if (outcome !== 'skipped') continue;
     }
     if (options.once) return;
     const seconds = options.streaming?.() ? Math.max(ctx.config.poll_seconds, STREAMING_POLL_SECONDS) : ctx.config.poll_seconds;

@@ -126,6 +126,7 @@ export const OPERATION_PERMISSIONS = {
   update_agent: 'agent.register',
   unregister_agent: 'agent.manage_others',
   heartbeat: WORKSPACE_READ,
+  my_work: WORKSPACE_READ,
   list_agents: WORKSPACE_READ,
 
   // ── KB Tools ──
@@ -440,6 +441,20 @@ export function requirePermission(
   if (!auth.permissions.includes(required)) {
     throw new PermissionDeniedError(required, auth.role_name || null);
   }
+}
+
+/**
+ * Whether a caller could ever be allowed this tool, used to leave tools out
+ * of tools/list. Argument-dependent requirements stay listed: only a call
+ * can tell. Open mode lists everything.
+ */
+export function mayEverUseTool(toolName: string, auth: AuthContext): boolean {
+  if (config.auth.mode === 'open') return true;
+  const spec = TOOL_PERMISSIONS[toolName];
+  if (!spec || !auth.is_workspace_member) return false;
+  if (typeof spec === 'function') return true;
+  if (spec === WORKSPACE_READ || auth.permissions.includes('workspace.admin')) return true;
+  return auth.permissions.includes(spec);
 }
 
 /**

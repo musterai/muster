@@ -85,7 +85,12 @@ async function login(username, denied = false) {
     assert.match(await page.textContent('body'), /forbidden/);
     const me = await api(context, '/auth/me'); assert.equal(me.authenticated, false);
   } else {
-    const me = await api(context, '/auth/me'); assert.equal(me.authenticated, true, (await page.textContent('body'))?.slice(0, 800));
+    const me = await api(context, '/auth/me');
+    if (me.authenticated !== true) {
+      // Say why: a 429 here means the runner's address is locked out.
+      const probe = await context.request.fetch(`${base}/api/v1/projects`);
+      throw new Error(`Login for ${username} left the session unauthenticated: /projects answered ${probe.status()} ${probe.headers()['retry-after'] ? `(Retry-After ${probe.headers()['retry-after']}s) ` : ''}after ${JSON.stringify(navigations)}`);
+    }
     assert.equal(me.user.email, `${username}@muster.test`);
   }
   return context;

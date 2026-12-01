@@ -8,6 +8,7 @@
 // - preset roles keep their permissions; no edit leaves a workspace adminless
 // - an idle/offline (presence) agent keeps its permissions; an unregistered one doesn't
 // - a successful login does not lift an active lockout; the cookie path honours it
+// - revoked or expired issued tokens are refused without counting as guesses
 // - device approve/deny count wrong codes toward the lockout
 // - an agent cannot mint itself a token that outlives the one it presented
 
@@ -231,6 +232,25 @@ describe('review 2026-11-30 §2: authorization fixes (enforced mode, real HTTP)'
         await fetch(`${baseUrl}/api/v1/tokens`, { headers: { Authorization: 'Bearer muster_pat_deadbeef_wrong' } });
       }
     }
+
+    it('counts guessed tokens, but not revoked or expired tokens Muster issued', async () => {
+      const revoked = await runtime.services.tokenService.create({ principal_id: 'senior', workspace_id: WS, name: 'revoked-pat' });
+      await runtime.services.tokenService.revoke(revoked.id);
+      const expired = await runtime.services.tokenService.create({
+        principal_id: 'senior', workspace_id: WS, name: 'expired-pat', expires_at: new Date(Date.now() + 50).toISOString(),
+      });
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      // A client presenting its own dead token many times is refused, not locked out.
+      for (let i = 0; i < 12; i++) {
+        for (const dead of [revoked.token, expired.token]) {
+          expect((await fetch(`${baseUrl}/api/v1/tokens`, { headers: { Authorization: `Bearer ${dead}` } })).status).toBe(401);
+        }
+      }
+      expect((await call('GET', '/api/v1/tokens', 'owner')).status).toBe(200);
+      // Guesses still lock the address out.
+      await burnLockout();
+      expect((await call('GET', '/api/v1/tokens', 'owner')).status).toBe(429);
+    });
 
     it('a valid credential presented during a lockout is refused and does not lift it', async () => {
       await burnLockout();

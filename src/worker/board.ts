@@ -27,6 +27,8 @@ export interface BoardCard {
   claim_expires_at: string | null;
   assignees?: Array<{ id: string }>;
   comments?: BoardComment[];
+  /** Documents linked to the card; one that is not approved keeps it waiting. */
+  linked_documents?: Array<{ id: string; title: string; status: string }>;
 }
 
 export interface BoardComment {

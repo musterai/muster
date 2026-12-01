@@ -1,9 +1,18 @@
 import { z } from 'zod';
+import { config } from '../../config/index.js';
+import { DocumentStateError } from '../../shared/errors.js';
 import { withPermission } from '../../shared/permission-enforcer.js';
-import { resolveActor, type McpToolContext } from '../tool-context.js';
+import { actingAgentIdSchema, cardReferenceSchema, resolveActor, type McpToolContext } from '../tool-context.js';
 import { jsonResult } from '../tool-result.js';
+import { NEXT, withGuidance } from '../agent-work.js';
+import { documentWebUrl } from '../../services/agent-work.queries.js';
 
 export function registerDocumentTools({ server, services, auth }: McpToolContext): void {
+  const documentUrl = async (projectId: string, documentId: string): Promise<string | null> => {
+    const rows = await services.db?.query<{ slug: string | null }>('SELECT slug FROM project WHERE id = ?', [projectId]);
+    return documentWebUrl(rows?.[0]?.slug, documentId);
+  };
+
   // --- Document Management Tools ---
   server.tool('list_documents', {
     project_id: z.string(),
@@ -21,10 +30,20 @@ export function registerDocumentTools({ server, services, auth }: McpToolContext
     title: z.string(),
     content: z.string(),
     parent_id: z.string().optional(),
-  }, withPermission('create_document', auth, async (args) => {
-    const author_id = resolveActor(auth);
+    card_id: cardReferenceSchema.optional().describe('Card this document is the design for; it is linked in the same call, and the card waits for its approval'),
+    agent_id: actingAgentIdSchema(),
+  }, withPermission('create_document', auth, async ({ card_id, agent_id, ...args }) => {
+    const author_id = resolveActor(auth, { agent_id });
+    // Resolve the card first so a bad reference creates nothing.
+    const card = card_id ? await services.cardService.getById(card_id, undefined, auth) : null;
     const result = await services.documentService.create({ ...args, author_id }, undefined, undefined, auth);
-    return jsonResult(result);
+    if (card) await services.cardService.linkDocument(card.id, result.id, author_id, auth);
+    const web_url = await documentUrl(result.project_id, result.id);
+    return jsonResult(await withGuidance(
+      services, auth, agent_id,
+      { ...result, web_url, ...(card ? { linked_card: card.key } : {}) },
+      NEXT.documentDraft(card?.key ?? null),
+    ));
   }));
 
   server.tool('get_document', {
@@ -41,8 +60,9 @@ export function registerDocumentTools({ server, services, auth }: McpToolContext
     content: z.string().optional(),
     change_summary: z.string().optional(),
     expected_version: z.number().int().positive().optional().describe('Version you edited (from get_document); a newer one is refused instead of overwritten'),
-  }, withPermission('update_document', auth, async ({ document_id, ...data }) => {
-    const author_id = resolveActor(auth);
+    agent_id: actingAgentIdSchema(),
+  }, withPermission('update_document', auth, async ({ document_id, agent_id, ...data }) => {
+    const author_id = resolveActor(auth, { agent_id });
     const result = await services.documentService.update(document_id, { ...data, author_id }, undefined, undefined, auth);
     return jsonResult(result);
   }));
@@ -52,8 +72,22 @@ export function registerDocumentTools({ server, services, auth }: McpToolContext
     status: z.enum(['in_review', 'approved']),
     expected_version: z.number().int().positive(),
   }, withPermission('set_document_status', auth, async ({ document_id, status, expected_version }) => {
+    // Open mode has no authenticated people on MCP, only agents labelling
+    // themselves; approval is the person's step and happens in the web UI.
+    if (status === 'approved' && config.auth.mode === 'open' && auth.principal?.kind !== 'user') {
+      throw new DocumentStateError(
+        'DOCUMENT_APPROVAL_NOT_AVAILABLE',
+        'Agents cannot approve documents. Ask a person to review and approve it in the Muster web UI.',
+        { document_id, rule: 'self_approval' },
+      );
+    }
     const result = await services.documentService.setStatus(document_id, { status, expected_version }, auth);
-    return jsonResult(result);
+    const web_url = await documentUrl(result.project_id, result.id);
+    return jsonResult(await withGuidance(
+      services, auth, undefined,
+      { ...result, web_url },
+      status === 'in_review' ? NEXT.documentInReview(web_url) : null,
+    ));
   }));
 
   server.tool('get_document_history', {

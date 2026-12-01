@@ -41,7 +41,7 @@ export function attributedAgentIdSchema() {
  */
 export function actingAgentIdSchema() {
   return config.auth.mode === 'open'
-    ? z.string().min(1).optional().describe('Your agent id from register_agent; attributes the change and respects other agents\' claims')
+    ? z.string().min(1).describe('REQUIRED in open mode: your agent id from register_agent. Attributes the change and applies other agents\' claims and the lane rules')
     : z.string().optional().describe('Ignored: your token identifies you');
 }
 

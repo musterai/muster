@@ -9,6 +9,7 @@ import type {
 } from '../shared/types.js';
 import { assertAgentSelectorScope } from './agent-scope.authorization.js';
 import type { CardAccessPolicy } from './card-access.policy.js';
+import { assertDesignApproved } from './card-agent-rules.js';
 import type { CardLanePolicy } from './card-lane.policy.js';
 import type { CardRecordQueries } from './card-record.queries.js';
 import type { EventService } from './event.service.js';
@@ -170,10 +171,17 @@ export class CardAssignmentOperations {
         );
       }
 
+      const designOverride = await assertDesignApproved(tx, card, 'claim', options);
+
       const expiresIso = new Date(now.getTime() + ttlSeconds * 1000).toISOString();
+      // Claiming a card that is already in an active lane means working on it.
+      const lane = await this.lanePolicy.getColumnCapacity(card.column_id, tx);
+      const worksOnIt = lane.workflow_role === 'active';
       await tx.execute(
-        'UPDATE card SET claimed_by = ?, claimed_at = ?, claim_expires_at = ?, updated_at = ? WHERE id = ?',
-        [agentId, nowIso, expiresIso, nowIso, canonicalCardId],
+        `UPDATE card SET claimed_by = ?, claimed_at = ?, claim_expires_at = ?, updated_at = ?${worksOnIt ? ', worked_by = ?' : ''} WHERE id = ?`,
+        worksOnIt
+          ? [agentId, nowIso, expiresIso, nowIso, agentId, canonicalCardId]
+          : [agentId, nowIso, expiresIso, nowIso, canonicalCardId],
       );
       await tx.execute(
         'INSERT OR IGNORE INTO card_assignee (card_id, principal_id) VALUES (?, ?)',
@@ -191,6 +199,16 @@ export class CardAssignmentOperations {
             actor_id: agentId,
             payload: { claim_expires_at: expiresIso },
           }, tx);
+          if (designOverride) {
+            await this.eventService.create({
+              project_id: projectId,
+              entity_type: 'card',
+              entity_id: canonicalCardId,
+              action: 'override',
+              actor_id: actorId || agentId,
+              payload: { operation: 'claim', rules: [designOverride] },
+            }, tx);
+          }
           if (blockers.length > 0) {
             await this.eventService.create({
               project_id: projectId,

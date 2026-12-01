@@ -133,7 +133,10 @@ export const boardCreateSchema = strictObject({
   ])).max(MAX_ARRAY_ITEMS).optional(),
   template: z.enum(['simple', 'standard']).optional(),
 });
-export const boardUpdateSchema = nonEmptyUpdate(strictObject({ name: textSchema(MAX_NAME).optional() }));
+export const boardUpdateSchema = nonEmptyUpdate(strictObject({
+  name: textSchema(MAX_NAME).optional(),
+  agent_rules: z.boolean().optional(),
+}));
 
 export const columnCreateSchema = strictObject({
   name: textSchema(MAX_NAME),

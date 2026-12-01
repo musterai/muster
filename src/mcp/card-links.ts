@@ -70,7 +70,6 @@ export function cardWithCommentPage<T extends Pick<Card, 'key'> & WithComments>(
 export function cardLinkInstructions(): string {
   const exampleUrl = canonicalCardWebUrl('MUS-84');
   return `Muster web origin: ${config.oidc.publicUrl}. `
-    + `Whenever Markdown is supported, every human-readable card key must be a link, for example [MUS-84](${exampleUrl}). `
-    + 'Never present a bare card key such as MUS-84 in user-facing prose, comments, documents, or progress reports. '
-    + 'Use each card result\'s web_url field as the link target; keep ULIDs for tool calls and use the human-readable key as link text.';
+    + `In Markdown, write every card key as a link to its web_url, e.g. [MUS-84](${exampleUrl}). `
+    + 'Never present a bare card key; use ULIDs only in tool calls.';
 }

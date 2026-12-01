@@ -207,6 +207,20 @@ describe('muster worker against the MCP server', () => {
     expect(await findWork(context({ projects: {} }))).toBeNull();
   });
 
+  it('leaves a card alone while its linked design is not approved', async () => {
+    const card = await readyCard('build the importer');
+    const doc = await services.documentService.create({ project_id: projectId, title: 'Importer design', content: 'draft' });
+    await services.cardService.linkDocument(card.id, doc.id);
+    expect(await findWork(context())).toBeNull();
+    // The server refuses the claim too, so a worker that tried anyway skips it.
+    expect(await workCard(context(), { card: card as any, prefix: prefix(), project: { repo, base: 'main' } })).toBe('skipped');
+    expect((await services.cardService.getById(card.id)).claimed_by).toBeNull();
+
+    await services.documentService.setStatus(doc.id, { status: 'in_review', expected_version: 1 });
+    await services.documentService.setStatus(doc.id, { status: 'approved', expected_version: 1 });
+    expect((await findWork(context()))?.card.id).toBe(card.id);
+  });
+
   it('works a card through to review: commits on a branch, reports, links and releases', async () => {
     await writeFakeAgent(`
       import fs from 'node:fs';

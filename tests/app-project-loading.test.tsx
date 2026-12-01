@@ -169,6 +169,23 @@ describe('App 404 handling', () => {
   });
 });
 
+describe('App project selector', () => {
+  it('keeps the board when the open project is chosen again', async () => {
+    await renderApp();
+    expect(container.querySelector('[aria-label="Select board"]')).not.toBeNull();
+
+    const select = container.querySelector('select[aria-label="Select active project"]') as HTMLSelectElement;
+    await act(async () => {
+      select.value = project.id;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await settle();
+
+    expect(container.textContent).not.toContain('Select a board to view tasks');
+    expect(container.querySelector('[aria-label="Select board"]')).not.toBeNull();
+  });
+});
+
 describe('App deep links', () => {
   it('shows a notice for a deleted card and still loads the project', async () => {
     window.history.replaceState({}, '', '/cards/MUS-9');
