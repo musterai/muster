@@ -233,7 +233,7 @@ describe('muster worker against the MCP server', () => {
     expect(git(repo, 'worktree', 'list')).not.toContain(card.key);
 
     const text = (await comments(card.id)).join('\n');
-    expect(text).toContain('Started by claude');
+    expect(text).not.toContain('Started by');
     expect(text).toContain('finished');
     expect(text).toContain('Added feature.txt. Tests pass.');
     expect(text).toContain('committed changes the agent left uncommitted');
@@ -303,7 +303,9 @@ describe('muster worker against the MCP server', () => {
     expect(secondPrompt).toContain('look at Antigravity CLI instead');
     expect(secondPrompt).toContain('continues earlier work');
     expect(git(repo, 'show', `${branch}:run-1.txt`)).not.toContain('Feedback since the last run');
-    expect((await comments(card.id)).join('\n')).toContain('Picked up again by claude');
+    // One comment per run, the outcome; no status comments.
+    expect((await comments(card.id)).filter((c) => c.includes('finished')).length).toBe(2);
+    expect((await comments(card.id)).join('\n')).not.toMatch(/Started by|Picked up again/);
     expect((await services.cardService.getById(card.id)).column_id).toBe(lane('review').id);
   });
 

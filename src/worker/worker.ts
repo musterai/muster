@@ -225,10 +225,9 @@ export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutc
       runDir,
     });
     const before = await headCommit(worktree);
-    await board.comment(card.id, prepared.resumed
-      ? `Picked up again by ${config.agent} on branch \`${branch}\`${feedback.length ? ` with ${feedback.length} new comment${feedback.length === 1 ? '' : 's'} as feedback` : ''} (limit ${config.limits.max_minutes} min).`
-      : `Started by ${config.agent} on branch \`${branch}\` (limit ${config.limits.max_minutes} min).`);
-    log(`${card.key}: running ${config.agent} in ${worktree}`);
+    // No "started" comment: the claim, the lane and the activity log already
+    // show that the card is being worked. Comments are for what people read.
+    log(`${card.key}: running ${config.agent} in ${worktree}${prepared.resumed ? ` (continuing, ${feedback.length} new comment${feedback.length === 1 ? '' : 's'})` : ''}`);
 
     const run = await runAgent(ctx, card.id, launch, worktree, inActiveLane);
     const leftovers = await commitLeftovers(worktree, card.key);
