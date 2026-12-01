@@ -333,7 +333,7 @@ describe('MUS-22: Permission enforcement', () => {
     expect(replacementHandlerRan).toBe(false);
   });
 
-  it('MCP schemas name unknown keys, run transforms exactly once over the wire, and must be objects', async () => {
+  it('MCP schemas refuse unknown keys without naming them, run transforms exactly once over the wire, and must be objects', async () => {
     (config.auth as any).mode = 'enforced';
     const auth = makeAuth([], 'observer', 'observer-01');
     const unknownKey = 'colum_id';
@@ -365,8 +365,9 @@ describe('MUS-22: Permission enforcement', () => {
     expect(legacyResults.updated.isError).not.toBe(true);
     expect(legacyInputs).toEqual([{ value: 'legacy!' }, { value: 'updated?' }]);
     expect(legacyResults.invalid.isError).toBe(true);
-    // The agent sent the key itself; naming it is what lets it correct the call.
-    expect(JSON.stringify(legacyResults.invalid)).toContain(unknownKey);
+    // Key names are caller-controlled text; the refusal must not repeat them.
+    expect(JSON.stringify(legacyResults.invalid)).toContain('Invalid request input: unknown parameter');
+    expect(JSON.stringify(legacyResults.invalid)).not.toContain(unknownKey);
 
     const modernServer = new McpServer({ name: 'modern-zod-boundary-test', version: '1.0.0' });
     installMcpPermissionBoundary(modernServer, auth);

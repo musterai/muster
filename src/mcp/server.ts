@@ -1,5 +1,7 @@
 // File: src/mcp/server.ts
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { getParseErrorMessage } from '@modelcontextprotocol/sdk/server/zod-compat.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { z as zod } from 'zod';
 import { AuthContext, OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
 import { mayEverUseTool, PermissionDeniedError, requirePermission, TOOL_PERMISSIONS } from '../shared/permission-enforcer.js';
@@ -51,8 +53,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
  * refined or transformed wrapper: the SDK derives the JSON Schema that
  * clients see in tools/list from the object's shape, and anything else is
  * advertised as `{}`, leaving agents to guess the parameters. Strict mode
- * makes an unknown parameter an error that names the key, instead of a
- * silently dropped field.
+ * makes an unknown parameter an error instead of a silently dropped field;
+ * `redactUnknownKeyValidationErrors` keeps the key's name out of that error.
  */
 function strictMcpInputObject(toolName: string, value: unknown): zod.ZodObject {
   if (value instanceof zod.ZodObject) return value.strict();
@@ -63,6 +65,46 @@ function strictMcpInputObject(toolName: string, value: unknown): zod.ZodObject {
   throw new Error(
     `MCP tool "${toolName}" must declare its input as a Zod object or raw shape, so clients can see its parameters; check cross-field rules in the handler`,
   );
+}
+
+/** Refusal for an unknown input key. It never contains the caller's key names. */
+const UNKNOWN_INPUT_KEY_MESSAGE = 'Invalid request input: unknown parameter';
+
+type ValidateToolInput = (tool: { inputSchema?: unknown }, args: unknown, toolName: string) => Promise<unknown>;
+
+/**
+ * The SDK turns every Zod issue into `message at path` and sends it to the
+ * caller, and a strict object's `unrecognized_keys` message is
+ * `Unrecognized key: "<key>"`. Unknown key names are attacker-controlled
+ * text, so they must not reach an agent's context. Wrap the SDK's input
+ * validation: valid calls are untouched, and a refusal is rebuilt from the
+ * same issues with each unknown-key message replaced by a fixed one. The
+ * other messages (missing fields, bad values) and every path stay, so agents
+ * can still fix their call, and the issue itself keeps its `keys` for
+ * in-process callers.
+ */
+function redactUnknownKeyValidationErrors(server: McpServer): void {
+  const internal = server as unknown as { validateToolInput?: ValidateToolInput };
+  const validate = internal.validateToolInput?.bind(server);
+  if (!validate) throw new Error('MCP SDK validateToolInput not found: cannot redact unknown input keys');
+  internal.validateToolInput = async (tool, args, toolName) => {
+    try {
+      return await validate(tool, args, toolName);
+    } catch (error) {
+      if (!(error instanceof McpError) || error.code !== ErrorCode.InvalidParams || !isZodSchema(tool.inputSchema)) {
+        throw error;
+      }
+      const result = await tool.inputSchema.safeParseAsync(args ?? {});
+      if (result.success || !result.error.issues.some((issue) => issue.code === 'unrecognized_keys')) throw error;
+      const issues = result.error.issues.map((issue) => (
+        issue.code === 'unrecognized_keys' ? { ...issue, keys: [], message: UNKNOWN_INPUT_KEY_MESSAGE } : issue
+      ));
+      throw new McpError(
+        ErrorCode.InvalidParams,
+        `Input validation error: Invalid arguments for tool ${toolName}: ${getParseErrorMessage({ issues })}`,
+      );
+    }
+  };
 }
 
 function assertMcpToolIsMapped(toolName: string): void {
@@ -298,6 +340,7 @@ export function installMcpPermissionBoundary(
     toolNames: new Set(),
   };
   assertRegisteredMcpToolInventory(server, state);
+  redactUnknownKeyValidationErrors(server);
 
   const rawRegisterTool = internal.registerTool.bind(server);
   const registerGuardedTool = (toolName: string, toolConfig: Record<string, unknown>, handler: unknown) => {
