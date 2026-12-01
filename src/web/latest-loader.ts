@@ -18,6 +18,8 @@ export interface LoadContext {
 
 export interface LatestLoader<K> {
   request(key: K): Promise<void>;
+  /** True while a load is running; its results may still overwrite state. */
+  isBusy(): boolean;
   /** Discard any in-flight load and pending follow-up (e.g. on unmount). */
   invalidate(): void;
 }
@@ -61,6 +63,9 @@ export function createLatestLoader<K>(
         return inFlight.promise;
       }
       return start(key);
+    },
+    isBusy() {
+      return inFlight !== null;
     },
     invalidate() {
       generation += 1;

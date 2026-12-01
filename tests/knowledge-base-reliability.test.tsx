@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/web/api.js';
 import { KnowledgeBaseView } from '../src/web/components/KnowledgeBase.js';
 import type { KBEntityContext, KBEntitySummary, KBFact, KBFactBrowseSummary, KBGraphTree, KBKnowledgeOverview, KnowledgeBase, Project } from '../src/web/types.js';
@@ -84,7 +84,14 @@ async function settle() {
 let container: HTMLDivElement;
 let root: Root;
 
+// Browse renders lazily loaded grids; load the module up front so React.lazy
+// resolves within a test's settle rounds.
+beforeAll(async () => {
+  await import('../src/web/components/KnowledgeGrids.js');
+});
+
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -94,7 +101,12 @@ afterEach(async () => {
   if (root) await act(async () => root.unmount());
   container?.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
+
+/** A Browse table row's first cell with this text; rows open their detail on click. */
+const gridCell = (container: HTMLElement, text: string) =>
+  Array.from(container.querySelectorAll<HTMLElement>('[role="gridcell"]')).find((cell) => cell.textContent?.includes(text));
 
 describe('KnowledgeBaseView reliability', () => {
   it('renders the bounded read model as a stream and caches overview while searching', async () => {
@@ -340,9 +352,8 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).toContain('Alpha server');
     expect(container.textContent).not.toContain('Connections for Alpha server');
 
-    const subjectButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((button) => button.textContent?.includes('Alpha server'))!;
-    await act(async () => subjectButton.click());
+    const subjectRow = gridCell(container, 'Alpha server')!;
+    await act(async () => subjectRow.click());
     await settle();
     expect(getEntityContext).toHaveBeenCalledWith(
       { kb_id: kbA.id },
@@ -396,7 +407,8 @@ describe('KnowledgeBaseView reliability', () => {
       .find((button) => button.textContent?.startsWith('Subjects'))!;
     await act(async () => subjectsButton.click());
     await settle();
-    expect(container.textContent).toContain('Loading subjects');
+    // The subjects grid shows its own loading overlay.
+    expect(container.textContent).toContain('Loading…');
 
     // A context load (here via back/forward navigation) starts while the
     // subjects request is still in flight.
@@ -411,7 +423,7 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
     window.history.replaceState({}, '', previousUrl);
 
-    expect(container.textContent).not.toContain('Loading subjects');
+    expect(container.textContent).not.toContain('Loading…');
     expect(container.textContent).toContain('Alpha server');
   });
 });

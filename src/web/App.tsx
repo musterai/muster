@@ -16,6 +16,7 @@ import {
   ProjectEventTracker,
 } from './notifications.js';
 import { createLatestLoader, type LoadContext } from './latest-loader.js';
+import { planLiveSync, toBoardCard, upsertBoardCard } from './live-sync.js';
 import type { MoveCardResult } from './types.js';
 import { readBrowserLocation, updateBrowserLocation, type AppTab as TabType } from './navigation.js';
 import {
@@ -368,6 +369,74 @@ export const App: React.FC = () => {
     return projectLoaderRef.current!.request(projectId);
   }, []);
 
+  // Bring the open project up to date after a burst of live events by
+  // refetching only what they touched (see live-sync.ts). A full load that is
+  // already running may apply data older than these events, so it is asked
+  // to run once more instead.
+  const applyLiveEvents = useCallback(async (batch: Event[]): Promise<void> => {
+    const projectId = selectedProjectIdRef.current;
+    if (!projectId || batch.length === 0) return;
+    const plan = planLiveSync(batch);
+    if (plan.full || projectLoaderRef.current!.isBusy()) return loadProjectData();
+    const isCurrent = () => selectedProjectIdRef.current === projectId;
+    const gone = (err: unknown) => {
+      if (isNotFound(err)) return null;
+      throw err;
+    };
+    const tasks: Promise<void>[] = [];
+    if (plan.cards.size > 0 || plan.deletedCards.size > 0) {
+      tasks.push((async () => {
+        const ids = [...plan.cards];
+        const fetched = await Promise.all(ids.map((id) => api.getCardDetails(id).then(toBoardCard, gone)));
+        const boardId = selectedBoardIdRef.current;
+        if (!isCurrent() || !boardId) return;
+        setCards((prev) => {
+          let next = prev.filter((card) => !plan.deletedCards.has(card.id));
+          fetched.forEach((card, index) => {
+            next = card
+              ? upsertBoardCard(next, card, { boardId, projectId })
+              : next.filter((candidate) => candidate.id !== ids[index]);
+          });
+          return next;
+        });
+      })());
+    }
+    if (plan.documents.size > 0 || plan.deletedDocuments.size > 0) {
+      tasks.push((async () => {
+        const ids = [...plan.documents];
+        const fetched = await Promise.all(ids.map((id) => api.getDocumentDetails(id).catch(gone)));
+        if (!isCurrent()) return;
+        setDocuments((prev) => {
+          let next = prev.filter((doc) => !plan.deletedDocuments.has(doc.id));
+          fetched.forEach((doc, index) => {
+            const at = next.findIndex((candidate) => candidate.id === ids[index]);
+            if (!doc || doc.project_id !== projectId) {
+              if (at !== -1) next = next.filter((candidate) => candidate.id !== ids[index]);
+            } else if (at === -1) {
+              next = [...next, doc];
+            } else {
+              next = next.slice();
+              next[at] = doc;
+            }
+          });
+          return next;
+        });
+      })());
+    }
+    if (plan.agents) {
+      tasks.push(api.getAgents().then((list) => { if (isCurrent()) setAgents(list); }));
+    }
+    if (plan.summary) {
+      tasks.push(api.getProjectSummary(projectId).then((next) => { if (isCurrent()) setSummary(next); }));
+    }
+    const failures = (await Promise.allSettled(tasks)).filter((result) => result.status === 'rejected');
+    if (failures.length > 0) {
+      // The poll retries with a full load while this flag is set.
+      lastLoadFailedRef.current = true;
+      for (const failure of failures) console.error('Error applying live update:', (failure as PromiseRejectedResult).reason);
+    }
+  }, [loadProjectData]);
+
   // Sync state when selectedProjectId or activeTab or selectedDocId changes
   const handleSelectProject = useCallback((projectId: string) => {
     setEvents([]);
@@ -526,6 +595,14 @@ export const App: React.FC = () => {
     const eventSource = new EventSource(sseUrl);
     let sseConnected = false;
     let sseHadError = false;
+    // Events arrive in bursts (an agent moving, commenting and linking in a
+    // row); collect them briefly and refresh once per burst.
+    const pending: Event[] = [];
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+    const flush = () => {
+      flushTimer = null;
+      void applyLiveEvents(pending.splice(0));
+    };
 
     eventSource.onopen = () => {
       sseConnected = true;
@@ -537,7 +614,8 @@ export const App: React.FC = () => {
       try {
         const newEvt: Event = JSON.parse(e.data);
         setEvents((prev) => [newEvt, ...prev.slice(0, 49)]);
-        loadProjectData();
+        pending.push(newEvt);
+        flushTimer ??= setTimeout(flush, 150);
       } catch (err) {
         console.error('Error parsing SSE event:', err);
       }
@@ -555,17 +633,19 @@ export const App: React.FC = () => {
       if (sseConnected && !lastLoadFailedRef.current) return;
       loadProjectData();
     }, 3000);
+    // A stream that stayed open while hidden already delivered everything.
     const handleVisibilityChange = () => {
-      if (!isHidden()) loadProjectData();
+      if (!isHidden() && (!sseConnected || lastLoadFailedRef.current)) loadProjectData();
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       eventSource.close();
+      if (flushTimer) clearTimeout(flushTimer);
       clearInterval(pollInterval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [selectedProjectId, loadProjectData]);
+  }, [selectedProjectId, loadProjectData, applyLiveEvents]);
 
   // MUS-45: alert the human when a card lands in the Done lane. Both the SSE
   // stream and the polling fallback flow into the `events` state, so diffing

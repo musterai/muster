@@ -160,5 +160,16 @@ describe('MUS-34: Epic progress rollup', () => {
     const details = await cardService.getById(epic.id);
     expect(details.epic_progress).toBeNull();
   });
+
+  it('a child card\'s detail names its parent epic, like the board list does', async () => {
+    const { todo } = await setupBoard();
+    const epic = await cardService.create({ column_id: todo.id, title: 'Parent epic', is_epic: true });
+    const child = await cardService.create({ column_id: todo.id, title: 'Child' });
+    await cardService.linkCard(epic.id, child.id, 'parent_of');
+
+    const details = await cardService.getById(child.id);
+    expect(details).toMatchObject({ parent_epic_id: epic.id, parent_epic_key: epic.key, parent_epic_title: 'Parent epic' });
+    expect((await cardService.getById(epic.id)).parent_epic_id).toBeNull();
+  });
 });
 import { createCardServiceForTest } from './support/card-service.js';

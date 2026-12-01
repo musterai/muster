@@ -329,9 +329,21 @@ export class CardService {
     const epic_progress = card.is_epic
       ? await this.getEpicProgress(linked_cards, db)
       : null;
+    // The same parent-epic projection the board's card list carries, so a
+    // client can replace one card in its list from this response alone.
+    const parentRows = await db.query<{ parent_id: string; parent_key: string; parent_title: string }>(
+      `SELECT parent.id AS parent_id, parent.key AS parent_key, parent.title AS parent_title
+       FROM card_link cl JOIN card parent ON parent.id = cl.source_card_id
+       WHERE cl.relation_type = 'parent_of' AND cl.target_card_id = ?`,
+      [id],
+    );
+    const parentEpic = parentRows[0];
 
     return {
       ...card,
+      parent_epic_id: parentEpic?.parent_id ?? null,
+      parent_epic_key: parentEpic?.parent_key ?? null,
+      parent_epic_title: parentEpic?.parent_title ?? null,
       assignees: assignees.map(a => ({
         id: a.id,
         name: a.name,

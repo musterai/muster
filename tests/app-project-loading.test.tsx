@@ -219,3 +219,43 @@ describe('App polling fallback', () => {
     expect(loads()).toBe(afterFailure + 1);
   });
 });
+
+describe('App live updates', () => {
+  const wait = (ms: number) => act(async () => { await new Promise<void>((resolve) => setTimeout(resolve, ms)); });
+  const cardEvent = (id: string, entityId: string, action = 'updated'): Event => ({
+    id, project_id: project.id, entity_type: 'card', entity_id: entityId, action,
+    actor_id: null, created_at: new Date().toISOString(), payload: {},
+  } as Event);
+
+  it('refetches only the cards a burst of events touched', async () => {
+    await renderApp();
+    const loadsBefore = mocks.getBoards.mock.calls.length;
+    mocks.getCardDetails.mockResolvedValue({
+      id: 'card-9', key: 'MUS-9', column_id: 'col-1', title: 'Arrived live', description: 'long body', position: 'a',
+      priority: 'medium', due_date: null, created_at: '', updated_at: '', archived: 0, claimed_by: null, claimed_at: null,
+      claim_expires_at: null, is_epic: 0, board_id: board.id, project_id: project.id, assignees: [], labels: [],
+      comments: [], linked_documents: [], linked_cards: [], work_links: [], epic_progress: null,
+    } as never);
+    await act(async () => {
+      latestStream().emit(cardEvent('e1', 'card-9', 'created'));
+      latestStream().emit(cardEvent('e2', 'card-9', 'commented'));
+    });
+    await wait(250);
+    await settle();
+    expect(mocks.getCardDetails).toHaveBeenCalledTimes(1);
+    expect(mocks.getCardDetails).toHaveBeenCalledWith('card-9');
+    expect(mocks.getBoards.mock.calls.length).toBe(loadsBefore);
+    expect(mocks.getDocuments.mock.calls.length).toBe(1);
+  });
+
+  it('reloads the project for structural changes', async () => {
+    await renderApp();
+    const loadsBefore = mocks.getBoardDetails.mock.calls.length;
+    await act(async () => {
+      latestStream().emit({ ...cardEvent('e3', 'col-1'), entity_type: 'column', action: 'created' } as Event);
+    });
+    await wait(250);
+    await settle();
+    expect(mocks.getBoardDetails.mock.calls.length).toBeGreaterThan(loadsBefore);
+  });
+});

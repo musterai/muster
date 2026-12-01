@@ -14,6 +14,7 @@ import { diffRows } from '../src/web/components/grid/useSyncedRowData.js';
 import { activeClaimHolder, toCardListRow } from '../src/web/components/kanban/card-list-data.js';
 import { ACTIVITY_PAGE_SIZE, TacticalTerminal, mergeActivity } from '../src/web/components/TacticalTerminal.js';
 import CardListGrid from '../src/web/components/kanban/CardListGrid.js';
+import { toEntityRow, toFactRow } from '../src/web/components/KnowledgeGrids.js';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -70,6 +71,20 @@ describe('card list rows', () => {
     const now = Date.parse('2026-12-01T10:00:00Z');
     expect(activeClaimHolder(card('1', { claimed_by: 'a-1', claim_expires_at: '2026-12-01T09:59:00Z' }), agents, now)).toBeNull();
     expect(toCardListRow(card('2', { column_name: 'Elsewhere', column_role: 'review' }), columns, agents).column).toBe('Elsewhere');
+  });
+});
+
+describe('knowledge rows', () => {
+  const kb = { id: 'kb', name: 'Ops KB' };
+  it('shows confidence as a percentage and names the subject and source', () => {
+    const base = { id: 'f', title: 'T', excerpt: 'E', knowledge_base: kb, category: 'gotcha', created_at: '', updated_at: '' };
+    expect(toFactRow({ ...base, confidence: 0.85, entity: { id: 'e', name: 'db-1', type: 'host', identifier: null }, source: { principal_id: 'a', kind: 'agent', display_name: 'Scout' } }))
+      .toMatchObject({ confidence: 85, subject: 'db-1', subject_type: 'host', source: 'Scout', knowledge_base: 'Ops KB' });
+    expect(toFactRow({ ...base, confidence: 70, entity: null, source: null })).toMatchObject({ confidence: 70, subject: '', source: '' });
+  });
+  it('counts links in both directions', () => {
+    expect(toEntityRow({ id: 'e', name: 'db-1', type: 'host', identifier: '10.0.0.5', knowledge_base: kb, fact_count: 3, incoming_relation_count: 2, outgoing_relation_count: 1, created_at: '', updated_at: '' }))
+      .toMatchObject({ facts: 3, links: 3, identifier: '10.0.0.5' });
   });
 });
 
