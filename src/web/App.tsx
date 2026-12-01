@@ -439,6 +439,10 @@ export const App: React.FC = () => {
 
   // Sync state when selectedProjectId or activeTab or selectedDocId changes
   const handleSelectProject = useCallback((projectId: string) => {
+    // Choosing the open project again must not clear it: the project load
+    // runs on a change of selectedProjectId, so nothing would refill the
+    // board and the view would stay on "Select a board to view tasks".
+    if (projectId === selectedProjectIdRef.current) return;
     setEvents([]);
     setBoards([]);
     rememberSelectedBoard(null);

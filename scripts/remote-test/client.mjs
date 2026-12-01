@@ -81,10 +81,20 @@ async function operate(args) {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
-      await page.goto(new URL('/', connection().url).href);
-      await until(async () => (await page.locator('select').first().locator('option').allTextContents()).includes(args.projectName));
-      await page.locator('select').first().selectOption({ label: args.projectName });
-      await page.getByLabel('Select board').waitFor();
+      // When the page does not reach the board, say what it showed instead.
+      const problems = [];
+      page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console: ${msg.text()}`); });
+      page.on('pageerror', (err) => problems.push(`pageerror: ${err.message}`));
+      page.on('response', (res) => { if (res.status() >= 400) problems.push(`${res.status()} ${new URL(res.url()).pathname}`); });
+      try {
+        await page.goto(new URL('/', connection().url).href);
+        await until(async () => (await page.locator('select').first().locator('option').allTextContents()).includes(args.projectName));
+        await page.locator('select').first().selectOption({ label: args.projectName });
+        await page.getByLabel('Select board').waitFor();
+      } catch (err) {
+        const text = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600);
+        throw new Error(`${err.message.split('\n')[0]} | url: ${new URL(page.url()).pathname} | page: ${text} | ${problems.slice(-10).join(' ; ')}`);
+      }
       return { visible: true, board: await page.getByLabel('Select board').inputValue() };
     } finally { await browser.close(); }
   }
