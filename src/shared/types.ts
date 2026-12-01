@@ -147,6 +147,8 @@ export interface Board {
   project_id: string;
   name: string;
   slug: string;
+  /** 1 when the agent lane rules apply on this board (the default). */
+  agent_rules?: number;
   created_at: string;
   updated_at: string;
   /** Computed from the board's columns; exposed to management/read clients. */
@@ -173,6 +175,8 @@ export interface CreateBoard {
 
 export interface UpdateBoard {
   name?: string;
+  /** Apply the agent lane rules (design gate, review evidence, no self-review). */
+  agent_rules?: boolean;
 }
 
 export interface Column {
@@ -232,6 +236,8 @@ export interface Card {
   claimed_by: string | null;
   claimed_at: string | null;
   claim_expires_at: string | null;
+  /** Agent that last took the card into an active lane; survives the claim. */
+  worked_by?: string | null;
   is_epic: number;
   assignees?: CardAssignee[];
   parent_epic_id?: string | null;

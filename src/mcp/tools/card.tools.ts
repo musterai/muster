@@ -15,6 +15,7 @@ import {
 } from '../tool-context.js';
 import { cardWithCommentPage, compactCardResult, DEFAULT_CARD_COMMENTS_LIMIT, withCardPageWebUrls } from '../card-links.js';
 import { jsonResult } from '../tool-result.js';
+import { actingAgent, NEXT, withGuidance } from '../agent-work.js';
 
 export function registerCardTools({ server, services, auth }: McpToolContext): void {
   server.tool('list_cards', {
@@ -79,7 +80,7 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     const details = await services.cardService.update(card_id, data, resolveActor(auth, { agent_id }), {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
-    return jsonResult(compactCardResult(details));
+    return jsonResult(await withGuidance(services, auth, agent_id, compactCardResult(details)));
   }));
 
   server.registerTool('move_card', { inputSchema: moveCardInputSchema.extend({ agent_id: actingAgentIdSchema() }) }, withPermission('move_card', auth, async ({ card_id, target_column_id, position, operator_override, agent_id }) => {
@@ -89,7 +90,17 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     const details = await services.cardService.move(card_id, { target_column_id, position }, resolveActor(auth, { agent_id }), {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
-    return jsonResult(compactCardResult(details));
+    const agent = await actingAgent(services, auth, agent_id);
+    let next: string | null = null;
+    if (agent && target_column_id !== undefined) {
+      if (details.column_role === 'review') next = NEXT.enteredReview;
+      if (details.column_role === 'active' && details.claimed_by === agent) {
+        const since = details.claimed_at ?? '';
+        const commented = (details.comments ?? []).some((c: { author_id?: string | null; created_at: string }) => c.author_id === agent && c.created_at >= since);
+        if (!commented) next = NEXT.enteredActive;
+      }
+    }
+    return jsonResult(await withGuidance(services, auth, agent_id, compactCardResult(details), next));
   }));
 
   server.tool('claim_card', {
@@ -101,13 +112,10 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     const result = await services.cardService.claim(card_id, agent_id, ttl_seconds, resolveActor(auth) || agent_id, {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
-    const response = 'success' in result && result.success === false
-      ? result
-      : {
-          ...compactCardResult(result as Exclude<typeof result, { success: false }>),
-          next_action: "Claim complete: assignment and work lease recorded. Immediately call move_card to advance this card to the returned next active-work lane (next_active_lane; the board's active workflow role).",
-        };
-    return jsonResult(response);
+    if ('success' in result && result.success === false) return jsonResult(result);
+    const claimed = compactCardResult(result as Exclude<typeof result, { success: false }>);
+    const next = claimed.column_role === 'active' ? null : NEXT.claimed;
+    return jsonResult(await withGuidance(services, auth, agent_id, claimed, next));
   }));
 
   server.tool('release_claim', {
@@ -118,7 +126,7 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     const details = await services.cardService.releaseClaim(card_id, agent_id, resolveActor(auth) || agent_id, {
       operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
     });
-    return jsonResult(compactCardResult(details));
+    return jsonResult(await withGuidance(services, auth, agent_id, compactCardResult(details)));
   }));
 
   server.tool('assign_card', { card_id: cardReferenceSchema, agent_id: z.string().describe('Agent or user id') }, withPermission('assign_card', auth, async ({ card_id, agent_id }) => {
@@ -138,7 +146,7 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     agent_id: attributedAgentIdSchema(),
   }, withPermission('add_comment', auth, async (args) => {
     const comment = await services.commentService.create({ ...args, author_id: resolveActor(auth, args) }, undefined, auth);
-    return jsonResult(comment);
+    return jsonResult(await withGuidance(services, auth, args.agent_id, comment));
   }));
 
   server.tool('update_comment', { comment_id: z.string(), content: z.string() }, withPermission('update_comment', auth, async ({ comment_id, content }) => {
@@ -203,7 +211,7 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     agent_id: actingAgentIdSchema(),
   }, withPermission('add_work_link', auth, async ({ card_id, agent_id, ...data }) => {
     await services.cardService.addWorkLink(card_id, data, resolveActor(auth, { agent_id }), auth);
-    return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));
+    return jsonResult(await withGuidance(services, auth, agent_id, compactCardResult(await services.cardService.getById(card_id, undefined, auth))));
   }));
   server.tool('remove_work_link', { card_id: cardReferenceSchema, link_id: z.string(), agent_id: actingAgentIdSchema() }, withPermission('remove_work_link', auth, async ({ card_id, link_id, agent_id }) => {
     await services.cardService.removeWorkLink(card_id, link_id, resolveActor(auth, { agent_id }), auth);

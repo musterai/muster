@@ -295,6 +295,23 @@ export class DocumentService {
       );
     }
 
+    // Four eyes: an agent never approves a document it wrote or edited. People
+    // may approve their own (they are the authority on their workspace).
+    if (transition.status === 'approved' && auth.principal?.kind === 'agent') {
+      const agentId = auth.principal.id;
+      const wrote = existing.author_id === agentId || (await db.query<{ id: string }>(
+        'SELECT id FROM document_version WHERE document_id = ? AND author_id = ? LIMIT 1',
+        [id, agentId],
+      )).length > 0;
+      if (wrote) {
+        throw new DocumentStateError(
+          'DOCUMENT_SELF_APPROVAL',
+          'You wrote or edited this document, so you cannot approve it. Ask a person or another agent to review it.',
+          { document_id: id, rule: 'self_approval' },
+        );
+      }
+    }
+
     const updated_at = new Date().toISOString();
     const write = await db.execute(
       'UPDATE document SET status = ?, updated_at = ? WHERE id = ? AND status = ? AND version = ?',

@@ -7,6 +7,7 @@ import {
   NotFoundError,
 } from '../shared/errors.js';
 import type { Card, CardOperationOptions, MoveCard } from '../shared/types.js';
+import type { ColumnWorkflowRole } from '../shared/workflow-lane.js';
 import {
   assertResourceWorkspace,
   assertResourcesShareWorkspace,
@@ -17,9 +18,14 @@ import type { EventService } from './event.service.js';
 import type { CardAccessPolicy } from './card-access.policy.js';
 import type { CardLanePolicy } from './card-lane.policy.js';
 import type { CardRecordQueries } from './card-record.queries.js';
-import { assertClaimPermitsMutation, CLAIM_RELEASE_SQL } from './card-claim.guard.js';
+import { assertClaimPermitsMutation, CLAIM_RELEASE_SQL, hasLiveClaim, resolveActorKind } from './card-claim.guard.js';
+import { assertAgentMoveRules } from './card-agent-rules.js';
 
 const MAX_MOVE_RETRIES = 3;
+/** Lease length of the claim an agent takes by moving a card into an active lane. */
+export const IMPLICIT_CLAIM_TTL_SECONDS = 600;
+/** Lanes where nobody is working on the card any more: entering one ends the claim. */
+const HANDOFF_ROLES = new Set(['review', 'ready', 'backlog']);
 const MOVE_RETRY_DELAY_MS = 10;
 
 class MoveRetryError extends Error {
@@ -176,6 +182,22 @@ export class CardMoveOperations {
             }
           }
 
+          const actor = isColumnChange ? await resolveActorKind(tx, actorId, options) : null;
+          const isAgentMove = actor?.kind === 'agent';
+          if (isColumnChange && isAgentMove) {
+            const sourceRoleRows = await tx.query<{ workflow_role: ColumnWorkflowRole | null }>(
+              'SELECT workflow_role FROM "column" WHERE id = ?',
+              [existing.column_id],
+            );
+            overrideRules.push(...await assertAgentMoveRules(tx, {
+              card: existing,
+              actor: actor!,
+              sourceRole: sourceRoleRows[0]?.workflow_role ?? null,
+              targetRole: capacity.workflow_role,
+              targetName: capacity.name,
+            }, options));
+          }
+
           const targetCards = await this.lanePolicy.orderedLaneCards(targetColumnId, tx, cardId);
           const movedCard: Card = { ...existing, column_id: targetColumnId, position: 'm' };
           const orderedTargetCards = this.lanePolicy.orderWithPosition(
@@ -199,11 +221,38 @@ export class CardMoveOperations {
           const updatedAt = new Date().toISOString();
           // Finished work has nobody "working on it": a terminal lane ends the
           // lease (assignees are kept — see card-claim.guard.ts).
-          const releasesClaim = capacity.workflow_role === 'terminal' && existing.claimed_by !== null;
-          await tx.execute(
-            `UPDATE card SET column_id = ?, position = ?, updated_at = ?${releasesClaim ? `, ${CLAIM_RELEASE_SQL}` : ''} WHERE id = ?`,
-            [targetColumnId, position, updatedAt, cardId],
+          // Handing a card on (to review, or back to ready/backlog) ends the
+          // lease too, so the next agent is not locked out for its remainder.
+          const releasesClaim = existing.claimed_by !== null && (
+            capacity.workflow_role === 'terminal'
+            || (isColumnChange && HANDOFF_ROLES.has(capacity.workflow_role ?? ''))
           );
+          // An agent that moves a card into an active lane is working on it:
+          // the move claims the card (unless it already holds the claim) and
+          // records the agent as the one who did the work.
+          const entersActiveAsAgent = isColumnChange && isAgentMove && capacity.workflow_role === 'active';
+          // The agent that submits a card for review answers for it, so it may
+          // not accept it either (CARD_SELF_REVIEW), whoever worked on it last.
+          const recordsWorker = entersActiveAsAgent || (isColumnChange && isAgentMove && capacity.workflow_role === 'review');
+          const takesClaim = entersActiveAsAgent && !(hasLiveClaim(existing) && existing.claimed_by === actor!.id);
+          const claimExpiresAt = new Date(Date.now() + IMPLICIT_CLAIM_TTL_SECONDS * 1000).toISOString();
+          if (takesClaim) {
+            await tx.execute(
+              'UPDATE card SET column_id = ?, position = ?, updated_at = ?, claimed_by = ?, claimed_at = ?, claim_expires_at = ?, worked_by = ? WHERE id = ?',
+              [targetColumnId, position, updatedAt, actor!.id, updatedAt, claimExpiresAt, actor!.id, cardId],
+            );
+            await tx.execute(
+              'INSERT OR IGNORE INTO card_assignee (card_id, principal_id) VALUES (?, ?)',
+              [cardId, actor!.id],
+            );
+          } else {
+            await tx.execute(
+              `UPDATE card SET column_id = ?, position = ?, updated_at = ?${recordsWorker ? ', worked_by = ?' : ''}${releasesClaim ? `, ${CLAIM_RELEASE_SQL}` : ''} WHERE id = ?`,
+              recordsWorker
+                ? [targetColumnId, position, updatedAt, actor!.id, cardId]
+                : [targetColumnId, position, updatedAt, cardId],
+            );
+          }
 
           const projectId = await this.records.projectIdForColumn(targetColumnId, tx);
           if (!projectId) throw new Error(`Column ${targetColumnId} is not attached to a project`);
@@ -227,7 +276,20 @@ export class CardMoveOperations {
                 entity_id: cardId,
                 action: 'claim_released',
                 actor_id: actorId,
-                payload: { previously_claimed_by: existing.claimed_by, reason: 'terminal_lane' },
+                payload: {
+                  previously_claimed_by: existing.claimed_by,
+                  reason: capacity.workflow_role === 'terminal' ? 'terminal_lane' : 'handoff',
+                },
+              }, tx);
+            }
+            if (takesClaim) {
+              await this.eventService.create({
+                project_id: projectId,
+                entity_type: 'card',
+                entity_id: cardId,
+                action: 'claimed',
+                actor_id: actor!.id,
+                payload: { claim_expires_at: claimExpiresAt, implicit: true },
               }, tx);
             }
             if (isColumnChange && capacity.workflow_role === 'terminal') {

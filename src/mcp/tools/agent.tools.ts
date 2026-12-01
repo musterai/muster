@@ -3,6 +3,8 @@ import { config } from '../../config/index.js';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { resolveActor, withMutationAudit, type McpToolContext } from '../tool-context.js';
 import { jsonResult } from '../tool-result.js';
+import { actingAgent, agentWork, withGuidance } from '../agent-work.js';
+import { ValidationError } from '../../shared/errors.js';
 
 export function registerAgentTools({ server, services, auth }: McpToolContext): void {
   // --- Agent Management Tools ---
@@ -72,7 +74,17 @@ export function registerAgentTools({ server, services, auth }: McpToolContext): 
   }, withPermission('heartbeat', auth, async ({ agent_id }) => {
     const result = await services.agentService.heartbeat(agent_id, auth);
     await services.cardService.renewClaims(agent_id);
-    return jsonResult(result);
+    return jsonResult(await withGuidance(services, auth, agent_id, result));
+  }));
+
+  server.tool('my_work', {
+    agent_id: z.string().optional().describe('Your agent id from register_agent. Required in open mode and with a person\'s token; an agent token identifies you'),
+  }, withPermission('my_work', auth, async ({ agent_id }) => {
+    const agent = await actingAgent(services, auth, agent_id);
+    if (!agent) {
+      throw new ValidationError('Pass agent_id: the id of your registered agent (list_agents, register_agent).');
+    }
+    return jsonResult(await agentWork(services, agent));
   }));
 
   server.tool('list_agents', {

@@ -2,7 +2,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z as zod } from 'zod';
 import { AuthContext, OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
-import { PermissionDeniedError, requirePermission, TOOL_PERMISSIONS } from '../shared/permission-enforcer.js';
+import { mayEverUseTool, PermissionDeniedError, requirePermission, TOOL_PERMISSIONS } from '../shared/permission-enforcer.js';
 import { AppError } from '../shared/errors.js';
 import { MCP_TOOL_CATALOG, type McpToolCatalogEntry } from './tool-catalog.js';
 import type { Services } from '../shared/services.js';
@@ -16,6 +16,7 @@ import { registerKnowledgeTools } from './tools/knowledge.tools.js';
 import { registerRoleTools } from './tools/role.tools.js';
 import { collaborationInstructions, collaborationProtocolPrompt } from './collaboration-protocol.js';
 import { refreshAgentLiveness } from './agent-liveness.js';
+import { assertOpenModeIdentity } from './agent-work.js';
 
 const z = zod;
 type InternalMcpServer = {
@@ -119,16 +120,17 @@ type McpToolGuardBinding = {
   toolName: string;
   inputSchema: zod.ZodObject;
   /** Runs after input validation, before the permission check; must not throw. */
-  beforeCall?: () => Promise<void>;
+  beforeCall?: (toolName: string, args: Record<string, unknown>) => Promise<void>;
 };
 
 export interface McpPermissionBoundaryOptions {
   /**
    * Called once per tool call, after the input is valid and before the
    * permission check and handler. Awaited, so it never overlaps the
-   * handler's transaction on a single-connection database.
+   * handler's transaction on a single-connection database. A throw refuses
+   * the call like a handler error.
    */
-  beforeToolCall?: () => Promise<void>;
+  beforeToolCall?: (toolName: string, args: Record<string, unknown>) => Promise<void>;
 }
 
 function guardMcpToolHandler(
@@ -146,12 +148,12 @@ function guardMcpToolHandler(
     const input = supplyOpenModeCommentIdentity(toolName, auth, handlerArgs[0] ?? {});
     const parsed = viaSdk ? input : await inputSchema.parseAsync(input);
     handlerArgs[0] = parsed;
-    await binding.beforeCall?.();
 
     // This is intentionally centralized at registration rather than left to
     // individual handlers. A future tool can neither run unwrapped nor omit a
     // mapped permission check by accident.
     try {
+      await binding.beforeCall?.(toolName, isPlainObject(parsed) ? parsed : {});
       requirePermission(toolName, auth, parsed as Record<string, unknown>);
       return await handler(...handlerArgs);
     } catch (error) {
@@ -351,7 +353,10 @@ export function createMcpServer(services: Services, req?: Request, auth: AuthCon
     instructions: collaborationInstructions(auth),
   });
   installMcpPermissionBoundary(server, auth, {
-    beforeToolCall: () => refreshAgentLiveness(services.agentService, auth),
+    beforeToolCall: async (toolName, args) => {
+      await refreshAgentLiveness(services.agentService, auth);
+      await assertOpenModeIdentity(services, auth, toolName, args);
+    },
   });
 
   // Kept for clients that let a user load it; the short form above is what
@@ -368,5 +373,24 @@ export function createMcpServer(services: Services, req?: Request, auth: AuthCon
   registerRoleTools({ server, services, auth });
 
   assertMcpToolPermissionInventory(server);
+  hideToolsTheCallerCannotUse(server, auth);
   return server;
+}
+
+/**
+ * Leave tools the caller's role can never use out of tools/list: every
+ * connection pays for the list in tokens, and an agent should not plan
+ * around a tool it will be refused. Only the listing is filtered; the tools
+ * stay registered (the permission inventory is unchanged), and calling one
+ * anyway still gets the structured permission refusal.
+ */
+function hideToolsTheCallerCannotUse(server: McpServer, auth: AuthContext): void {
+  type ListHandler = (...args: unknown[]) => Promise<{ tools: Array<{ name: string }> }>;
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, ListHandler> })._requestHandlers;
+  const list = handlers?.get('tools/list');
+  if (!handlers || !list) throw new Error('MCP tools/list handler not found: cannot filter tools by role');
+  handlers.set('tools/list', async (...args: unknown[]) => {
+    const result = await list(...args);
+    return { ...result, tools: result.tools.filter((tool) => mayEverUseTool(tool.name, auth)) };
+  });
 }

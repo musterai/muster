@@ -19,7 +19,7 @@ export function hasLiveClaim(card: Pick<Card, 'claimed_by' | 'claim_expires_at'>
   return !!card.claimed_by && !!card.claim_expires_at && card.claim_expires_at > nowIso;
 }
 
-async function resolveActorKind(
+export async function resolveActorKind(
   db: DatabaseAdapter,
   actorId: string | undefined,
   options: CardOperationOptions,

@@ -83,20 +83,20 @@ describe('MCP responses against a real board', () => {
       expect(assigned.web_url).toMatch(/\/cards\//);
 
       const linked = await mcp.callJson('link_card', {
-        card_id: cardIds[0], target_card_id: cardIds[1], relation_type: 'parent_of',
+        card_id: cardIds[0], target_card_id: cardIds[1], relation_type: 'parent_of', agent_id: agentId,
       });
       expect(linked).not.toHaveProperty('comments');
       expect(linked.linked_cards).toHaveLength(1);
 
       const workLinked = await mcp.callJson('add_work_link', {
-        card_id: cardIds[0], kind: 'branch', provider: 'github', url: 'https://github.com/example/repo/tree/feature',
+        card_id: cardIds[0], kind: 'branch', provider: 'github', url: 'https://github.com/example/repo/tree/feature', agent_id: agentId,
       });
       expect(workLinked).not.toHaveProperty('comments');
       expect(workLinked.work_links).toHaveLength(1);
 
       const claimed = await mcp.callJson('claim_card', { card_id: cardIds[0], agent_id: agentId });
       expect(claimed).not.toHaveProperty('comments');
-      expect(claimed.next_action).toContain('move_card');
+      expect(claimed.next).toContain('move_card');
     });
   });
 

@@ -151,6 +151,9 @@ export class BoardService {
     if (!existing) throw new Error(`Board with ID ${id} not found`);
 
     const name = data.name !== undefined ? data.name : existing.name;
+    const agentRules = data.agent_rules !== undefined
+      ? (data.agent_rules ? 1 : 0)
+      : (existing.agent_rules ?? 1);
     const updated_at = new Date().toISOString();
     let slug = existing.slug;
 
@@ -162,9 +165,12 @@ export class BoardService {
       slug = deriveSlug(name, new Set(existingSlugs.map(b => b.slug)));
     }
 
-    await db.execute('UPDATE board SET name = ?, slug = ?, updated_at = ? WHERE id = ?', [name, slug, updated_at, id]);
+    await db.execute(
+      'UPDATE board SET name = ?, slug = ?, agent_rules = ?, updated_at = ? WHERE id = ?',
+      [name, slug, agentRules, updated_at, id],
+    );
 
-    const updated: Board = { ...existing, name, slug, updated_at };
+    const updated: Board = { ...existing, name, slug, agent_rules: agentRules, updated_at };
 
     if (this.eventService) {
       await this.eventService.create({
@@ -173,7 +179,7 @@ export class BoardService {
         entity_id: id,
         action: 'updated',
         actor_id: actorId,
-        payload: { name },
+        payload: { name, agent_rules: agentRules === 1 },
       }, db);
     }
 

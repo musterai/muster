@@ -808,8 +808,8 @@ export class CardService {
     return this.relationOperations.linkDocument(idOrKey, documentId, actorId, auth);
   }
 
-  async unlinkDocument(idOrKey: string, documentId: string, _actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    return this.relationOperations.unlinkDocument(idOrKey, documentId, auth);
+  async unlinkDocument(idOrKey: string, documentId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
+    return this.relationOperations.unlinkDocument(idOrKey, documentId, auth, actorId);
   }
 
   async linkCard(idOrKey: string, targetIdOrKey: string, relationType: CardLinkRelationType, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {

@@ -171,8 +171,8 @@ describe('Atomic card claiming and lease expiry', () => {
     );
     const response = JSON.parse(result.content[0].text);
 
-    expect(response.next_action).toContain('move_card');
-    expect(response.next_action).toContain('next active-work lane');
+    expect(response.next).toContain('move_card');
+    expect(response.next).toContain('next_active_lane');
   });
 
   it('move_card requires explicit move intent in MCP and its handler cannot mutate on an empty call', async () => {
@@ -194,7 +194,7 @@ describe('Atomic card claiming and lease expiry', () => {
     // Calling the registered handler directly bypasses the SDK transport, but
     // the handler refuses an empty move before the service can rebalance or
     // emit an event.
-    await expect(tool.handler({ card_id: first.id }, {}))
+    await expect(tool.handler({ card_id: first.id, agent_id: 'agent-without-db-check' }, {}))
       .rejects.toThrow(/target_column_id or position is required/);
 
     const after = await db.query<{ id: string; column_id: string; position: string }>(

@@ -219,9 +219,11 @@ async function runMcpAgentTestSuite() {
       description: 'Implement end-to-end integration test suite using standard MCP JSON-RPC 2.0 protocol over HTTP.',
       priority: 'high',
       assignees: [agent.id],
+      agent_id: agent.id,
     });
     console.log(`  ✓ Card Created! ID: ${card.id}, Title: "${card.title}"`);
     await callMCPToolExpectValidationError('create_card', {
+      agent_id: agent.id,
       column_id: 'bad!',
       title: 'x'.repeat(201),
       due_date: 'not-an-iso-date',
@@ -231,6 +233,7 @@ async function runMcpAgentTestSuite() {
     const unknownKeyError = await callMCPToolExpectValidationError('create_card', {
       column_id: boardDetails.columns[0].id,
       title: 'MCP unknown-key redaction probe',
+      agent_id: agent.id,
       [unknownKeyCanary]: true,
     });
     if (unknownKeyError.includes(unknownKeyCanary)) {
@@ -243,14 +246,18 @@ async function runMcpAgentTestSuite() {
     const updatedCard = await callMCPTool('update_card', {
       card_id: card.id,
       priority: 'critical',
+      agent_id: agent.id,
     });
     console.log(`  ✓ Card Priority Escalated: ${updatedCard.priority}`);
 
     const movedCard = await callMCPTool('move_card', {
       card_id: card.id,
       target_column_id: inProgressCol.id,
+      agent_id: agent.id,
     });
     console.log(`  ✓ Card Moved to Column ID: ${movedCard.column_id}`);
+    if (movedCard.claimed_by !== agent.id) throw new Error('Moving a card into an active lane did not claim it for the agent.');
+    console.log('  ✓ The move claimed the card for the agent.');
 
     // Step 8: Add Comment to Card
     console.log('\n[8/12] Adding Comment to Card via MCP (add_comment)...');
@@ -267,6 +274,7 @@ async function runMcpAgentTestSuite() {
       project_id: project.id,
       title: 'MCP Streamable HTTP Transport Specification',
       content: '# MCP Specification\n\nThis document describes the Streamable HTTP transport implementation for Muster.',
+      agent_id: agent.id,
     });
     console.log(`  ✓ Document Created! ID: ${doc.id}, Title: "${doc.title}", Version: ${doc.version}`);
 
@@ -277,6 +285,7 @@ async function runMcpAgentTestSuite() {
       title: 'MCP Streamable HTTP Transport Specification v2',
       content: '# MCP Specification v2\n\nUpdated with complete 33-tool schema definitions.',
       change_summary: 'Added detailed tool schema parameters',
+      agent_id: agent.id,
     });
     console.log(`  ✓ Document Updated! New Version: ${updatedDoc.version}, Title: "${updatedDoc.title}"`);
 
@@ -292,12 +301,25 @@ async function runMcpAgentTestSuite() {
     });
     console.log(`  ✓ Status set to: ${inReviewDoc.status}`);
 
-    const approvedDoc = await callMCPTool('set_document_status', {
+    // Approval is a person's step: open-mode MCP refuses it, the web UI's
+    // REST route performs it.
+    const refusedApproval = await callMCPTool('set_document_status', {
       document_id: doc.id,
       status: 'approved',
       expected_version: inReviewDoc.version,
     });
-    console.log(`  ✓ Status set to: ${approvedDoc.status}`);
+    if (refusedApproval.error !== 'DOCUMENT_APPROVAL_NOT_AVAILABLE') {
+      throw new Error(`Expected MCP approval to be refused in open mode, got: ${JSON.stringify(refusedApproval)}`);
+    }
+    console.log('  ✓ MCP approval refused in open mode, as intended.');
+    const approveRes = await fetch(`${APP_URL}/api/v1/documents/${doc.id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'approved', expected_version: inReviewDoc.version }),
+    });
+    if (!approveRes.ok) throw new Error(`Web UI approval failed (${approveRes.status}): ${await approveRes.text()}`);
+    const approvedDoc = await approveRes.json();
+    console.log(`  ✓ Status set to: ${approvedDoc.status} (through the web UI route)`);
 
     // Step 12: Get Project Summary & Activity Logs
     console.log('\n[12/12] Fetching Project Summary & Activity via MCP (get_project_summary & get_activity)...');

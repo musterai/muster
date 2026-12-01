@@ -67,7 +67,7 @@ export class AgentService {
     if (config.auth.mode === 'enforced' && !requestAuth) {
       throw new PermissionDeniedError(WORKSPACE_READ, null);
     }
-    const id = data.agent_id || data.id || ulid();
+    let id = data.agent_id || data.id || ulid();
     const now = new Date().toISOString();
     const membershipRows = operatorUserId && !workspaceId
       ? await db.query<{ workspace_id: string }>(
@@ -88,6 +88,25 @@ export class AgentService {
       throw new ValidationError('Agent registration requires the authenticated workspace');
     }
     if (restrictToRoleId && requestAuth) await assertResourceWorkspace(db, requestAuth, 'role', restrictToRoleId);
+
+    // One identity per role, tool and machine: registering a name the same
+    // operator already uses re-activates that agent instead of adding a
+    // duplicate (docs/design/agent-guidance.md). Agent principals never
+    // register on someone else's behalf, so they are left out.
+    if (!data.agent_id && !data.id && data.name && actor?.kind !== 'agent') {
+      const sameName = await db.query<{ id: string; role_id: string | null }>(
+        `SELECT a.id, a.role_id FROM agent a
+          WHERE a.name = ?
+            AND ${operatorUserId ? 'a.operator_user_id = ?' : 'a.operator_user_id IS NULL'}
+            AND ${resolvedWorkspaceId ? 'a.workspace_id = ?' : 'a.workspace_id IS NULL'}
+          ORDER BY a.created_at ASC LIMIT 1`,
+        [data.name, ...(operatorUserId ? [operatorUserId] : []), ...(resolvedWorkspaceId ? [resolvedWorkspaceId] : [])],
+      );
+      // A different role is an identity change that must revoke credentials
+      // (AgentService.update); plain re-binding would skip that, so only an
+      // agent with the same role is reused.
+      if (sameName[0] && (!restrictToRoleId || sameName[0].role_id === restrictToRoleId)) id = sameName[0].id;
+    }
 
     // Check if re-binding an existing agent
     const existing = await this.getById(id, db);
