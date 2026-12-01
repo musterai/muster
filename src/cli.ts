@@ -17,6 +17,7 @@ import { initWorker } from './worker/init.js';
 import { musterDir, readWorkerConfig, readWorkerCredentials, workerConfigPath, worktreesDir, type AgentKind } from './worker/config.js';
 import { MusterBoard } from './worker/board.js';
 import { runWorker } from './worker/worker.js';
+import { Waker, watchProject } from './worker/events.js';
 
 type Flags = Record<string, string | boolean>;
 
@@ -199,8 +200,31 @@ async function runWorkerLoop(flags: Flags): Promise<void> {
   const stop = () => controller.abort();
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
+
+  // Live events: any card change in a watched project wakes the loop.
+  const waker = new Waker();
+  const connected = new Set<string>();
+  if (flags.once !== true) {
+    const projects = await board.projects();
+    for (const prefix of Object.keys(config!.projects)) {
+      const project = projects.find((p) => p.key_prefix === prefix);
+      if (!project) { log(`project ${prefix} is not on the server (or not visible to this agent)`); continue; }
+      void watchProject({
+        server: config!.server, token: credentials!.token, projectId: project.id, signal: controller.signal, log,
+        onEvent: (event) => { if (!event.entity_type || event.entity_type === 'card') waker.wake(); },
+        onStatus: (up) => {
+          const was = connected.has(prefix);
+          if (up) connected.add(prefix); else connected.delete(prefix);
+          if (up && !was) log(`listening to live events for ${prefix}`);
+        },
+      });
+    }
+  }
   try {
-    await runWorker({ board, config: config!, token: credentials!.token, worktreesRoot: worktreesDir(), runRoot, log }, { once: flags.once === true, signal: controller.signal });
+    await runWorker({ board, config: config!, token: credentials!.token, worktreesRoot: worktreesDir(), runRoot, log }, {
+      once: flags.once === true, signal: controller.signal, waker,
+      streaming: () => connected.size > 0 && connected.size === Object.keys(config!.projects).length,
+    });
   } finally {
     await board.close().catch(() => undefined);
   }

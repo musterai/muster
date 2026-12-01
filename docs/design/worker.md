@@ -48,9 +48,12 @@ MCP, with the same tools and permission boundary as any agent
 `add_work_link`, `release_claim`), so everything it does looks on the board
 like any other agent's work. It loops:
 
-1. **Wait** for an eligible card. The first version polls every
-   `poll_seconds` (30 by default); listening to the SSE stream is a later
-   improvement.
+1. **Wait** for an eligible card. The worker keeps one SSE stream open per
+   project (`/projects/:id/events/stream`) and looks again on any card
+   event, so an assignment, a move or a comment is picked up at once. While
+   the streams are up it polls only every five minutes as a safety net;
+   without them it polls every `poll_seconds` (30 by default). Streams
+   reconnect with `Last-Event-ID`, so missed events are replayed.
 2. **Claim** it. A refused claim (someone else got it, a blocker) is not an
    error; the worker waits for the next one.
 3. **Prepare** a git worktree for the card on a new branch, from the

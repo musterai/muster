@@ -10,6 +10,7 @@ import path from 'node:path';
 import type { WorkerConfig, WorkerProject } from './config.js';
 import { buildAgentLaunch, buildPrompt, removeSecretFiles, type AgentLaunch } from './agents.js';
 import { MusterBoard, ToolError, type BoardCard, type BoardColumn, type BoardComment } from './board.js';
+import { Waker } from './events.js';
 import { cardBranch, commitLeftovers, commitsSince, headCommit, prepareWorktree, removeWorktree, summarizeBranch } from './git.js';
 
 /** Claim lease; heartbeats renew it well before it lapses. */
@@ -318,14 +319,14 @@ export interface RunOptions {
   /** Work at most one card, then return. */
   once?: boolean;
   signal?: AbortSignal;
+  /** Woken by live board events; without it the loop only polls. */
+  waker?: Waker;
+  /** True while the event streams are connected: polling then slows down. */
+  streaming?: () => boolean;
 }
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
-  });
-}
+/** Safety-net poll while the event streams are up. */
+export const STREAMING_POLL_SECONDS = 300;
 
 export async function runWorker(ctx: WorkerContext, options: RunOptions = {}): Promise<void> {
   while (!options.signal?.aborted) {
@@ -342,6 +343,7 @@ export async function runWorker(ctx: WorkerContext, options: RunOptions = {}): P
       continue;
     }
     if (options.once) return;
-    await sleep(ctx.config.poll_seconds * 1000, options.signal);
+    const seconds = options.streaming?.() ? Math.max(ctx.config.poll_seconds, STREAMING_POLL_SECONDS) : ctx.config.poll_seconds;
+    await (options.waker ?? new Waker()).wait(seconds * 1000, options.signal);
   }
 }

@@ -19,6 +19,7 @@ import { MusterBoard } from '../src/worker/board.js';
 import { buildAgentLaunch, buildPrompt } from '../src/worker/agents.js';
 import { parseWorkerConfig, type WorkerConfig } from '../src/worker/config.js';
 import { findWork, parseResult, runWorker, workCard, type WorkerContext } from '../src/worker/worker.js';
+import { Waker } from '../src/worker/events.js';
 import { createCardServiceForTest } from './support/card-service.js';
 import { createDocumentServiceForTest } from './support/document-service.js';
 
@@ -349,6 +350,24 @@ describe('muster worker against the MCP server', () => {
     expect(await workCard(context(), (await findWork(context()))!)).toBe('failed');
     expect((await services.cardService.getById(card.id)).column_id).toBe(lane('ready').id);
     expect(await findWork(context())).toBeNull();
+  });
+
+  it('an event wakes an idle worker at once instead of on its next poll', async () => {
+    await writeFakeAgent(`console.log('RESULT: done');`);
+    const waker = new Waker();
+    const controller = new AbortController();
+    const loop = runWorker(context({ poll_seconds: 600 }), { signal: controller.signal, waker, streaming: () => true });
+    await new Promise((r) => setTimeout(r, 50)); // now idle, waiting up to 10 minutes
+    const card = await readyCard('wake up');
+    const started = Date.now();
+    waker.wake();
+    for (let i = 0; i < 200 && (await services.cardService.getById(card.id)).column_id !== lane('review').id; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    controller.abort();
+    await loop;
+    expect((await services.cardService.getById(card.id)).column_id).toBe(lane('review').id);
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   it('runWorker --once works one card and returns when there is nothing', async () => {
