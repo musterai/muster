@@ -1,16 +1,16 @@
-/* File: src/web/components/admin/audit-log-grid.css
+/* File: src/web/components/grid/grid-theme.css
  *
- * Binds Stramien's --st-* tokens to Muster's semantic tokens, so the audit
- * grid follows Muster's own light/dark toggle and colour profile (both are
- * applied at the ramp on <html>; see DESIGN_LANGUAGE.md §2) instead of the
- * grid's built-in palette or the OS colour scheme.
+ * Binds Stramien's --st-* tokens to Muster's semantic tokens, so every grid
+ * follows Muster's own light/dark toggle and colour profile (both are applied
+ * at the ramp on <html>; see DESIGN_LANGUAGE.md §2) instead of the grid's
+ * built-in palette or the OS colour scheme. Wrap a grid in .muster-grid.
  *
- * Imported only by the lazily loaded AuditLogGrid. Deliberately unlayered:
+ * Imported only by the lazily loaded grid components. Deliberately unlayered:
  * Stramien ships its CSS in @layer stramien.*, and unlayered rules beat
  * layered ones without !important.
  */
 
-.muster-audit-grid .st-grid {
+.muster-grid .st-grid {
   --st-font-family: inherit;
   --st-bg: var(--color-surface-elevated);
   --st-surface: var(--color-surface-base);
@@ -46,18 +46,19 @@
   --st-header-group-letter-spacing: 0.06em;
 }
 
-.muster-audit-grid .st-grid .st-header-cell,
-.muster-audit-grid .st-grid [role='columnheader'] {
+.muster-grid .st-grid .st-header-cell,
+.muster-grid .st-grid [role='columnheader'] {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
-.muster-audit-mono {
+.muster-grid-mono {
   font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
   font-size: 11px;
 }
 
-.muster-audit-detail {
+/* Detail rows: metadata line above a pretty-printed JSON payload. */
+.muster-grid-detail {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -65,7 +66,7 @@
   min-height: 0;
 }
 
-.muster-audit-detail-meta {
+.muster-grid-detail-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -75,7 +76,7 @@
   color: var(--color-text-muted);
 }
 
-.muster-audit-payload {
+.muster-grid-payload {
   flex: 1;
   min-height: 0;
   margin: 0;

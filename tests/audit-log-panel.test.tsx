@@ -236,7 +236,7 @@ describe('AuditLogGrid', () => {
     expect(toggle).not.toBeNull();
     await act(async () => toggle!.click());
     await flush();
-    const pre = container.querySelector('pre.muster-audit-payload');
+    const pre = container.querySelector('pre.muster-grid-payload');
     expect(pre?.textContent).toContain('"reason": "expanded-detail"');
   });
 

@@ -733,7 +733,7 @@ export const App: React.FC = () => {
       data: { currentProject, selectedEntityId },
       actions: { selectEntity: handleSelectEntity },
     },
-    activity: { data: { events, agents, cards, documents }, actions: { refresh: loadProjectData } },
+    activity: { data: { projectId: selectedProjectId, events, agents, cards, documents }, actions: { refresh: loadProjectData } },
     admin: { workspaceId, currentUser, authMode },
   } satisfies WorkspaceViewControllers);
 

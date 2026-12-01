@@ -1,5 +1,5 @@
 // File: src/web/components/KanbanBoard.tsx
-import React, { useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CardWorkLinkKind, CardWorkLinkProvider, User, AuthMe, MoveCardResult } from '../types.js';
 import { Layers, ChevronDown, ChevronRight } from 'lucide-react';
@@ -18,6 +18,9 @@ import { KanbanToolbar } from './kanban/KanbanToolbar.js';
 import { MobileLaneSwitcher } from './kanban/MobileLaneSwitcher.js';
 import { buildDisplayColumns, canReorderColumns, cardMatchesDisplayColumn, isAggregateBoardView, resolveCardDrop, resolveTargetColumnId } from '../kanban-view.js';
 import { useKanbanChromeController } from '../hooks/useKanbanChromeController.js';
+
+// The List view's grid library loads only when someone picks List.
+const CardListGrid = lazy(() => import('./kanban/CardListGrid.js'));
 
 interface KanbanBoardProps {
   boards: Board[];
@@ -291,6 +294,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         return;
       }
 
+      // The list grid has its own keyboard navigation.
+      if (boardViewMode === 'list') return;
+
       if (displayColumns.length === 0) return;
 
       // Map columns to their exact visually rendered cards in order
@@ -451,7 +457,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
     window.addEventListener('keydown', handleBoardKeyDown);
     return () => window.removeEventListener('keydown', handleBoardKeyDown);
-  }, [columns, cards, focusedCardId, focusedColumnIdx, cardDateSortOrder, doneVisibleLimits, cardDetails, isCreatingCard, showBoardSettingsModal, editingColumn]);
+  }, [columns, cards, focusedCardId, focusedColumnIdx, cardDateSortOrder, doneVisibleLimits, cardDetails, isCreatingCard, showBoardSettingsModal, editingColumn, boardViewMode]);
 
   // Handle external new card requests
   useEffect(() => {
@@ -788,9 +794,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           actions: { ...chrome.toolbar.actions, openCard: handleOpenCard },
         }}
       />
-      <MobileLaneSwitcher controller={chrome.mobile} />
+      {boardViewMode !== 'list' && <MobileLaneSwitcher controller={chrome.mobile} />}
       {/* Main Board Area */}
-      {boardViewMode === 'default' ? (
+      {boardViewMode === 'list' ? (
+        <Suspense fallback={<div role="status" className="flex-1 flex items-center justify-center muster-text-muted text-sm">Loading list…</div>}>
+          <CardListGrid
+            cards={cards}
+            columns={columns}
+            agents={agents}
+            showBoard={isAggregateBoardView(selectedBoardId, board)}
+            boardId={board.id}
+            onOpenCard={(cardId) => handleOpenCard(cardId)}
+          />
+        </Suspense>
+      ) : boardViewMode === 'default' ? (
         <DragDropContext onDragEnd={onDragEnd}>
           <Droppable droppableId="board-columns" type="COLUMN" direction="horizontal">
             {(provided) => (

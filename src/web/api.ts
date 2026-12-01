@@ -300,6 +300,18 @@ export const api = {
 
 
   // Events
+  getEventsPage: (
+    projectId: string,
+    filters: { entity_type?: string } = {},
+    page: { cursor?: string | null; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams();
+    if (filters.entity_type) qs.set('entity_type', filters.entity_type);
+    qs.set('limit', String(page.limit ?? 100));
+    if (page.cursor) qs.set('cursor', page.cursor);
+    return fetchJSON<Page<Event>>(`/projects/${encodeURIComponent(projectId)}/events?${qs.toString()}`, { signal });
+  },
   getEvents: async (projectId: string, limit: number = 30) => {
     const page = await fetchJSON<Page<Event>>(`/projects/${projectId}/events?limit=${Math.min(Math.max(limit, 1), 100)}`);
     return page.items;

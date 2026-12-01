@@ -98,15 +98,15 @@ const KnowledgeWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVers
 });
 
 const ActivityWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion }) => {
-  const { data, actions } = useActivityWorkspace();
+  const { data } = useActivityWorkspace();
   return <LazyBoundary label="Activity Log" resetKey="activity">
     <LazyViewRegion label="Activity Log" focusVersion={focusVersion}>
       <TacticalTerminal
+        projectId={data.projectId}
         events={data.events}
         agents={data.agents}
         cards={data.cards}
         documents={data.documents}
-        onRefresh={actions.refresh}
       />
     </LazyViewRegion>
   </LazyBoundary>;

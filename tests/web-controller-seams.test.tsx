@@ -90,7 +90,7 @@ describe('workspace view context seam', () => {
       actions: { selectEntity: vi.fn() },
     },
     activity: {
-      data: { events: [], agents: [], cards: [], documents: [] },
+      data: { projectId: null, events: [], agents: [], cards: [], documents: [] },
       actions: { refresh: vi.fn() },
     },
     admin: { workspaceId: null, currentUser: null, authMode: 'open' },

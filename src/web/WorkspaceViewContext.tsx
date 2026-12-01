@@ -62,7 +62,7 @@ export interface KnowledgeWorkspaceController {
 }
 
 export interface ActivityWorkspaceController {
-  data: { events: Event[]; agents: Agent[]; cards: Card[]; documents: Document[] };
+  data: { projectId: string | null; events: Event[]; agents: Agent[]; cards: Card[]; documents: Document[] };
   actions: { refresh(): void };
 }
 
@@ -137,6 +137,7 @@ export function useWorkspaceViewControllers(input: WorkspaceViewControllers): Wo
     input.knowledge.actions.selectEntity,
   ]);
   const activity = useMemo(() => input.activity, [
+    input.activity.data.projectId,
     input.activity.data.events,
     input.activity.data.agents,
     input.activity.data.cards,

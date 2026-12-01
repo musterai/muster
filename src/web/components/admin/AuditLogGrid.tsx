@@ -6,7 +6,7 @@
 // chunk until someone opens the Audit Log tab.
 
 import '@stramien/core/styles.css';
-import './audit-log-grid.css';
+import '../grid/grid-theme.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   badgeColumn,
@@ -66,9 +66,9 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
     headerName: 'Target ID',
     width: 200,
     minWidth: 120,
-    cellClass: 'muster-audit-mono',
+    cellClass: 'muster-grid-mono',
   },
-  { field: 'ip', headerName: 'IP', width: 130, cellClass: 'muster-audit-mono' },
+  { field: 'ip', headerName: 'IP', width: 130, cellClass: 'muster-grid-mono' },
   {
     colId: 'payload',
     headerName: 'Payload',
@@ -87,15 +87,15 @@ const GLOBAL_SEARCH = { placeholder: 'Search loaded entries…', showResultCount
 
 export function AuditPayloadDetail({ data }: Pick<DetailCellRendererParams<AuditGridRow>, 'data'>) {
   return (
-    <div className="muster-audit-detail">
-      <div className="muster-audit-detail-meta">
+    <div className="muster-grid-detail">
+      <div className="muster-grid-detail-meta">
         <span>{data.action}</span>
         <span aria-hidden="true">·</span>
         <span>{new Date(data.created_at).toLocaleString()}</span>
         <span aria-hidden="true">·</span>
-        <span className="muster-audit-mono">{data.id}</span>
+        <span className="muster-grid-mono">{data.id}</span>
       </div>
-      <pre className="muster-audit-payload">{formatPayload(data.payload)}</pre>
+      <pre className="muster-grid-payload">{formatPayload(data.payload)}</pre>
     </div>
   );
 }
@@ -127,7 +127,7 @@ export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }:
   const gridStyle = useMemo(() => ({ height: '100%' }), []);
 
   return (
-    <div className="muster-audit-grid h-full">
+    <div className="muster-grid h-full">
       <StramienGrid<AuditGridRow>
         style={gridStyle}
         rowData={baseRows}

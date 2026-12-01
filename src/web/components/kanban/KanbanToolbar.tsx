@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, Layers, Layout, Settings } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, Layers, Layout, List, Settings } from 'lucide-react';
 import type { KanbanToolbarController } from '../../hooks/useKanbanChromeController.js';
 import { CardSearch } from '../CardSearch.js';
 
@@ -62,6 +62,14 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({ controller }) => {
           title="Epic Swimlanes View"
         >
           <Layers className="w-3.5 h-3.5" /><span className="hidden sm:inline">Epic Swimlanes</span>
+        </button>
+        <button
+          onClick={() => setBoardViewMode('list')}
+          aria-pressed={boardViewMode === 'list'}
+          className={`muster-touch-target px-2 py-1 text-xs font-sans rounded-md flex items-center space-x-1.5 transition-colors cursor-pointer ${boardViewMode === 'list' ? 'bg-brand-950 text-brand-300 font-semibold border border-brand-500/40 shadow-sm' : 'muster-text-muted hover:muster-text-primary'}`}
+          title="List View"
+        >
+          <List className="w-3.5 h-3.5" /><span className="hidden sm:inline">List</span>
         </button>
       </div>
       <CardSearch cards={cards} placeholder="Search card..." onSelectCard={(card) => openCard(card.id)} className="w-36 sm:w-60 min-w-0" />
