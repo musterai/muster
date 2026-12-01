@@ -52,46 +52,6 @@
   letter-spacing: 0.06em;
 }
 
-/* Tailwind v3 emits Preflight as unlayered CSS, so its element resets
- * (`* { border-width: 0 }`, `button { background-color: transparent;
- * padding: 0 }`, `input { color: inherit }`, `svg { display: block }`) beat
- * every layered Stramien rule regardless of specificity. revert-layer in an
- * unlayered rule rolls those properties back to the layered (Stramien)
- * value, scoped to the grid. Stramien 0.14's advice to declare a layer order
- * does not help here: no layer order outranks unlayered Preflight. */
-.muster-audit-grid .st-grid,
-.muster-audit-grid .st-grid *,
-.muster-audit-grid .st-grid *::before,
-.muster-audit-grid .st-grid *::after {
-  border-width: revert-layer;
-  border-style: revert-layer;
-  border-color: revert-layer;
-}
-
-.muster-audit-grid .st-grid :is(button, input, select, textarea) {
-  font: revert-layer;
-  color: revert-layer;
-  line-height: revert-layer;
-  letter-spacing: revert-layer;
-  margin: revert-layer;
-  padding: revert-layer;
-  background-color: revert-layer;
-  background-image: revert-layer;
-  text-transform: revert-layer;
-  -webkit-appearance: revert-layer;
-  appearance: revert-layer;
-}
-
-.muster-audit-grid .st-grid :is(input, textarea)::placeholder {
-  color: revert-layer;
-  opacity: revert-layer;
-}
-
-.muster-audit-grid .st-grid :is(svg, img) {
-  display: revert-layer;
-  vertical-align: revert-layer;
-}
-
 .muster-audit-mono {
   font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
   font-size: 11px;
@@ -115,8 +75,7 @@
   color: var(--color-text-muted);
 }
 
-/* Prefixed so it outranks the border revert above (same layer, higher specificity). */
-.muster-audit-grid .st-grid .muster-audit-payload {
+.muster-audit-payload {
   flex: 1;
   min-height: 0;
   margin: 0;

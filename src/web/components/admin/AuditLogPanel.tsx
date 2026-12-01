@@ -65,6 +65,12 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users
 
   const reload = useCallback(() => fetchPage(null), [fetchPage]);
 
+  // Infinite scroll. The grid also asks while it is empty or underfilled, and
+  // a request in flight (first page, a reload) must not be aborted for it.
+  const loadMore = useCallback(() => {
+    if (nextCursor && !inflight.current) fetchPage(nextCursor);
+  }, [nextCursor, fetchPage]);
+
   useEffect(() => {
     reload();
     return () => inflight.current?.abort();
@@ -125,7 +131,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users
 
       <div className="h-[calc(100vh-320px)] min-h-[360px]">
         <Suspense fallback={<div className="text-center py-16 muster-text-muted text-sm">Loading audit log…</div>}>
-          <AuditLogGrid rows={rows} resetKey={resetKey} loading={loading} />
+          <AuditLogGrid rows={rows} resetKey={resetKey} loading={loading} onRowsNearEnd={loadMore} />
         </Suspense>
       </div>
 

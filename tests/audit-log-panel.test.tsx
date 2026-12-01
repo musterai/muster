@@ -15,6 +15,7 @@ import AuditLogGrid, { AuditPayloadDetail } from '../src/web/components/admin/Au
 import {
   appendAuditPage,
   auditActionOptions,
+  auditActionTone,
   auditQueryFilters,
   formatPayload,
   toAuditGridRow,
@@ -247,5 +248,17 @@ describe('AuditLogGrid', () => {
     const pre = container.querySelector('pre')!;
     expect(pre.textContent).toBe(JSON.stringify({ permissions: ['card.create'] }, null, 2));
     expect(container.textContent).toContain('role.create');
+  });
+});
+
+describe('auditActionTone', () => {
+  it('uses the table first, then the trailing verb', () => {
+    expect(auditActionTone('member.role_change')).toBe('warning');
+    expect(auditActionTone('document.submit_review')).toBe('info');
+    expect(auditActionTone('webhook.delete')).toBe('danger');
+    expect(auditActionTone('login.refused')).toBe('danger');
+    expect(auditActionTone('board.updated')).toBe('warning');
+    expect(auditActionTone('board.create')).toBe('success');
+    expect(auditActionTone('session.start')).toBeUndefined();
   });
 });

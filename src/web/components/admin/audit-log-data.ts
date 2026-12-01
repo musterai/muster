@@ -94,9 +94,9 @@ export type AuditActionTone = 'success' | 'info' | 'warning' | 'danger';
 /**
  * Every action the server writes today (grep `auditService.log` in src/), with
  * its badge tone: destructive or refused actions stand out in a dense list.
- * The grid's badge column takes a static value -> tone map, and the action
- * filter cannot be built from loaded rows alone once the log is paged, so this
- * list feeds both. Unknown future actions still render, as 'info'.
+ * The action filter cannot be built from loaded rows alone once the log is
+ * paged, so this list feeds it as well as the badges. Actions missing here get
+ * a tone from their verb (see auditActionTone).
  */
 export const AUDIT_ACTION_TONES: Record<string, AuditActionTone> = {
   'agent.unregister': 'danger',
@@ -120,6 +120,19 @@ export const AUDIT_ACTION_TONES: Record<string, AuditActionTone> = {
   'token.revoke': 'danger',
   'user.local_identity_create': 'success',
 };
+
+const VERB_TONES: Array<[RegExp, AuditActionTone]> = [
+  [/(delete|deleted|remove|revoke|unregister|refused|denied|failed)$/, 'danger'],
+  [/(change|changed|update|updated)$/, 'warning'],
+  [/(create|created|accept|approve|clone)$/, 'success'],
+];
+
+/** Badge tone for an action: the table above, else by its trailing verb. */
+export function auditActionTone(action: string): AuditActionTone | undefined {
+  const known = AUDIT_ACTION_TONES[action];
+  if (known) return known;
+  return VERB_TONES.find(([pattern]) => pattern.test(action))?.[1];
+}
 
 /** Known actions plus any others seen in the loaded rows, sorted, for the filter. */
 export function auditActionOptions(records: AuditRecord[], selected: string): string[] {

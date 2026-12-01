@@ -1,6 +1,10 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* @import rather than @tailwind, so the Stramien reset guard can sit between
+   Preflight (unlayered, so it beats the audit grid's layered styles) and our
+   own components and utilities. */
+@import "tailwindcss/base";
+@import "@stramien/core/reset-guard.css";
+@import "tailwindcss/components";
+@import "tailwindcss/utilities";
 
 /* ══════════════════════════════════════════════════════════════
    Muster DESIGN TOKENS

@@ -17,7 +17,7 @@ import {
   type GridApi,
 } from '@stramien/react';
 import { useTheme } from '../../ThemeContext.js';
-import { AUDIT_ACTION_TONES, formatPayload, type AuditGridRow } from './audit-log-data.js';
+import { auditActionTone, formatPayload, type AuditGridRow } from './audit-log-data.js';
 
 export interface AuditLogGridProps {
   rows: AuditGridRow[];
@@ -29,6 +29,8 @@ export interface AuditLogGridProps {
    */
   resetKey: number;
   loading: boolean;
+  /** Called when the user scrolls near the last loaded row (infinite scroll). */
+  onRowsNearEnd?: () => void;
 }
 
 // Stable module-level definitions: the grid compares columnDefs by identity
@@ -52,7 +54,7 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
     cellSubtitle: ({ data }) => (data?.actor_kind === 'agent' ? 'agent' : null),
   },
   {
-    ...badgeColumn<AuditGridRow>({ map: AUDIT_ACTION_TONES, defaultTone: 'info' }),
+    ...badgeColumn<AuditGridRow>({ map: auditActionTone, defaultTone: 'info' }),
     field: 'action',
     headerName: 'Action',
     width: 210,
@@ -100,7 +102,7 @@ export function AuditPayloadDetail({ data }: Pick<DetailCellRendererParams<Audit
 
 const getRowId = ({ data }: { data: AuditGridRow }) => data.id;
 
-export default function AuditLogGrid({ rows, resetKey, loading }: AuditLogGridProps) {
+export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }: AuditLogGridProps) {
   const { theme } = useTheme();
   const apiRef = useRef<GridApi<AuditGridRow> | null>(null);
   // The array handed to the grid as rowData. It only changes on a reset;
@@ -146,6 +148,7 @@ export default function AuditLogGrid({ rows, resetKey, loading }: AuditLogGridPr
         detailRowHeight={260}
         detailCellRenderer={AuditPayloadDetail}
         loading={loading && baseRows.length === 0}
+        onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Audit log"
         noRowsMessage="No audit records match these filters."
       />
