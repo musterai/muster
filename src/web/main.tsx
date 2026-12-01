@@ -3,6 +3,7 @@ import React, { lazy } from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App.js';
 import { LazyBoundary } from './components/LazyBoundary.js';
+import { AuthGate } from './components/AuthGate.js';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/jetbrains-mono/wght.css';
 import './index.css';
@@ -29,6 +30,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
       <LazyBoundary label="MCP Authorization" resetKey="mcp-authorization">
         <McpConsent />
       </LazyBoundary>
-    ) : <App />}
+    ) : <AuthGate><App /></AuthGate>}
   </React.StrictMode>
 );

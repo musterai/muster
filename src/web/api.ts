@@ -216,6 +216,7 @@ export const api = {
 
   // Auth
   getMe: () => fetchJSON<AuthMe>('/auth/me'),
+  logout: () => fetchJSON<{ message: string }>('/auth/logout', { method: 'POST' }),
   setLocalIdentity: (identity: string | { displayName?: string; userId?: string }) => {
     const body: Record<string, string> = {};
     if (typeof identity === 'string') {
