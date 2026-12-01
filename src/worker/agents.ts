@@ -1,0 +1,118 @@
+// File: src/worker/agents.ts
+//
+// How to start each coding agent headless in a card's worktree, with Muster
+// as an MCP server under the worker's identity and only the allowed shell
+// commands. The MCP configuration, which carries the bearer token, is written
+// to a 0600 file per run and removed afterwards; the token never appears on a
+// command line or in the agent's environment.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { writePrivateFileAtomic } from '../connect/credentials.js';
+import type { AgentKind } from './config.js';
+
+export interface AgentLaunch {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  /** Files holding secrets for this run; delete them when it ends. */
+  secretFiles: string[];
+}
+
+export interface LaunchInput {
+  kind: AgentKind;
+  prompt: string;
+  server: string;
+  token: string;
+  allowedCommands: string[];
+  /** Private directory for per-run files (0700). */
+  runDir: string;
+}
+
+/** Claude Code's permission rule for a command prefix: Bash(npm test:*). */
+export function claudeBashRule(prefix: string): string {
+  return `Bash(${prefix}:*)`;
+}
+
+export function buildAgentLaunch(input: LaunchInput): AgentLaunch {
+  const mcpUrl = `${input.server}/mcp`;
+  const headers = { Authorization: `Bearer ${input.token}` };
+  if (input.kind === 'claude') {
+    const mcpConfig = path.join(input.runDir, 'mcp.json');
+    writePrivateFileAtomic(mcpConfig, JSON.stringify({ mcpServers: { muster: { type: 'http', url: mcpUrl, headers } } }));
+    const allowedTools = [
+      'Read', 'Edit', 'Write', 'Glob', 'Grep', 'TodoWrite',
+      'mcp__muster',
+      ...input.allowedCommands.map(claudeBashRule),
+    ];
+    return {
+      command: 'claude',
+      args: [
+        '-p', input.prompt,
+        '--mcp-config', mcpConfig,
+        '--strict-mcp-config',
+        // acceptEdits allows file edits in the working directory; tools not
+        // listed below (other shell commands, the web) stay refused.
+        '--permission-mode', 'acceptEdits',
+        '--allowedTools', allowedTools.join(','),
+        '--output-format', 'text',
+      ],
+      env: {},
+      secretFiles: [mcpConfig],
+    };
+  }
+  const opencodeConfig = path.join(input.runDir, 'opencode.json');
+  const bash: Record<string, string> = { '*': 'deny' };
+  for (const prefix of input.allowedCommands) {
+    bash[prefix] = 'allow';
+    bash[`${prefix} *`] = 'allow';
+  }
+  writePrivateFileAtomic(opencodeConfig, JSON.stringify({
+    $schema: 'https://opencode.ai/config.json',
+    mcp: { muster: { type: 'remote', url: mcpUrl, headers, enabled: true } },
+    permission: { edit: 'allow', bash, webfetch: 'deny' },
+  }));
+  return {
+    command: 'opencode',
+    args: ['run', input.prompt],
+    env: { OPENCODE_CONFIG: opencodeConfig },
+    secretFiles: [opencodeConfig],
+  };
+}
+
+export function removeSecretFiles(files: string[]): void {
+  for (const file of files) {
+    try { fs.rmSync(file, { force: true }); } catch { /* already gone */ }
+  }
+}
+
+export interface CardBrief {
+  key: string;
+  title: string;
+  description: string | null | undefined;
+  branch: string;
+  agentId: string;
+  allowedCommands: string[];
+  maxMinutes: number;
+}
+
+/** The coding agent's instructions for one card. */
+export function buildPrompt(card: CardBrief): string {
+  return [
+    `You are working on Muster card ${card.key}: ${card.title}`,
+    '',
+    '## The card',
+    card.description?.trim() || '(no description)',
+    '',
+    '## How this run works',
+    `- You are in a git worktree on branch \`${card.branch}\`. Work only here.`,
+    '- The card is already claimed for you and is in an active lane. Do not move it, archive it or release the claim: the worker that started you does that when you finish.',
+    `- Muster is available as an MCP server (tools prefixed mcp__muster). Use add_comment with agent_id "${card.agentId}" for short progress notes on decisions or blockers. Read linked documents with get_card and get_document when the card refers to them.`,
+    `- Shell commands you may run: ${card.allowedCommands.map((c) => `\`${c}\``).join(', ')}. Other commands are refused.`,
+    '- Commit your work on this branch with clear messages. Do not push.',
+    '- Run the relevant tests before you finish.',
+    `- You have at most ${card.maxMinutes} minutes.`,
+    '',
+    'When you are done, end with a short summary: what you changed, the test results, and anything a reviewer should check.',
+  ].join('\n');
+}

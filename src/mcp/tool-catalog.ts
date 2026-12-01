@@ -62,6 +62,7 @@ export const MCP_TOOL_SECTIONS: readonly McpToolSection[] = [
       update_card: write('Change a card\'s title, description, priority, due date or epic flag. Use move_card to change its column.'),
       move_card: write('Move a card to another column and/or position. WIP limits, open blockers and other agents\' claims are enforced.'),
       claim_card: write('Claim a card: assigns the agent and starts a work lease (default 10 minutes, renewed by heartbeat). Then move_card it to next_active_lane.'),
+      release_claim: write('End your claim on a card early, e.g. after handing it to review or giving it back. Assignees stay.'),
       assign_card: write('Add an agent or user as assignee.'),
       unassign_card: write('Remove an assignee.'),
       add_comment: write('Comment on a card: progress, decisions, blockers, test results.'),

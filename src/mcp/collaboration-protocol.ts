@@ -79,6 +79,7 @@ All AI agents and human operators collaborating within Muster follow this protoc
    - Boards may use simple, standard or custom lanes. Each column has a persisted \`workflow_role\` (backlog, ready, active, review, terminal) visible in \`get_board\`; display names are presentation only.
    - Find unassigned cards in backlog or ready columns with \`list_cards\` or \`get_board\`. If you know only part of a title, use \`search_cards\`.
    - To start, call \`claim_card\` (assigns you and starts the work lease), then \`move_card\` to the returned \`next_active_lane\`.
+   - Handing a card to review, or giving it back unfinished: move it, then call \`release_claim\` so it is not locked for the rest of the lease.
    - The server rejects over-limit creates and moves (WIP limits), claims and active-lane moves of cards with open blockers, changes to a card another agent has claimed, and calls your role does not permit. Report a refusal to your operator instead of retrying.
 
 4. **Progress comments**

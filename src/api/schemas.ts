@@ -205,6 +205,10 @@ export const cardClaimSchema = strictObject({
   ttl_seconds: z.number().int().min(1).max(86_400).optional(),
   operator_override: z.boolean().optional(),
 });
+export const cardReleaseSchema = strictObject({
+  agent_id: optionalId,
+  operator_override: z.boolean().optional(),
+});
 export const cardAssigneeSchema = strictObject({ agent_id: id });
 export const cardLabelSchema = strictObject({ label_id: id });
 export const cardDocumentSchema = strictObject({ document_id: id });

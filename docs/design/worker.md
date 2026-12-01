@@ -42,10 +42,15 @@ A new CLI command:
 muster worker --server https://muster.example.com
 ```
 
-It runs in the foreground (or under launchd/systemd) and loops:
+It runs in the foreground (or under launchd/systemd). It talks to Muster over
+MCP, with the same tools and permission boundary as any agent
+(`list_cards`, `claim_card`, `move_card`, `heartbeat`, `add_comment`,
+`add_work_link`, `release_claim`), so everything it does looks on the board
+like any other agent's work. It loops:
 
-1. **Wait** for an eligible card: SSE for the projects it serves, with a slow
-   poll as a fallback.
+1. **Wait** for an eligible card. The first version polls every
+   `poll_seconds` (30 by default); listening to the SSE stream is a later
+   improvement.
 2. **Claim** it. A refused claim (someone else got it, a blocker) is not an
    error; the worker waits for the next one.
 3. **Prepare** a git worktree for the card on a new branch, from the

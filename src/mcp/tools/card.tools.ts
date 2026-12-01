@@ -110,6 +110,17 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
     return jsonResult(response);
   }));
 
+  server.tool('release_claim', {
+    card_id: cardReferenceSchema,
+    agent_id: z.string().describe('Agent that holds the claim, normally your own agent id'),
+    operator_override: operatorOverrideSchema(),
+  }, withPermission('release_claim', auth, async ({ card_id, agent_id, operator_override }) => {
+    const details = await services.cardService.releaseClaim(card_id, agent_id, resolveActor(auth) || agent_id, {
+      operatorOverride: mayUseOperatorOverride(auth, operator_override), auth,
+    });
+    return jsonResult(compactCardResult(details));
+  }));
+
   server.tool('assign_card', { card_id: cardReferenceSchema, agent_id: z.string().describe('Agent or user id') }, withPermission('assign_card', auth, async ({ card_id, agent_id }) => {
     await services.cardService.assign(card_id, agent_id, resolveActor(auth), auth);
     return jsonResult(compactCardResult(await services.cardService.getById(card_id, undefined, auth)));

@@ -236,6 +236,50 @@ describe('Atomic card claiming and lease expiry', () => {
     expect(new Date(refreshed.claim_expires_at!).getTime()).toBeGreaterThan(originalExpiry);
   });
 
+  it('releaseClaim ends the holder\'s lease early, keeps the assignee and records the release', async () => {
+    const project = await projectService.create({ name: 'Release Project' });
+    const boards = await boardService.list(project.id);
+    const columns = await columnService.list(boards[0].id);
+    const card = await cardService.create({ column_id: columns[0].id, title: 'Hand me back' });
+    const holder = await agentService.register({ name: 'Worker' });
+
+    await cardService.claim(card.id, holder.id, 600);
+    const released = await cardService.releaseClaim(card.id, holder.id);
+    expect(released.claimed_by).toBeNull();
+    expect(released.claim_expires_at).toBeNull();
+    expect(released.assignees.map((a) => a.id)).toContain(holder.id);
+
+    const events = await eventService.list(project.id, { entity_id: card.id });
+    expect(events.some((e) => e.action === 'claim_released' && (e.payload as any)?.reason === 'released')).toBe(true);
+
+    // Releasing again, with nothing to release, is a no-op.
+    expect((await cardService.releaseClaim(card.id, holder.id)).claimed_by).toBeNull();
+  });
+
+  it('releaseClaim refuses another agent unless it has operator override', async () => {
+    const card = await makeCard();
+    const holder = await agentService.register({ name: 'Holder' });
+    const other = await agentService.register({ name: 'Other' });
+    await cardService.claim(card.id, holder.id, 600);
+
+    await expect(cardService.releaseClaim(card.id, other.id)).rejects.toMatchObject({ code: 'CARD_CLAIMED' });
+    expect((await cardService.getById(card.id)).claimed_by).toBe(holder.id);
+
+    const overridden = await cardService.releaseClaim(card.id, other.id, undefined, { operatorOverride: true });
+    expect(overridden.claimed_by).toBeNull();
+  });
+
+  it('a released card can be claimed by another agent at once', async () => {
+    const card = await makeCard();
+    const first = await agentService.register({ name: 'First' });
+    const second = await agentService.register({ name: 'Second' });
+    await cardService.claim(card.id, first.id, 600);
+    await cardService.releaseClaim(card.id, first.id);
+    const reclaimed = await cardService.claim(card.id, second.id);
+    expect(isRefusal(reclaimed)).toBe(false);
+    expect((reclaimed as CardDetails).claimed_by).toBe(second.id);
+  });
+
   it('releaseExpiredLeases sweeps expired claims and emits a claim_expired event', async () => {
     const project = await projectService.create({ name: 'Sweep Project' });
     const boards = await boardService.list(project.id);

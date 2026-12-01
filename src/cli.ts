@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // File: src/cli.ts
 //
-// `muster <serve|connect|login|logout>` — design doc §8. `serve` is today's
+// `muster <serve|connect|login|logout|worker>` — design doc §8. `serve` is today's
 // server (src/server.ts, unchanged); the rest are the local-client commands
 // added by MUS-27.
 
@@ -12,6 +12,11 @@ import { getCredential, setCredential, normalizeServerUrl, writePrivateFileAtomi
 import { whoAmI, listMyTokens, tokenPrefix, RemoteError, requestDeviceCode, pollForDeviceToken } from './connect/remote-client.js';
 import { logoutCredential } from './connect/logout.js';
 import { promptHidden } from './connect/prompt.js';
+import fs from 'node:fs';
+import { initWorker } from './worker/init.js';
+import { musterDir, readWorkerConfig, readWorkerCredentials, workerConfigPath, worktreesDir, type AgentKind } from './worker/config.js';
+import { MusterBoard } from './worker/board.js';
+import { runWorker } from './worker/worker.js';
 
 type Flags = Record<string, string | boolean>;
 
@@ -158,6 +163,48 @@ async function runLogin(flags: Flags): Promise<void> {
   console.log(`Logged in to ${server} as ${me.user.display_name}.`);
 }
 
+async function runWorkerInit(flags: Flags): Promise<void> {
+  const server = typeof flags.server === 'string' ? normalizeServerUrl(flags.server) : null;
+  if (!server) fail('muster worker init requires --server <url>');
+  const credential = getCredential(server!);
+  if (!credential) fail(`Not logged in to ${server}. Run "muster login --server ${server}" first.`);
+  const agent = (typeof flags.agent === 'string' ? flags.agent : 'claude') as AgentKind;
+  if (agent !== 'claude' && agent !== 'opencode') fail('--agent must be "claude" or "opencode"');
+  const result = await initWorker({
+    server: server!,
+    userToken: credential!.token,
+    name: typeof flags.name === 'string' ? flags.name : undefined,
+    agent,
+  });
+  console.log(`Registered this machine as agent "${result.agentName}" (${result.agentId}).`);
+  console.log(`Its token is in ${result.credentialsPath} (mode 0600).`);
+  console.log(result.configCreated
+    ? `\nNext: add your projects to ${result.configPath}, e.g.\n  "projects": { "MUS": { "repo": "/path/to/repo", "base": "main" } }\nthen assign a card to "${result.agentName}" and run "muster worker".`
+    : `\nKept your existing ${result.configPath}.`);
+}
+
+async function runWorkerLoop(flags: Flags): Promise<void> {
+  const config = readWorkerConfig();
+  if (!config) fail(`No ${workerConfigPath()}. Run "muster worker init --server <url>" first.`);
+  const credentials = readWorkerCredentials();
+  if (!credentials || credentials.server !== config!.server) fail(`No worker credentials for ${config!.server}. Run "muster worker init --server ${config!.server}".`);
+  if (Object.keys(config!.projects).length === 0) fail(`No projects in ${workerConfigPath()}: map a card key prefix to a local repository first.`);
+  const board = await MusterBoard.connect(config!.server, credentials!.token, credentials!.agent_id);
+  const runRoot = `${musterDir()}/runs`;
+  fs.mkdirSync(runRoot, { recursive: true, mode: 0o700 });
+  const log = (message: string) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${message}`);
+  log(`worker "${credentials!.agent_name}" watching ${Object.keys(config!.projects).join(', ')} on ${config!.server} with ${config!.agent}`);
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+  try {
+    await runWorker({ board, config: config!, token: credentials!.token, worktreesRoot: worktreesDir(), runRoot, log }, { once: flags.once === true, signal: controller.signal });
+  } finally {
+    await board.close().catch(() => undefined);
+  }
+}
+
 async function runLogout(flags: Flags): Promise<void> {
   const server = typeof flags.server === 'string' ? normalizeServerUrl(flags.server) : null;
   if (!server) fail('muster logout requires --server <url>');
@@ -179,6 +226,7 @@ const ALLOWED_FLAGS: Record<string, string[]> = {
   connect: ['server', 'port', 'write-config', 'help', 'h'],
   login: ['server', 'paste', 'help', 'h'],
   logout: ['server', 'local-only', 'help', 'h'],
+  worker: ['server', 'name', 'agent', 'once', 'help', 'h'],
 };
 
 function validateFlags(subcommand: string, flags: Flags): void {
@@ -201,7 +249,7 @@ async function main() {
     subcommand = 'serve';
   }
 
-  const knownCommands = ['serve', 'connect', 'login', 'logout'];
+  const knownCommands = ['serve', 'connect', 'login', 'logout', 'worker'];
   if (!knownCommands.includes(subcommand)) {
     fail(`Unknown command "${subcommand}". Expected one of: ${knownCommands.join(', ')}.`);
   }
@@ -215,7 +263,9 @@ async function main() {
     console.log(`  serve                      Start the workspace server (default)`);
     console.log(`  connect --server <url>     Proxy local MCP connection to remote server`);
     console.log(`  login --server <url>       Authenticate with remote server`);
-    console.log(`  logout --server <url>      Log out of remote server\n`);
+    console.log(`  logout --server <url>      Log out of remote server`);
+    console.log(`  worker init --server <url> Register this machine as a worker agent (--name, --agent claude|opencode)`);
+    console.log(`  worker [--once]            Pick up assigned cards and run them with the coding agent\n`);
     console.log(`Options for serve:`);
     console.log(`  --db, -d <name|path>       Database name or file path (e.g. --db dev)\n`);
     process.exit(0);
@@ -239,6 +289,11 @@ async function main() {
       break;
     case 'logout':
       await runLogout(flags);
+      break;
+    case 'worker':
+      if (rest[0] === 'init') await runWorkerInit(flags);
+      else if (rest[0] === undefined || rest[0].startsWith('-')) await runWorkerLoop(flags);
+      else fail(`Unknown worker command "${rest[0]}". Expected "muster worker init" or "muster worker".`);
       break;
   }
 }

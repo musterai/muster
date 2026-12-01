@@ -12,7 +12,7 @@ import { assertResourceWorkspace, assertResourcesShareWorkspace, assertResources
 import { CardAccessPolicy } from './card-access.policy.js';
 import { CardLanePolicy, type ColumnCapacity } from './card-lane.policy.js';
 import { PermissionDeniedError, WORKSPACE_READ } from '../shared/permission-enforcer.js';
-import { assertActiveWorkspacePrincipal } from './agent-scope.authorization.js';
+import { assertActiveWorkspacePrincipal, assertAgentSelectorScope } from './agent-scope.authorization.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
 import type { CardRecordQueries } from './card-record.queries.js';
 import type { CardMoveOperations } from './card-move.operations.js';
@@ -730,6 +730,45 @@ export class CardService {
     const details = await this.getById(result.cardId, this.db, options.auth || OPEN_AUTH_CONTEXT);
     const capacity = await this.lanePolicy.getColumnCapacity(details.column_id, this.db);
     return { ...details, next_active_lane: await this.lanePolicy.nextActiveLane(capacity.board_id, this.db) };
+  }
+
+  /**
+   * End a claim before its lease runs out: the holder hands the card back (to
+   * review, or to ready after a failed run) without leaving it locked for the
+   * rest of the lease. Only the holder, or a caller with operator override,
+   * may release it. Releasing an unclaimed card is a no-op. Assignees stay.
+   */
+  async releaseClaim(
+    idOrKey: string,
+    agentId: string,
+    actorId?: string,
+    options: CardOperationOptions = {},
+  ): Promise<CardDetails> {
+    const auth = options.auth || OPEN_AUTH_CONTEXT;
+    const cardId = await this.db.transaction(async tx => {
+      const canonicalCardId = await resolveCardId(tx, idOrKey);
+      await assertResourceWorkspace(tx, auth, 'card', canonicalCardId);
+      await assertAgentSelectorScope(tx, agentId, options.auth, 'card.assign_others');
+      const card = await this.records.requireCard(canonicalCardId, tx, true);
+      if (!card.claimed_by) return canonicalCardId;
+      if (card.claimed_by !== agentId && !options.operatorOverride) {
+        throw new CardRuleError(
+          'CARD_CLAIMED',
+          'Only the agent holding the claim can release it.',
+          { operation: 'release_claim', claimed_by: card.claimed_by },
+        );
+      }
+      await tx.execute(
+        `UPDATE card SET ${CLAIM_RELEASE_SQL}, updated_at = ? WHERE id = ?`,
+        [new Date().toISOString(), canonicalCardId],
+      );
+      await this.emitCardEvent(tx, canonicalCardId, 'claim_released', actorId || agentId, {
+        previously_claimed_by: card.claimed_by,
+        reason: 'released',
+      });
+      return canonicalCardId;
+    });
+    return this.getById(cardId, this.db, auth);
   }
 
   async renewClaims(agentId: string, ttlSeconds: number = DEFAULT_CLAIM_TTL_SECONDS): Promise<void> {

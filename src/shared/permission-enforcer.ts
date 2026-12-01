@@ -84,6 +84,7 @@ export const OPERATION_PERMISSIONS = {
   delete_card: 'card.delete',
   archive_card: 'card.archive',
   claim_card: 'card.claim',
+  release_claim: 'card.claim',
   assign_card: (args) => {
     // If the card_id is present and user is assigning themselves, allow assign_self
     // The row-level check in Layer 2 handles the "own cards only" rule for junior_engineer.
@@ -270,6 +271,7 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   { method: 'PATCH', pattern: /^\/api\/v1\/cards\/[^/]+\/move$/, operation: 'move_card' },
   { method: 'DELETE', pattern: /^\/api\/v1\/cards\/[^/]+$/, operation: 'delete_card' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/claim$/, operation: 'claim_card' },
+  { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/release$/, operation: 'release_claim' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/assignees$/, operation: 'assign_card' },
   { method: 'DELETE', pattern: /^\/api\/v1\/cards\/[^/]+\/assignees\/[^/]+$/, operation: 'unassign_card' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/labels$/, operation: 'add_label' },
