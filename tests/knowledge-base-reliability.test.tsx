@@ -62,6 +62,8 @@ const overview = (): KBKnowledgeOverview => ({
     categories: { items: [], has_more: false },
     entity_types: { items: [], has_more: false },
     relation_types: { items: [], has_more: false },
+    entity_kinds: { items: [], has_more: false },
+    relation_families: { items: [], has_more: false },
   },
 });
 
@@ -293,6 +295,7 @@ describe('KnowledgeBaseView reliability', () => {
       id: 'entity-alpha',
       name: 'Alpha server',
       type: 'server',
+      kind: 'host',
       identifier: 'alpha.local',
       knowledge_base: { id: kbA.id, name: kbA.name },
       fact_count: 1,
@@ -374,7 +377,7 @@ describe('KnowledgeBaseView reliability', () => {
       items: [], page: { limit: 24, has_more: false, next_cursor: null },
     });
     const subject: KBEntitySummary = {
-      id: 'entity-alpha', name: 'Alpha server', type: 'server', identifier: null,
+      id: 'entity-alpha', name: 'Alpha server', type: 'server', kind: 'host', identifier: null,
       knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1,
       incoming_relation_count: 0, outgoing_relation_count: 0, created_at: '', updated_at: '',
     };

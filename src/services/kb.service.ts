@@ -36,6 +36,44 @@ import type { AuthContext } from '../shared/auth-context.js';
 import { OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
 import { KBEntityAmbiguityError, NotFoundError, ValidationError } from '../shared/errors.js';
 import {
+  familyForLabel, isKbEntityKind, isKbRelationFamily, kindForType,
+  KB_ENTITY_KINDS, KB_RELATION_FAMILIES, type KbEntityKind, type KbRelationFamily,
+} from '../shared/kb-taxonomy.js';
+
+/** A stored kind, or `other` for a row the backfill has not reached. */
+function entityKindOf(value: unknown): KbEntityKind {
+  return isKbEntityKind(value) ? value : 'other';
+}
+
+/** An explicit kind must be one of the canonical kinds. */
+function requireKind(kind: unknown): KbEntityKind | undefined {
+  if (kind === undefined || kind === null || kind === '') return undefined;
+  if (!isKbEntityKind(kind)) {
+    throw new ValidationError(`kind must be one of: ${KB_ENTITY_KINDS.join(', ')}`, { field: 'kind', allowed: [...KB_ENTITY_KINDS] });
+  }
+  return kind;
+}
+
+/** An explicit family must be one of the canonical families. */
+function requireFamily(family: unknown): KbRelationFamily | undefined {
+  if (family === undefined || family === null || family === '') return undefined;
+  if (!isKbRelationFamily(family)) {
+    throw new ValidationError(`family must be one of: ${KB_RELATION_FAMILIES.join(', ')}`, { field: 'family', allowed: [...KB_RELATION_FAMILIES] });
+  }
+  return family;
+}
+
+/**
+ * Kind after a write: an explicit kind wins; a new or changed type gets the
+ * kind its mapping gives; otherwise the subject keeps the kind it had.
+ */
+function nextKind(explicit: unknown, type: string, existing?: { type: string; kind?: KbEntityKind | null }): KbEntityKind {
+  const chosen = requireKind(explicit);
+  if (chosen) return chosen;
+  if (!existing || !existing.kind || existing.type !== type) return kindForType(type);
+  return existing.kind;
+}
+import {
   assertResourceWorkspace,
   assertResourcesShareWorkspace,
   assertResourcesWorkspace,
@@ -413,17 +451,19 @@ export class KBService {
       // identifier keeps its human name when the caller merely echoed the
       // identifier as the name (e.g. "web-1" must not become "10.0.0.5").
       const type = data.type || existing.type;
+      const kind = nextKind(data.kind, type, existing);
       const name = data.name && !(matchedByIdentifier && data.name === data.identifier)
         ? data.name
         : existing.name;
       await db.execute(
-        `UPDATE kb_entity SET name = ?, type = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
-        [name, type, data.identifier || existing.identifier, metadataStr || existing.metadata, now, existing.id]
+        `UPDATE kb_entity SET name = ?, type = ?, kind = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
+        [name, type, kind, data.identifier || existing.identifier, metadataStr || existing.metadata, now, existing.id]
       );
       resEntity = {
         ...existing,
         name,
         type,
+        kind,
         identifier: data.identifier || existing.identifier,
         metadata: data.metadata || existing.metadata,
         updated_at: now,
@@ -431,17 +471,19 @@ export class KBService {
       await this.logEventForKb(data.kb_id, 'entity_updated', resEntity.id, actorId, { name: resEntity.name, type: resEntity.type, kb_id: data.kb_id }, db);
     } else {
       const type = data.type || this.detectEntityType(data.identifier || data.name);
+      const kind = nextKind(data.kind, type);
       const id = ulid();
       await db.execute(
-        `INSERT INTO kb_entity (id, kb_id, name, type, identifier, metadata, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, data.kb_id, data.name, type, data.identifier || null, metadataStr, now, now]
+        `INSERT INTO kb_entity (id, kb_id, name, type, kind, identifier, metadata, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, data.kb_id, data.name, type, kind, data.identifier || null, metadataStr, now, now]
       );
       resEntity = {
         id,
         kb_id: data.kb_id,
         name: data.name,
         type,
+        kind,
         identifier: data.identifier || null,
         metadata: data.metadata || null,
         created_at: now,
@@ -526,18 +568,20 @@ export class KBService {
     const now = new Date().toISOString();
     const name = data.name !== undefined ? data.name : existing.name;
     const type = data.type !== undefined ? data.type : existing.type;
+    const kind = nextKind(data.kind, type, existing);
     const identifier = data.identifier !== undefined ? data.identifier : existing.identifier;
     const metadataStr = data.metadata ? JSON.stringify(data.metadata) : (existing.metadata ? (typeof existing.metadata === 'string' ? existing.metadata : JSON.stringify(existing.metadata)) : null);
 
     await db.execute(
-      `UPDATE kb_entity SET name = ?, type = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
-      [name, type, identifier, metadataStr, now, id]
+      `UPDATE kb_entity SET name = ?, type = ?, kind = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
+      [name, type, kind, identifier, metadataStr, now, id]
     );
 
     const updated: KBEntity = {
       ...existing,
       name,
       type,
+      kind,
       identifier,
       metadata: data.metadata || existing.metadata,
       updated_at: now,
@@ -832,13 +876,14 @@ export class KBService {
       [data.kb_id, data.source_entity_id, data.target_entity_id],
     );
     if (entityKbs.length !== 2) throw new ValidationError('Knowledge base relation endpoints must belong to the selected knowledge base');
+    const family = requireFamily(data.family) ?? familyForLabel(data.relation_type);
     const id = ulid();
     const created_at = new Date().toISOString();
 
     await db.execute(
-      `INSERT INTO kb_relation (id, kb_id, source_entity_id, target_entity_id, relation_type, description, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, data.kb_id, data.source_entity_id, data.target_entity_id, data.relation_type, data.description || null, created_at]
+      `INSERT INTO kb_relation (id, kb_id, source_entity_id, target_entity_id, relation_type, family, description, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, data.kb_id, data.source_entity_id, data.target_entity_id, data.relation_type, family, data.description || null, created_at]
     );
 
     const source = await this.getEntityById(data.source_entity_id, db, auth);
@@ -850,6 +895,7 @@ export class KBService {
       source_entity_id: data.source_entity_id,
       target_entity_id: data.target_entity_id,
       relation_type: data.relation_type,
+      family,
       description: data.description || null,
       created_at,
       source_entity_name: source?.name,
@@ -1015,6 +1061,20 @@ export class KBService {
        ORDER BY count DESC, r.relation_type ASC LIMIT ?`,
       [...relationTypeScope.params, facetLimit + 1],
     );
+    const kindScope = scope.predicate('e.kb_id');
+    const kindRows = await this.db.query<{ value: string; count: number | string }>(
+      `SELECT COALESCE(e.kind, 'other') AS value, COUNT(*) AS count FROM kb_entity e
+       WHERE ${kindScope.sql} GROUP BY COALESCE(e.kind, 'other')
+       ORDER BY count DESC, value ASC LIMIT ?`,
+      [...kindScope.params, facetLimit + 1],
+    );
+    const familyScope = scope.predicate('r.kb_id');
+    const familyRows = await this.db.query<{ value: string; count: number | string }>(
+      `SELECT COALESCE(r.family, 'related') AS value, COUNT(*) AS count FROM kb_relation r
+       WHERE ${familyScope.sql} GROUP BY COALESCE(r.family, 'related')
+       ORDER BY count DESC, value ASC LIMIT ?`,
+      [...familyScope.params, facetLimit + 1],
+    );
     const first = factCounts[0];
     const facet = (rows: Array<{ value: string; label?: string; count: number | string }>) => ({
       items: rows.slice(0, facetLimit).map(row => ({
@@ -1038,6 +1098,8 @@ export class KBService {
         categories: facet(categoryRows),
         entity_types: facet(typeRows),
         relation_types: facet(relationTypeRows),
+        entity_kinds: facet(kindRows),
+        relation_families: facet(familyRows),
       },
     };
   }
@@ -1060,6 +1122,7 @@ export class KBService {
       category: filters.category || null,
       entity_id: filters.entity_id || null,
       entity_type: filters.entity_type || null,
+      entity_kind: filters.entity_kind || null,
       attached: filters.attached ?? null,
       has_source: filters.has_source ?? null,
     })}`;
@@ -1078,11 +1141,11 @@ export class KBService {
     const selectFields = `f.id, f.title, SUBSTR(f.content, 1, 280) AS excerpt,
       f.category, f.confidence, f.created_at, f.updated_at,
       kb.id AS kb_id, kb.name AS kb_name, kb.is_global AS kb_is_global,
-      e.id AS entity_id, e.name AS entity_name, e.type AS entity_type, e.identifier AS entity_identifier,
+      e.id AS entity_id, e.name AS entity_name, e.type AS entity_type, e.kind AS entity_kind, e.identifier AS entity_identifier,
       pr.id AS source_principal_id, pr.kind AS source_kind,
       COALESCE(agent.name, app_user.display_name) AS source_display_name`;
     const summaryFields = `id, title, excerpt, category, confidence, created_at, updated_at,
-      kb_id, kb_name, kb_is_global, entity_id, entity_name, entity_type, entity_identifier,
+      kb_id, kb_name, kb_is_global, entity_id, entity_name, entity_type, entity_kind, entity_identifier,
       source_principal_id, source_kind, source_display_name, search_rank`;
     let baseSql = `SELECT ${selectFields}${rankExpression ? `, ${rankExpression} AS search_rank` : ''}
       FROM kb_fact f JOIN knowledge_base kb ON kb.id = f.kb_id
@@ -1097,6 +1160,7 @@ export class KBService {
     if (filters.category) { baseSql += ' AND f.category = ?'; params.push(filters.category); }
     if (filters.entity_id) { baseSql += ' AND f.entity_id = ?'; params.push(filters.entity_id); }
     if (filters.entity_type) { baseSql += ' AND e.type = ?'; params.push(filters.entity_type); }
+    if (filters.entity_kind) { baseSql += ' AND e.kind = ?'; params.push(filters.entity_kind); }
     if (filters.attached === true) baseSql += ' AND f.entity_id IS NOT NULL';
     if (filters.attached === false) baseSql += ' AND f.entity_id IS NULL';
     if (filters.has_source === true) baseSql += ' AND f.source_principal_id IS NOT NULL';
@@ -1149,12 +1213,13 @@ export class KBService {
   ): Promise<Page<KBEntitySummary>> {
     const scope = await this.readScopeResolver.resolve(scopeInput, auth);
     const limit = normalizePageLimit(options.limit);
-    const cursorScope = `knowledge-entities:${scope.cursor_key}:${JSON.stringify({ type: filters.type || null })}`;
+    const cursorScope = `knowledge-entities:${scope.cursor_key}:${JSON.stringify({ type: filters.type || null, kind: filters.kind || null })}`;
     const cursor = decodeCursor(options.cursor, cursorScope, 3);
     const resolvedScope = scope.predicate('e.kb_id');
     let sql = `${this.entitySummarySelect()} WHERE ${resolvedScope.sql}`;
     const params: unknown[] = [...resolvedScope.params];
     if (filters.type) { sql += ' AND e.type = ?'; params.push(filters.type); }
+    if (filters.kind) { sql += ' AND e.kind = ?'; params.push(filters.kind); }
     if (cursor) {
       sql += ` AND (LOWER(e.name) > ? OR (LOWER(e.name) = ? AND
         (e.name > ? OR (e.name = ? AND e.id > ?))))`;
@@ -1197,6 +1262,8 @@ export class KBService {
     const factLimit = this.boundedInteger(options.fact_limit, 20, 1, 100, 'fact_limit');
     const relationTypes = [...new Set(options.relation_types || [])].sort();
     const entityTypes = [...new Set(options.entity_types || [])].sort();
+    const relationFamilies = [...new Set(options.relation_families || [])].sort();
+    const entityKinds = [...new Set(options.entity_kinds || [])].sort();
     if (relationTypes.length > 50 || entityTypes.length > 50) {
       throw new ValidationError('Context filter lists may contain at most 50 values');
     }
@@ -1211,7 +1278,7 @@ export class KBService {
       candidateParams.push(reference.query!.trim(), reference.query!.trim());
     }
     const candidateRows = await this.db.query<Record<string, unknown>>(
-      `SELECT e.id, e.kb_id, e.name, e.type, e.identifier, kb.name AS kb_name
+      `SELECT e.id, e.kb_id, e.name, e.type, e.kind, e.identifier, kb.name AS kb_name
        FROM kb_entity e JOIN knowledge_base kb ON kb.id = e.kb_id
        WHERE ${candidateScope.sql} AND ${candidateWhere}
        ORDER BY kb.name ASC, kb.id ASC, LOWER(e.name) ASC, e.name ASC, e.id ASC LIMIT 21`,
@@ -1238,8 +1305,9 @@ export class KBService {
     for (let hop = 1; hop <= depth && frontier.length > 0; hop += 1) {
       const placeholders = frontier.map(() => '?').join(',');
       const params: unknown[] = [root.knowledge_base.id, ...frontier, ...frontier];
-      let sql = `SELECT r.id, r.kb_id, r.source_entity_id, r.target_entity_id, r.relation_type, r.created_at,
-        source.type AS source_type, target.type AS target_type
+      let sql = `SELECT r.id, r.kb_id, r.source_entity_id, r.target_entity_id, r.relation_type, r.family, r.created_at,
+        source.type AS source_type, target.type AS target_type,
+        COALESCE(source.kind, 'other') AS source_kind, COALESCE(target.kind, 'other') AS target_kind
         FROM kb_relation r
         JOIN kb_entity source ON source.id = r.source_entity_id AND source.kb_id = r.kb_id
         JOIN kb_entity target ON target.id = r.target_entity_id AND target.kb_id = r.kb_id
@@ -1247,6 +1315,10 @@ export class KBService {
       if (relationTypes.length) {
         sql += ` AND r.relation_type IN (${relationTypes.map(() => '?').join(',')})`;
         params.push(...relationTypes);
+      }
+      if (relationFamilies.length) {
+        sql += ` AND COALESCE(r.family, 'related') IN (${relationFamilies.map(() => '?').join(',')})`;
+        params.push(...relationFamilies);
       }
       sql += ' ORDER BY r.created_at ASC, r.id ASC LIMIT ?'; params.push(edgeLimit + 1);
       const relationRows = await this.db.query<Record<string, unknown>>(sql, params);
@@ -1263,6 +1335,8 @@ export class KBService {
         const neighborId = sourceInFrontier ? targetId : sourceId;
         const neighborType = String(sourceInFrontier ? row.target_type : row.source_type);
         if (entityTypes.length && !entityTypes.includes(neighborType)) continue;
+        const neighborKind = String(sourceInFrontier ? row.target_kind : row.source_kind);
+        if (entityKinds.length && !(entityKinds as string[]).includes(neighborKind)) continue;
         if (!depths.has(neighborId)) {
           if (depths.size >= nodeLimit) {
             truncated = true; frontier.forEach(id => expandable.add(id)); continue;
@@ -1278,6 +1352,7 @@ export class KBService {
           source: sourceId,
           target: targetId,
           relation_type: String(row.relation_type),
+          family: (row.family ? String(row.family) : 'related') as KbRelationFamily,
           created_at: String(row.created_at),
         });
       }
@@ -1317,7 +1392,7 @@ export class KBService {
   }
 
   private entitySummarySelect(): string {
-    return `SELECT e.id, e.name, e.type, e.identifier, e.created_at, e.updated_at,
+    return `SELECT e.id, e.name, e.type, e.kind, e.identifier, e.created_at, e.updated_at,
       kb.id AS kb_id, kb.name AS kb_name,
       (SELECT COUNT(*) FROM kb_fact fact WHERE fact.entity_id = e.id AND fact.kb_id = e.kb_id) AS fact_count,
       (SELECT COUNT(*) FROM kb_relation incoming WHERE incoming.target_entity_id = e.id AND incoming.kb_id = e.kb_id) AS incoming_relation_count,
@@ -1339,6 +1414,7 @@ export class KBService {
         id: entityId,
         name: String(row.entity_name),
         type: String(row.entity_type),
+        kind: entityKindOf(row.entity_kind),
         identifier: row.entity_identifier === null || row.entity_identifier === undefined
           ? null : String(row.entity_identifier),
       } : null,
@@ -1357,6 +1433,7 @@ export class KBService {
       id: String(row.id),
       name: String(row.name),
       type: String(row.type),
+      kind: entityKindOf(row.kind),
       identifier: row.identifier === null || row.identifier === undefined ? null : String(row.identifier),
       knowledge_base: { id: String(row.kb_id), name: String(row.kb_name) },
       fact_count: Number(row.fact_count || 0),
@@ -1372,6 +1449,7 @@ export class KBService {
       id: String(row.id),
       name: String(row.name),
       type: String(row.type),
+      kind: entityKindOf(row.kind),
       identifier: row.identifier === null || row.identifier === undefined ? null : String(row.identifier),
       knowledge_base: { id: String(row.kb_id), name: String(row.kb_name) },
     };

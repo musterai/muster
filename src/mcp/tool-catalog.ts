@@ -117,8 +117,8 @@ export const MCP_TOOL_SECTIONS: readonly McpToolSection[] = [
     tools: {
       list_knowledge_bases: read('List knowledge bases, optionally those linked to a project.'),
       get_knowledge_overview: read('Summarise the knowledge in scope: fact counts, top categories and entities. A good first call.'),
-      list_knowledge: read('Browse facts in a knowledge base by text, category or entity.'),
-      list_kb_entities: read('List the entities (services, hosts, people, concepts) in a knowledge base.'),
+      list_knowledge: read('Browse facts in a knowledge base by text, category, entity or entity kind.'),
+      list_kb_entities: read('List the entities in a knowledge base, each with a canonical kind (person, project, component, host, ...) and its free-text type.'),
       get_entity_context: read('Get an entity with its facts and its knowledge-graph neighbourhood.'),
       list_kb_relations: read('List the relations around an entity.'),
       create_knowledge_base: write('Create a knowledge base, global or linked to projects.'),
@@ -127,10 +127,10 @@ export const MCP_TOOL_SECTIONS: readonly McpToolSection[] = [
       get_entity_knowledge: read('Get the facts about one entity, by id, identifier (host, IP, email) or name.'),
       get_gained_knowledge: read('Get the full content of one fact (fact_id from a list or search).'),
       add_gained_knowledge: write('Record a fact you learned (constraint, gotcha, decision), optionally about an entity.'),
-      upsert_kb_entity: write('Create an entity, or update the one with the same identifier or name.'),
+      upsert_kb_entity: write('Create an entity, or update the one with the same identifier or name. Its kind is derived from type unless given.'),
       update_gained_knowledge: write('Edit a fact.'),
       update_kb_entity: write('Edit an entity.'),
-      add_kb_relation: write('Relate two entities, e.g. "depends_on".'),
+      add_kb_relation: write('Relate two entities with a label such as "runs_on"; its family (deployment, dependency, ...) is derived unless given.'),
     },
   },
   {

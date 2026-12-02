@@ -1,4 +1,5 @@
 // File: src/api/routes/kb.routes.ts
+import type { KbEntityKind, KbRelationFamily } from '../../shared/kb-taxonomy.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { KBService } from '../../services/kb.service.js';
 import { AuthContext } from '../../shared/auth-context.js';
@@ -90,6 +91,7 @@ export function createKBRouter(kbService: KBService): Router {
         category: req.query.category as string | undefined,
         entity_id: req.query.entity_id as string | undefined,
         entity_type: req.query.entity_type as string | undefined,
+        entity_kind: req.query.entity_kind as KbEntityKind | undefined,
         attached: req.query.attached as boolean | undefined,
         has_source: req.query.has_source as boolean | undefined,
       }, {
@@ -107,7 +109,7 @@ export function createKBRouter(kbService: KBService): Router {
       const page = await kbService.listScopedEntitiesPage({
         kb_id: req.query.kb_id as string | undefined,
         project_id: req.query.project_id as string | undefined,
-      }, { type: req.query.type as string | undefined }, {
+      }, { type: req.query.type as string | undefined, kind: req.query.kind as KbEntityKind | undefined }, {
         cursor: req.query.cursor as string | undefined,
         limit: req.query.limit as number | undefined,
       }, req.authContext);
@@ -133,6 +135,8 @@ export function createKBRouter(kbService: KBService): Router {
         fact_limit: req.query.fact_limit as number | undefined,
         relation_types: req.query.relation_types as string[] | undefined,
         entity_types: req.query.entity_types as string[] | undefined,
+        relation_families: req.query.relation_families as KbRelationFamily[] | undefined,
+        entity_kinds: req.query.entity_kinds as KbEntityKind[] | undefined,
       }, req.authContext);
       res.json(context);
     } catch (err) {

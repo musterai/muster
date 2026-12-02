@@ -16,6 +16,7 @@ import {
   Project
 } from '../types.js';
 import { api } from '../api.js';
+import { isKbEntityKind, kindForType, kindLabel, KB_ENTITY_KINDS, type KbEntityKind } from '../../shared/kb-taxonomy.js';
 import { AccessibleDialog } from './AccessibleDialog.js';
 import { LazyBoundary } from './LazyBoundary.js';
 import { parseKnowledgeUrl, updateKnowledgeBrowserLocation, type KnowledgeUrlState } from '../navigation.js';
@@ -51,6 +52,8 @@ const EMPTY_OVERVIEW: KBKnowledgeOverview = {
     categories: { items: [], has_more: false },
     entity_types: { items: [], has_more: false },
     relation_types: { items: [], has_more: false },
+    entity_kinds: { items: [], has_more: false },
+    relation_families: { items: [], has_more: false },
   },
 };
 
@@ -127,7 +130,7 @@ function factAsSummary(fact: KBFact, kbs: KBType[]): KBFactBrowseSummary {
     entity: fact.entity_id ? {
       id: fact.entity_id,
       name: fact.entity_name || fact.entity_id,
-      type: 'entity',
+      type: 'entity', kind: 'other' as const,
       identifier: fact.entity_identifier || null,
     } : null,
     source: null,
@@ -256,6 +259,8 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const [editEntityName, setEditEntityName] = useState('');
   const [editEntityType, setEditEntityType] = useState('server');
   const [editEntityIdent, setEditEntityIdent] = useState('');
+  // '' means "derive it from the type", which is also how agents' writes work.
+  const [editEntityKind, setEditEntityKind] = useState<'' | KbEntityKind>('');
 
   const [relTargetEntityId, setRelTargetEntityId] = useState('');
   const [relType, setRelType] = useState('runs_on');
@@ -344,6 +349,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         id: node.id,
         name: node.name,
         type: node.type,
+        kind: kindForType(node.type),
         identifier: node.identifier,
         knowledge_base: { id: node.kb_id, name: kbs.find((kb) => kb.id === node.kb_id)?.name || node.kb_id },
         fact_count: node.fact_count,
@@ -361,6 +367,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           id: node.id,
           name: node.name,
           type: node.type,
+          kind: kindForType(node.type),
           identifier: node.identifier,
           knowledge_base: { id: node.kb_id, name: kbs.find((kb) => kb.id === node.kb_id)?.name || node.kb_id },
           fact_count: node.fact_count,
@@ -523,7 +530,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
                 ...fact,
                 excerpt: fact.content,
                 knowledge_base: { id: fact.kb_id, name: kbs.find((kb) => kb.id === fact.kb_id)?.name || fact.kb_id },
-                entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', identifier: fact.entity_identifier || null } : null,
+                entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', kind: 'other' as const, identifier: fact.entity_identifier || null } : null,
                 source: null,
               })));
             }
@@ -538,7 +545,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
             ...fact,
             excerpt: fact.content,
             knowledge_base: { id: fact.kb_id, name: kbs.find((kb) => kb.id === fact.kb_id)?.name || fact.kb_id },
-            entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', identifier: fact.entity_identifier || null } : null,
+            entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', kind: 'other' as const, identifier: fact.entity_identifier || null } : null,
             source: null,
           })));
           if (failures.length) setFactsError(`${failures.length} knowledge base${failures.length === 1 ? '' : 's'} could not be searched.`);
@@ -552,7 +559,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
               ...fact,
               excerpt: fact.content,
               knowledge_base: { id: fact.kb_id, name: kbs.find((kb) => kb.id === fact.kb_id)?.name || fact.kb_id },
-              entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', identifier: fact.entity_identifier || null } : null,
+              entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', kind: 'other' as const, identifier: fact.entity_identifier || null } : null,
               source: null,
               })));
           }
@@ -567,7 +574,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           ...fact,
           excerpt: fact.content,
           knowledge_base: { id: fact.kb_id, name: kbs.find((kb) => kb.id === fact.kb_id)?.name || fact.kb_id },
-          entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', identifier: fact.entity_identifier || null } : null,
+          entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', kind: 'other' as const, identifier: fact.entity_identifier || null } : null,
           source: null,
         })));
         if (failures.length) setFactsError(`${failures.length} knowledge base${failures.length === 1 ? '' : 's'} could not be loaded.`);
@@ -773,6 +780,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     setEditingEntity(entity);
     setEditEntityName(entity.name);
     setEditEntityType(entity.type);
+    setEditEntityKind(isKbEntityKind(entity.kind) ? entity.kind : '');
     setEditEntityIdent(entity.identifier || '');
     setShowEditEntityModal(true);
   };
@@ -785,11 +793,15 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       await api.updateEntity(editingEntity.id, {
         name: editEntityName,
         type: editEntityType,
+        kind: editEntityKind || kindForType(editEntityType),
         identifier: editEntityIdent || undefined,
       });
       setShowEditEntityModal(false);
       setEditingEntity(null);
       await refreshData();
+      // The open subject panel is built from its context; reload it so the
+      // next edit starts from what was just saved, not the previous values.
+      if (context?.root.id === editingEntity.id) void loadContextData(editingEntity.id, editingEntity.kb_id, contextDepth);
     } catch (err) {
       console.error('Failed to update entity:', err);
     }
@@ -934,7 +946,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       ...fact,
       excerpt: fact.content,
       knowledge_base: { id: fact.kb_id, name: kbs.find((kb) => kb.id === fact.kb_id)?.name || fact.kb_id },
-      entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', identifier: fact.entity_identifier || null } : null,
+      entity: fact.entity_id ? { id: fact.entity_id, name: fact.entity_name || fact.entity_id, type: 'entity', kind: 'other' as const, identifier: fact.entity_identifier || null } : null,
       source: null,
     }));
   const displayedGraph = context ? contextAsGraph(context) : graphTree;
@@ -942,6 +954,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     id: node.id,
     name: node.name,
     type: node.type,
+    kind: kindForType(node.type),
     identifier: node.identifier,
     knowledge_base: { id: node.kb_id, name: kbs.find((kb) => kb.id === node.kb_id)?.name || node.kb_id },
     fact_count: node.fact_count,
@@ -957,6 +970,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     kb_id: context.root.knowledge_base.id,
     name: context.root.name,
     type: context.root.type,
+    kind: context.root.kind,
     identifier: context.root.identifier,
     metadata: {},
     created_at: '',
@@ -988,6 +1002,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       id: summary.entity.id,
       name: summary.entity.name,
       type: summary.entity.type,
+      kind: summary.entity.kind,
       identifier: summary.entity.identifier,
       knowledge_base: summary.knowledge_base,
       fact_count: 0,
@@ -1107,7 +1122,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
             {!selectedFact && detailEntity && (
               <aside className="muster-panel muster-accent-border min-w-0 self-start p-4 lg:sticky lg:top-0" aria-labelledby="knowledge-subject-detail-title">
-                <div className="flex items-start justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-[0.14em] muster-accent">Subject</p><h3 id="knowledge-subject-detail-title" className="mt-1 text-base font-bold muster-text-primary">{detailEntity.name}</h3>{detailEntity.identifier && <p className="mt-1 font-mono text-xs muster-text-muted">{detailEntity.identifier}</p>}</div><button type="button" onClick={handleCloseInspector} className="muster-btn muster-btn-icon muster-btn-ghost" aria-label="Close subject detail"><X className="h-4 w-4" /></button></div>
+                <div className="flex items-start justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-[0.14em] muster-accent">Subject</p><h3 id="knowledge-subject-detail-title" className="mt-1 text-base font-bold muster-text-primary">{detailEntity.name}</h3><p className="mt-1 text-xs muster-text-secondary">{kindLabel(detailEntity.kind)}{detailEntity.type && detailEntity.type !== detailEntity.kind ? ` · ${detailEntity.type}` : ''}</p>{detailEntity.identifier && <p className="mt-1 font-mono text-xs muster-text-muted">{detailEntity.identifier}</p>}</div><button type="button" onClick={handleCloseInspector} className="muster-btn muster-btn-icon muster-btn-ghost" aria-label="Close subject detail"><X className="h-4 w-4" /></button></div>
                 <div className="mt-3 flex flex-wrap items-center gap-2"><span className="muster-badge muster-badge-neutral normal-case tracking-normal">{displayKnowledgeType(detailEntity.type)}</span><span className="muster-chip">{context?.root.knowledge_base.name || detailEntity.kb_id}</span></div>
                 <div className="mt-4 border-t border-muster-border pt-3"><h4 className="text-xs font-semibold muster-text-primary">Evidence about this subject</h4><div className="mt-2 space-y-2">{detailFacts.slice(0, 4).map((fact) => <button key={fact.id} type="button" className="block w-full rounded-md border border-muster-border p-2 text-left hover:bg-muster-surface-hover" onClick={() => void handleSelectFact(factAsSummary(fact, kbs))}><span className="block text-xs font-semibold muster-text-primary">{fact.title}</span><span className="mt-1 block line-clamp-2 text-[11px] muster-text-secondary">{fact.content}</span></button>)}{detailFacts.length === 0 && <p className="text-xs muster-text-muted">No facts are attached to this subject yet.</p>}</div></div>
                 <div className="mt-4 flex flex-wrap gap-2"><button type="button" className="muster-btn muster-btn-soft text-xs" onClick={handleShowConnections} disabled={!context}><Network className="h-3.5 w-3.5" />Show connections</button><button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => handleOpenAddFactForEntity(detailEntity)}><PlusCircle className="h-3.5 w-3.5" />Add evidence</button><button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => handleOpenEditEntity(detailEntity)}><Pencil className="h-3.5 w-3.5" />Edit subject</button><button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => setShowAddRelationModal(true)} disabled={displayedEntities.filter((entity) => entity.id !== detailEntity.id).length === 0}><Link2 className="h-3.5 w-3.5" />Add connection</button></div>
@@ -1198,6 +1213,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
             <h2 id="edit-kb-entity-title" className="text-lg font-bold muster-text-primary">Edit Knowledge Graph Entity Node</h2>
             <div><label htmlFor="edit-kb-entity-name" className="muster-label">Entity Name</label><input id="edit-kb-entity-name" data-dialog-initial-focus type="text" value={editEntityName} onChange={(e) => setEditEntityName(e.target.value)} required className="muster-input muster-input-lg" /></div>
             <div><label htmlFor="edit-kb-entity-type" className="muster-label">Entity Type</label><input id="edit-kb-entity-type" type="text" placeholder="e.g. server, ip_address, email, service, database" value={editEntityType} onChange={(e) => setEditEntityType(e.target.value)} required className="muster-input" /></div>
+            <div><label htmlFor="edit-kb-entity-kind" className="muster-label">Kind</label><select id="edit-kb-entity-kind" value={editEntityKind} onChange={(e) => setEditEntityKind(e.target.value as '' | KbEntityKind)} className="muster-input"><option value="">From the type ({kindLabel(kindForType(editEntityType))})</option>{KB_ENTITY_KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}</select></div>
             <div><label htmlFor="edit-kb-entity-identifier" className="muster-label">Canonical Identifier (IP, Hostname, Email)</label><input id="edit-kb-entity-identifier" type="text" value={editEntityIdent} onChange={(e) => setEditEntityIdent(e.target.value)} className="muster-input" /></div>
             <div className="flex justify-end space-x-2 pt-2">
               <button type="button" onClick={() => { setShowEditEntityModal(false); setEditingEntity(null); }} className="muster-btn muster-btn-lg muster-btn-secondary">Cancel</button>
