@@ -322,8 +322,8 @@ Muster exposes **76 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0)
 | :--- | :--- | :--- |
 | `list_knowledge_bases` | List knowledge bases, optionally those linked to a project. | read-only |
 | `get_knowledge_overview` | Summarise the knowledge in scope: fact counts, top categories and entities. A good first call. | read-only |
-| `list_knowledge` | Browse facts in a knowledge base by text, category or entity. | read-only |
-| `list_kb_entities` | List the entities (services, hosts, people, concepts) in a knowledge base. | read-only |
+| `list_knowledge` | Browse facts in a knowledge base by text, category, entity or entity kind. | read-only |
+| `list_kb_entities` | List the entities in a knowledge base, each with a canonical kind (person, project, component, host, ...) and its free-text type. | read-only |
 | `get_entity_context` | Get an entity with its facts and its knowledge-graph neighbourhood. | read-only |
 | `list_kb_relations` | List the relations around an entity. | read-only |
 | `create_knowledge_base` | Create a knowledge base, global or linked to projects. |  |
@@ -332,10 +332,10 @@ Muster exposes **76 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0)
 | `get_entity_knowledge` | Get the facts about one entity, by id, identifier (host, IP, email) or name. | read-only |
 | `get_gained_knowledge` | Get the full content of one fact (fact_id from a list or search). | read-only |
 | `add_gained_knowledge` | Record a fact you learned (constraint, gotcha, decision), optionally about an entity. |  |
-| `upsert_kb_entity` | Create an entity, or update the one with the same identifier or name. |  |
+| `upsert_kb_entity` | Create an entity, or update the one with the same identifier or name. Its kind is derived from type unless given. |  |
 | `update_gained_knowledge` | Edit a fact. |  |
 | `update_kb_entity` | Edit an entity. |  |
-| `add_kb_relation` | Relate two entities, e.g. "depends_on". |  |
+| `add_kb_relation` | Relate two entities with a label such as "runs_on"; its family (deployment, dependency, ...) is derived unless given. |  |
 
 ### Roles (workspace administration)
 

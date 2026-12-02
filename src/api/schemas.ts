@@ -6,6 +6,7 @@
 // become mass assignment.
 
 import { z } from 'zod';
+import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../shared/kb-taxonomy.js';
 import { sanitizeSameOriginPath } from '../shared/url-security.js';
 import { cardCreateInputSchema } from '../shared/card-input-schema.js';
 
@@ -319,6 +320,7 @@ const requireKBReadScope = <T extends z.ZodObject>(schema: T) => schema.refine(
   value => Boolean(value.kb_id) !== Boolean(value.project_id),
   { message: 'exactly one of kb_id or project_id is required' },
 );
+const kbEntityKindSchema = z.enum(KB_ENTITY_KINDS);
 export const kbOverviewQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
   project_id: optionalId,
@@ -331,6 +333,7 @@ export const kbBrowseQuerySchema = requireKBReadScope(strictObject({
   category: textSchema(MAX_LABEL).optional(),
   entity_id: optionalId,
   entity_type: textSchema(MAX_LABEL).optional(),
+  entity_kind: kbEntityKindSchema.optional(),
   attached: queryBoolean.optional(),
   has_source: queryBoolean.optional(),
   ...paginationQuery,
@@ -339,6 +342,7 @@ export const kbScopedEntityListQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
   project_id: optionalId,
   type: textSchema(MAX_LABEL).optional(),
+  kind: kbEntityKindSchema.optional(),
   ...paginationQuery,
 }));
 export const kbEntityContextQuerySchema = requireKBReadScope(strictObject({
@@ -353,6 +357,8 @@ export const kbEntityContextQuerySchema = requireKBReadScope(strictObject({
   fact_limit: queryInteger(1, 100).optional(),
   relation_types: queryStringList(50).optional(),
   entity_types: queryStringList(50).optional(),
+  relation_families: queryStringList(KB_RELATION_FAMILIES.length).optional(),
+  entity_kinds: queryStringList(KB_ENTITY_KINDS.length).optional(),
 })).refine(value => Boolean(value.entity_id) !== Boolean(value.q), {
   message: 'exactly one of entity_id or q is required',
 });
@@ -370,6 +376,7 @@ export const kbEntityCreateSchema = strictObject({
   kb_id: id,
   name: textSchema(MAX_NAME),
   type: textSchema(MAX_LABEL).optional(),
+  kind: kbEntityKindSchema.optional(),
   identifier: textSchema(MAX_QUERY).optional(),
   metadata: metadataSchema.optional(),
   actor_id: optionalId,
@@ -377,6 +384,7 @@ export const kbEntityCreateSchema = strictObject({
 export const kbEntityUpdateSchema = nonEmptyUpdate(strictObject({
   name: textSchema(MAX_NAME).optional(),
   type: textSchema(MAX_LABEL).optional(),
+  kind: kbEntityKindSchema.optional(),
   identifier: textSchema(MAX_QUERY).optional(),
   metadata: metadataSchema.optional(),
   actor_id: optionalId,
@@ -412,6 +420,7 @@ export const kbRelationCreateSchema = strictObject({
   source_entity_id: id,
   target_entity_id: id,
   relation_type: textSchema(MAX_LABEL),
+  family: z.enum(KB_RELATION_FAMILIES).optional(),
   description: textSchema(200_000, 0).optional(),
   actor_id: optionalId,
 });

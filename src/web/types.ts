@@ -146,6 +146,8 @@ export interface KBEntity {
   kb_id: string;
   name: string;
   type: string;
+  /** Canonical kind; see src/shared/kb-taxonomy.ts. */
+  kind?: string | null;
   identifier: string | null;
   metadata: any;
   created_at: string;

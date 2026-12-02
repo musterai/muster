@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { resolveActor, type McpToolContext } from '../tool-context.js';
 import { jsonResult } from '../tool-result.js';
+import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../../shared/kb-taxonomy.js';
+
+const entityKind = z.enum(KB_ENTITY_KINDS);
+const relationFamily = z.enum(KB_RELATION_FAMILIES);
 
 export function registerKnowledgeTools({ server, services, auth }: McpToolContext): void {
   const pageCursor = z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/).optional();
@@ -57,14 +61,15 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     category: z.string().optional(),
     entity_id: z.string().optional(),
     entity_type: z.string().optional(),
+    entity_kind: entityKind.optional().describe('Canonical kind of the subject the facts are about'),
     attached: z.boolean().optional(),
     has_source: z.boolean().optional(),
   }, withPermission('list_knowledge', auth, async (args) => {
     scopeInput(args);
-    const { kb_id, project_id, cursor, limit, q, category, entity_id, entity_type, attached, has_source } = args;
+    const { kb_id, project_id, cursor, limit, q, category, entity_id, entity_type, entity_kind, attached, has_source } = args;
     return mcpJson(await services.kbService.listKnowledgePage(
       { kb_id, project_id },
-      { q, category, entity_id, entity_type, attached, has_source },
+      { q, category, entity_id, entity_type, entity_kind, attached, has_source },
       { cursor, limit },
       auth,
     ));
@@ -74,12 +79,13 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     ...scope,
     cursor: pageCursor,
     limit: z.number().int().min(1).max(100).optional(),
-    type: z.string().optional(),
+    type: z.string().optional().describe('Free-text subtype'),
+    kind: entityKind.optional(),
   }, withPermission('list_kb_entities', auth, async (args) => {
     scopeInput(args);
-    const { kb_id, project_id, cursor, limit, type } = args;
+    const { kb_id, project_id, cursor, limit, type, kind } = args;
     return mcpJson(await services.kbService.listScopedEntitiesPage(
-      { kb_id, project_id }, { type }, { cursor, limit }, auth,
+      { kb_id, project_id }, { type, kind }, { cursor, limit }, auth,
     ));
   }));
 
@@ -94,14 +100,16 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     fact_limit: z.number().int().min(1).max(100).optional(),
     relation_types: z.array(z.string()).max(50).optional(),
     entity_types: z.array(z.string()).max(50).optional(),
+    relation_families: z.array(relationFamily).max(10).optional(),
+    entity_kinds: z.array(entityKind).max(11).optional(),
   }, withPermission('get_entity_context', auth, async (args) => {
     scopeInput(args);
     if (!args.entity_id && !args.query) throw new Error('Exactly one entity_id or query is required');
     if (args.entity_id && args.query) throw new Error('Exactly one entity_id or query is required');
-    const { kb_id, project_id, entity_id, query, depth, max_nodes, max_edges, fact_cursor, fact_limit, relation_types, entity_types } = args;
+    const { kb_id, project_id, entity_id, query, depth, max_nodes, max_edges, fact_cursor, fact_limit, relation_types, entity_types, relation_families, entity_kinds } = args;
     return mcpJson(await services.kbService.getEntityContext(
       { kb_id, project_id }, { entity_id, query },
-      { depth, max_nodes, max_edges, fact_cursor, fact_limit, relation_types, entity_types }, auth,
+      { depth, max_nodes, max_edges, fact_cursor, fact_limit, relation_types, entity_types, relation_families, entity_kinds }, auth,
     ));
   }));
 
@@ -111,14 +119,15 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     query: z.string().optional(),
     depth: z.number().int().min(1).max(2).optional(),
     max_edges: z.number().int().min(1).max(500).optional(),
+    relation_families: z.array(relationFamily).max(10).optional(),
   }, withPermission('list_kb_relations', auth, async (args) => {
     scopeInput(args);
     if (!args.entity_id && !args.query) throw new Error('Exactly one entity_id or query is required');
     if (args.entity_id && args.query) throw new Error('Exactly one entity_id or query is required');
-    const { kb_id, project_id, entity_id, query, depth, max_edges } = args;
+    const { kb_id, project_id, entity_id, query, depth, max_edges, relation_families } = args;
     const context = await services.kbService.getEntityContext(
       { kb_id, project_id }, { entity_id, query },
-      { depth, max_edges, max_nodes: 100, fact_limit: 1 }, auth,
+      { depth, max_edges, max_nodes: 100, fact_limit: 1, relation_families }, auth,
     );
     return mcpJson({ scope: context.scope, root: context.root, edges: context.edges, truncation: context.truncation });
   }));
@@ -193,7 +202,8 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
   server.tool('upsert_kb_entity', {
     kb_id: z.string(),
     name: z.string(),
-    type: z.string().optional(),
+    type: z.string().optional().describe('Free-text subtype, e.g. "container_registry"'),
+    kind: entityKind.optional().describe('Canonical kind; derived from type when omitted'),
     identifier: z.string().optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     agent_id: z.string().optional(),
@@ -223,7 +233,8 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
   server.tool('update_kb_entity', {
     entity_id: z.string(),
     name: z.string().optional(),
-    type: z.string().optional(),
+    type: z.string().optional().describe('Free-text subtype; changing it re-derives the kind unless kind is given'),
+    kind: entityKind.optional(),
     identifier: z.string().optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     agent_id: z.string().optional(),
@@ -237,7 +248,8 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     kb_id: z.string(),
     source_entity_id: z.string(),
     target_entity_id: z.string(),
-    relation_type: z.string(),
+    relation_type: z.string().describe('Free-text label as a person would read it, e.g. "runs_on"'),
+    family: relationFamily.optional().describe('Canonical family; derived from relation_type when omitted'),
     description: z.string().optional(),
     agent_id: z.string().optional(),
   }, withPermission('add_kb_relation', auth, async (args) => {

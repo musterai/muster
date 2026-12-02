@@ -78,13 +78,13 @@ describe('knowledge rows', () => {
   const kb = { id: 'kb', name: 'Ops KB' };
   it('shows confidence as a percentage and names the subject and source', () => {
     const base = { id: 'f', title: 'T', excerpt: 'E', knowledge_base: kb, category: 'gotcha', created_at: '', updated_at: '' };
-    expect(toFactRow({ ...base, confidence: 0.85, entity: { id: 'e', name: 'db-1', type: 'host', identifier: null }, source: { principal_id: 'a', kind: 'agent', display_name: 'Scout' } }))
-      .toMatchObject({ confidence: 85, subject: 'db-1', subject_type: 'host', source: 'Scout', knowledge_base: 'Ops KB' });
+    expect(toFactRow({ ...base, confidence: 0.85, entity: { id: 'e', name: 'db-1', type: 'host', kind: 'host', identifier: null }, source: { principal_id: 'a', kind: 'agent', display_name: 'Scout' } }))
+      .toMatchObject({ confidence: 85, subject: 'db-1', subject_kind: 'Host', subject_type: 'host', source: 'Scout', knowledge_base: 'Ops KB' });
     expect(toFactRow({ ...base, confidence: 70, entity: null, source: null })).toMatchObject({ confidence: 70, subject: '', source: '' });
   });
   it('counts links in both directions', () => {
-    expect(toEntityRow({ id: 'e', name: 'db-1', type: 'host', identifier: '10.0.0.5', knowledge_base: kb, fact_count: 3, incoming_relation_count: 2, outgoing_relation_count: 1, created_at: '', updated_at: '' }))
-      .toMatchObject({ facts: 3, links: 3, identifier: '10.0.0.5' });
+    expect(toEntityRow({ id: 'e', name: 'db-1', type: 'server', kind: 'host', identifier: '10.0.0.5', knowledge_base: kb, fact_count: 3, incoming_relation_count: 2, outgoing_relation_count: 1, created_at: '', updated_at: '' }))
+      .toMatchObject({ facts: 3, links: 3, identifier: '10.0.0.5', kind: 'Host', type: 'server' });
   });
 });
 

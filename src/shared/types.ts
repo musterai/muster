@@ -1,4 +1,5 @@
 // File: src/shared/types.ts
+import type { KbEntityKind, KbRelationFamily } from './kb-taxonomy.js';
 import type { AuthContext } from './auth-context.js';
 import type { ColumnWorkflowRole, WorkflowConfigState } from './workflow-lane.js';
 
@@ -538,7 +539,10 @@ export interface KBEntity {
   id: string;
   kb_id: string;
   name: string;
+  /** Free-text subtype, as written. */
   type: string;
+  /** Canonical kind (src/shared/kb-taxonomy.ts); null only before the backfill. */
+  kind?: KbEntityKind | null;
   identifier: string | null;
   metadata: Record<string, unknown> | string | null;
   created_at: string;
@@ -549,6 +553,8 @@ export interface UpsertKBEntity {
   kb_id: string;
   name: string;
   type?: string;
+  /** Derived from type when omitted. */
+  kind?: KbEntityKind;
   identifier?: string;
   metadata?: Record<string, unknown>;
 }
@@ -556,6 +562,7 @@ export interface UpsertKBEntity {
 export interface UpdateKBEntity {
   name?: string;
   type?: string;
+  kind?: KbEntityKind;
   identifier?: string;
   metadata?: Record<string, unknown>;
 }
@@ -598,7 +605,10 @@ export interface KBIdentitySummary {
 export interface KBEntityIdentitySummary {
   id: string;
   name: string;
+  /** Free-text subtype. */
   type: string;
+  /** Canonical kind; see src/shared/kb-taxonomy.ts. */
+  kind: KbEntityKind;
   identifier: string | null;
 }
 
@@ -647,6 +657,8 @@ export interface KBKnowledgeOverview {
     categories: KBBoundedFacet;
     entity_types: KBBoundedFacet;
     relation_types: KBBoundedFacet;
+    entity_kinds: KBBoundedFacet;
+    relation_families: KBBoundedFacet;
   };
 }
 
@@ -659,12 +671,14 @@ export interface KBBrowseFilters {
   category?: string;
   entity_id?: string;
   entity_type?: string;
+  entity_kind?: KbEntityKind;
   attached?: boolean;
   has_source?: boolean;
 }
 
 export interface KBEntityListFilters {
   type?: string;
+  kind?: KbEntityKind;
 }
 
 export interface KBEntityReference {
@@ -680,6 +694,8 @@ export interface KBEntityContextOptions {
   fact_limit?: number;
   relation_types?: string[];
   entity_types?: string[];
+  relation_families?: KbRelationFamily[];
+  entity_kinds?: KbEntityKind[];
 }
 
 export interface KBEntitySummary extends KBEntityIdentitySummary {
@@ -701,6 +717,7 @@ export interface KBEntityContextNode extends KBEntitySummary {
 
 export interface KBEntityContextEdge extends KBGraphLink {
   kb_id: string;
+  family: KbRelationFamily;
   created_at: string;
 }
 
@@ -751,6 +768,8 @@ export interface KBRelation {
   source_entity_id: string;
   target_entity_id: string;
   relation_type: string;
+  /** Canonical family (src/shared/kb-taxonomy.ts); null only before the backfill. */
+  family?: KbRelationFamily | null;
   description: string | null;
   created_at: string;
   source_entity_name?: string;
@@ -762,6 +781,8 @@ export interface AddKBRelation {
   source_entity_id: string;
   target_entity_id: string;
   relation_type: string;
+  /** Derived from relation_type when omitted. */
+  family?: KbRelationFamily;
   description?: string;
 }
 

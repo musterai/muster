@@ -402,7 +402,7 @@ export const api = {
   deleteFact: (id: string) => fetchJSON<void>(`/kbs/facts/${id}`, { method: 'DELETE' }),
   upsertEntity: (data: { kb_id: string; name: string; type?: string; identifier?: string }) =>
     fetchJSON<KBEntity>('/kbs/entities', { method: 'POST', body: JSON.stringify(data) }),
-  updateEntity: (id: string, data: Partial<{ name: string; type: string; identifier: string }>) =>
+  updateEntity: (id: string, data: Partial<{ name: string; type: string; kind: string; identifier: string }>) =>
     fetchJSON<KBEntity>(`/kbs/entities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   addRelation: (data: { kb_id: string; source_entity_id: string; target_entity_id: string; relation_type: string; description?: string }) =>
     fetchJSON<KBRelation>('/kbs/relations', { method: 'POST', body: JSON.stringify(data) }),

@@ -11,6 +11,7 @@ import './grid/grid-theme.css';
 import React, { useMemo, useRef } from 'react';
 import { percentColumn, relativeTimeColumn, StramienGrid, type ColDef } from '@stramien/react';
 import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
+import { kindLabel } from '../../shared/kb-taxonomy.js';
 import { useTheme } from '../ThemeContext.js';
 import { useSyncedRowData } from './grid/useSyncedRowData.js';
 
@@ -20,6 +21,7 @@ export interface FactRow {
   excerpt: string;
   category: string;
   subject: string;
+  subject_kind: string;
   subject_type: string;
   knowledge_base: string;
   confidence: number;
@@ -30,6 +32,7 @@ export interface FactRow {
 export interface EntityRow {
   id: string;
   name: string;
+  kind: string;
   type: string;
   identifier: string;
   knowledge_base: string;
@@ -45,6 +48,7 @@ export function toFactRow(summary: KBFactBrowseSummary): FactRow {
     excerpt: summary.excerpt,
     category: summary.category,
     subject: summary.entity?.name ?? '',
+    subject_kind: summary.entity ? kindLabel(summary.entity.kind) : '',
     subject_type: summary.entity?.type ?? '',
     knowledge_base: summary.knowledge_base.name,
     // Shown as a percentage: agents record 0..1, a few older facts 0..100.
@@ -58,6 +62,7 @@ export function toEntityRow(entity: KBEntitySummary): EntityRow {
   return {
     id: entity.id,
     name: entity.name,
+    kind: kindLabel(entity.kind),
     type: entity.type,
     identifier: entity.identifier ?? '',
     knowledge_base: entity.knowledge_base.name,
@@ -85,7 +90,8 @@ const FACT_COLUMNS: ColDef<FactRow>[] = [
   { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false },
   { field: 'category', headerName: 'Category', width: 130, minWidth: 100, filter: 'set' },
   { field: 'subject', headerName: 'Subject', width: 170, minWidth: 110, filter: 'text' },
-  { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set' },
+  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set' },
+  { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
   { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
   { field: 'source', headerName: 'Source', width: 140, minWidth: 90, filter: 'text' },
@@ -95,7 +101,8 @@ const FACT_COLUMNS: ColDef<FactRow>[] = [
 
 const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
   { field: 'name', headerName: 'Subject', width: 240, minWidth: 140, filter: 'text' },
-  { field: 'type', headerName: 'Type', width: 130, minWidth: 90, filter: 'set' },
+  { field: 'kind', headerName: 'Kind', width: 120, minWidth: 90, filter: 'set' },
+  { field: 'type', headerName: 'Type', width: 150, minWidth: 90, filter: 'set' },
   { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono' },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
   { field: 'facts', headerName: 'Facts', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
