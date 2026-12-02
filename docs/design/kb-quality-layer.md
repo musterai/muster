@@ -242,6 +242,23 @@ renamed or deleted, so older clients keep working.
   write sets them, and reads treat a missing value as `other` / `related`.
 - The subject edit dialog offers "From the type" or an explicit kind.
 
+### As built (part 2, MUS-99)
+
+- The trust factor adds its parts instead of multiplying them: 1.0, plus 0.2
+  once confirmed, plus up to 0.2 for a recent confirmation (halving per year,
+  in steps at 1, 3 and 6 months and 1, 1.5, 2, 3 and 4 years), plus 0.05 for a
+  cited source, capped at 1.5. That keeps it a portable SQL expression and is
+  within a percent of the multiplied form. Weights live in
+  `src/services/kb-trust.ts`.
+- Ranked results multiply relevance by the factor in thousandths, so cursors
+  stay integers. Browsing pages carry the first page's time in the cursor;
+  `search_knowledge` ranks against the start of the current day.
+- A fact can only be superseded by an active fact in the same knowledge base.
+  Deleting the replacement makes the old fact active again.
+- `recorded_by` is added to summaries; `source` keeps the same value for
+  compatibility.
+- The Answers table hides replaced answers unless "Show replaced" is ticked.
+
 ## Out of scope
 
 - Changing fact categories. They stay free text; families and kinds carry

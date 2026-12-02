@@ -8,7 +8,7 @@ import type {
 } from '../shared/types.js';
 
 export type {
-  Card, CardSummary, Column, CardAssignee, Label, DocumentSummary, CardWorkLinkKind, CardWorkLinkProvider, CardWorkLink, CreateCardWorkLink, StoredCardLinkType, CardLinkRelationType, LinkedCardSummary, Document, KnowledgeBase, KBFact, KBFactSummary, KBRelation, KBGraphNode, KBReadScopeInput, KBReadScopeSummary, KBIdentitySummary, KBEntityIdentitySummary, KBSourceSummary, KBFactBrowseSummary, KBFacetBucket, KBBoundedFacet, KBKnowledgeOverview, KBEntityListFilters, KBEntityReference, KBEntityContextOptions, KBEntitySummary, KBEntityCandidate, KBEntityContextNode, ApiToken, CreatedApiToken,
+  Card, CardSummary, Column, CardAssignee, Label, DocumentSummary, CardWorkLinkKind, CardWorkLinkProvider, CardWorkLink, CreateCardWorkLink, StoredCardLinkType, CardLinkRelationType, LinkedCardSummary, Document, KnowledgeBase, KBFact, KBFactSummary, KBRelation, KBGraphNode, KBReadScopeInput, KBReadScopeSummary, KBIdentitySummary, KBEntityIdentitySummary, KBSourceSummary, KBFactBrowseSummary, KBFacetBucket, KBBoundedFacet, KBKnowledgeOverview, KBEntityListFilters, KBEntityReference, KBEntityContextOptions, KBEntitySummary, KBEntityCandidate, KBEntityContextNode, ApiToken, CreatedApiToken, KBFactSource, AddKBFactSource, KBFactSourceKind, KBFactStatus,
 } from '../shared/types.js';
 
 /** Outcome of a card move; a refusal carries the server's reason. */

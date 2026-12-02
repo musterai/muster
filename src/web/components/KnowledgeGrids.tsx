@@ -25,7 +25,11 @@ export interface FactRow {
   subject_type: string;
   knowledge_base: string;
   confidence: number;
-  source: string;
+  recorded_by: string;
+  sources: number;
+  /** ISO time of the last confirmation; empty when never confirmed. */
+  confirmed_at: string;
+  status: string;
   updated_at: string;
 }
 
@@ -53,7 +57,10 @@ export function toFactRow(summary: KBFactBrowseSummary): FactRow {
     knowledge_base: summary.knowledge_base.name,
     // Shown as a percentage: agents record 0..1, a few older facts 0..100.
     confidence: summary.confidence <= 1 ? Math.round(summary.confidence * 100) : summary.confidence,
-    source: summary.source?.display_name ?? '',
+    recorded_by: (summary.recorded_by ?? summary.source)?.display_name ?? '',
+    sources: summary.source_count ?? 0,
+    confirmed_at: summary.last_confirmed_at ?? '',
+    status: summary.status === 'superseded' ? 'Replaced' : '',
     updated_at: summary.updated_at,
   };
 }
@@ -94,7 +101,10 @@ const FACT_COLUMNS: ColDef<FactRow>[] = [
   { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
   { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
-  { field: 'source', headerName: 'Source', width: 140, minWidth: 90, filter: 'text' },
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100 } as ColDef<FactRow>,
+  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
+  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set' },
+  { field: 'recorded_by', headerName: 'Recorded by', width: 140, minWidth: 90, filter: 'text', hide: true },
   { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
 ];

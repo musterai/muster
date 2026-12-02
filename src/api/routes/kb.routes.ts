@@ -1,5 +1,6 @@
 // File: src/api/routes/kb.routes.ts
 import type { KbEntityKind, KbRelationFamily } from '../../shared/kb-taxonomy.js';
+import type { KBFactStatus } from '../../shared/types.js';
 import { Router, Request, Response, NextFunction } from 'express';
 import { KBService } from '../../services/kb.service.js';
 import { AuthContext } from '../../shared/auth-context.js';
@@ -8,6 +9,10 @@ import { validateRequest } from '../middleware/validate.js';
 import {
   idParamsSchema,
   kbActorSchema,
+  kbFactConfirmSchema,
+  kbFactSupersedeSchema,
+  kbFactSourcesSchema,
+  kbFactSourceParamsSchema,
   kbBrowseQuerySchema,
   kbCreateSchema,
   kbEntityCreateSchema,
@@ -93,6 +98,8 @@ export function createKBRouter(kbService: KBService): Router {
         entity_type: req.query.entity_type as string | undefined,
         entity_kind: req.query.entity_kind as KbEntityKind | undefined,
         attached: req.query.attached as boolean | undefined,
+        confirmed: req.query.confirmed as boolean | undefined,
+        status: req.query.status as KBFactStatus | 'all' | undefined,
         has_source: req.query.has_source as boolean | undefined,
       }, {
         cursor: req.query.cursor as string | undefined,
@@ -327,6 +334,43 @@ export function createKBRouter(kbService: KBService): Router {
       const { actor_id: claimedActorId, ...data } = req.body;
       const fact = await kbService.updateFact(req.params.id, data, getActorId(req, claimedActorId), undefined, req.authContext);
       res.json(fact);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Confirm a fact is still true (MUS-99): a ranking signal, never an expiry.
+  router.post('/kbs/facts/:id/confirm', ...validateRequest({ body: kbFactConfirmSchema, params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { actor_id: claimedActorId, source } = req.body;
+      res.json(await kbService.confirmFact(req.params.id, { source }, getActorId(req, claimedActorId), undefined, req.authContext));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Mark a fact as replaced by another one; it is kept, but left out of answers.
+  router.post('/kbs/facts/:id/supersede', ...validateRequest({ body: kbFactSupersedeSchema, params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { actor_id: claimedActorId, by_fact_id } = req.body;
+      res.json(await kbService.supersedeFact(req.params.id, { by_fact_id }, getActorId(req, claimedActorId), undefined, req.authContext));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/kbs/facts/:id/sources', ...validateRequest({ body: kbFactSourcesSchema, params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { actor_id: claimedActorId, sources } = req.body;
+      res.status(201).json(await kbService.addFactSources(req.params.id, sources, getActorId(req, claimedActorId), undefined, req.authContext));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.delete('/kbs/facts/:id/sources/:sourceId', ...validateRequest({ body: kbActorSchema, params: kbFactSourceParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json(await kbService.removeFactSource(req.params.id, req.params.sourceId, getActorId(req, req.body?.actor_id), undefined, req.authContext));
     } catch (err) {
       next(err);
     }
