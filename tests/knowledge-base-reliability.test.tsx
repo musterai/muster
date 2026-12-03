@@ -65,6 +65,7 @@ const browseSummary = (id: string, title: string): KBFactBrowseSummary => ({
 const overview = (): KBKnowledgeOverview => ({
   scope: { kind: 'project', id: project.id, name: project.name, knowledge_base_count: 2 },
   totals: { facts: 48, attached_facts: 21, unattached_facts: 27, entities: 18, relations: 22, confirmed_facts: 0, sourced_facts: 0, superseded_facts: 0 },
+  health: { unattached_facts: 27, unsourced_facts: 48, unclassified_entities: 0, orphan_entities: 0, duplicate_entities: 0, fragmented_relation_labels: 0 },
   facets: {
     knowledge_bases: { items: [], has_more: false },
     categories: { items: [], has_more: false },

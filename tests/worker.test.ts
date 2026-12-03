@@ -2,6 +2,7 @@
 // The Muster worker end to end: a real git repository, a fake coding agent,
 // and the real MCP server over an in-memory transport.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -149,7 +150,7 @@ describe('muster worker against the MCP server', () => {
       documentService: createDocumentServiceForTest(db, eventService),
       agentService: new AgentService(db, eventService),
       eventService,
-      kbService: new KBService(db, eventService, new KBReadScopeResolver(db)),
+      kbService: new KBService(db, eventService, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), eventService)),
       roleService: {} as RoleService,
     } as Services;
 

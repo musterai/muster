@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -61,7 +62,7 @@ describe('domain data integrity', () => {
     cardService = createCardServiceForTest(db, eventService);
     agentService = new AgentService(db, eventService);
     documentService = createDocumentServiceForTest(db, eventService);
-    kbService = new KBService(db, eventService, new KBReadScopeResolver(db));
+    kbService = new KBService(db, eventService, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), eventService));
   });
 
   afterEach(async () => {

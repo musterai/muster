@@ -7,6 +7,7 @@ import { deriveKeyPrefix, formatCardKey } from '../shared/card-key.js';
 import { deriveSlug } from '../shared/slug.js';
 import { rebalanceRanks } from '../shared/lexorank.js';
 import { familyForLabel, kindForType } from '../shared/kb-taxonomy.js';
+import { entityIdentifierKey, entityNameKey, factContentKey } from '../services/kb-keys.js';
 
 /**
  * The schema is the clean-slate schema described by the approved multi-user
@@ -221,6 +222,9 @@ export class Migrator {
       if (await this.hasColumns(tx, [{ table: 'kb_entity', column: 'kind' }, { table: 'kb_relation', column: 'family' }])) {
         await this.backfillKbTaxonomy(tx);
       }
+      if (await this.hasColumns(tx, [{ table: 'kb_entity', column: 'name_key' }, { table: 'kb_fact', column: 'content_key' }])) {
+        await this.backfillKbKeys(tx);
+      }
     });
   }
 
@@ -241,6 +245,28 @@ export class Migrator {
     );
     for (const relation of relations) {
       await db.execute('UPDATE kb_relation SET family = ? WHERE id = ? AND family IS NULL', [familyForLabel(relation.relation_type), relation.id]);
+    }
+  }
+
+  /**
+   * Computes duplicate-detection keys for subjects and facts that have none
+   * (rows from before migration 017). Idempotent: only NULL keys are filled.
+   */
+  private async backfillKbKeys(db: DatabaseAdapter): Promise<void> {
+    const entities = await db.query<{ id: string; name: string | null; identifier: string | null }>(
+      'SELECT id, name, identifier FROM kb_entity WHERE name_key IS NULL',
+    );
+    for (const entity of entities) {
+      await db.execute(
+        'UPDATE kb_entity SET name_key = ?, identifier_key = ? WHERE id = ? AND name_key IS NULL',
+        [entityNameKey(entity.name), entityIdentifierKey(entity.identifier), entity.id],
+      );
+    }
+    const facts = await db.query<{ id: string; title: string | null; content: string | null }>(
+      'SELECT id, title, content FROM kb_fact WHERE content_key IS NULL',
+    );
+    for (const fact of facts) {
+      await db.execute('UPDATE kb_fact SET content_key = ? WHERE id = ? AND content_key IS NULL', [factContentKey(fact.title ?? '', fact.content ?? ''), fact.id]);
     }
   }
 

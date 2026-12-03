@@ -17,6 +17,7 @@ import {
   EventService,
   InvitationService,
   KBService,
+  KBQualityService,
   KBReadScopeResolver,
   McpOAuthService,
   OidcService,
@@ -93,7 +94,7 @@ export function createApplicationServices(
     relationOperations: cardRelationOperations,
   });
   const kbReadScopeResolver = new KBReadScopeResolver(db);
-  const kbService = new KBService(db, eventService, kbReadScopeResolver);
+  const kbService = new KBService(db, eventService, kbReadScopeResolver, new KBQualityService(db, kbReadScopeResolver, eventService));
 
   return {
     db,

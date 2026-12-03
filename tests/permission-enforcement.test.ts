@@ -9,6 +9,7 @@
 // 6. With MUSTER_AUTH_MODE=open, the existing test suite passes unchanged.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDatabaseAdapter } from '../src/db/factory.js';
@@ -125,7 +126,7 @@ describe('MUS-22: Permission enforcement', () => {
     commentService = new CommentService(db, eventService);
     documentService = createDocumentServiceForTest(db, eventService);
     agentService = new AgentService(db, eventService);
-    kbService = new KBService(db, eventService, new KBReadScopeResolver(db));
+    kbService = new KBService(db, eventService, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), eventService));
 
     await roleService.seedPreset(wsId);
   });

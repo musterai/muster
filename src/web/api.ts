@@ -1,5 +1,5 @@
 // File: src/web/api.ts
-import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions, AddKBFactSource } from './types.js';
+import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions, AddKBFactSource, KBKnowledgeHealth, KBEntityMergeResult } from './types.js';
 
 const API_BASE = '/api/v1';
 
@@ -405,13 +405,22 @@ export const api = {
     fetchJSON<KBFact>(`/kbs/facts/${id}/sources/${sourceId}`, { method: 'DELETE', body: JSON.stringify({}) }),
   addFact: (data: { kb_id: string; title: string; content: string; category?: string; entity_name?: string; entity_identifier?: string; entity_type?: string }) =>
     fetchJSON<KBFact>('/kbs/facts', { method: 'POST', body: JSON.stringify(data) }),
-  updateFact: (id: string, data: Partial<{ title: string; content: string; category: string; entity_name: string; entity_identifier: string; entity_type: string }>) =>
+  updateFact: (id: string, data: Partial<{ title: string; content: string; category: string; entity_id: string; entity_name: string; entity_identifier: string; entity_type: string }>) =>
     fetchJSON<KBFact>(`/kbs/facts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFact: (id: string) => fetchJSON<void>(`/kbs/facts/${id}`, { method: 'DELETE' }),
   upsertEntity: (data: { kb_id: string; name: string; type?: string; identifier?: string }) =>
     fetchJSON<KBEntity>('/kbs/entities', { method: 'POST', body: JSON.stringify(data) }),
   updateEntity: (id: string, data: Partial<{ name: string; type: string; kind: string; identifier: string }>) =>
     fetchJSON<KBEntity>(`/kbs/entities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteEntity: (id: string) => fetchJSON<void>(`/kbs/entities/${id}`, { method: 'DELETE' }),
+  getKnowledgeHealth: (scope: KBReadScopeInput, options: { limit?: number } = {}, signal?: AbortSignal) =>
+    fetchJSON<KBKnowledgeHealth>(`/kbs/health${knowledgeQuery(scope, options)}`, { signal }),
+  mergeEntities: (keepId: string, mergeId: string) =>
+    fetchJSON<KBEntityMergeResult>(`/kbs/entities/${keepId}/merge`, { method: 'POST', body: JSON.stringify({ merge_entity_id: mergeId }) }),
+  dismissDuplicate: (entityId: string, otherEntityId: string) =>
+    fetchJSON<{ entity_ids: [string, string]; dismissed: true }>(`/kbs/entities/${entityId}/not-duplicate`, { method: 'POST', body: JSON.stringify({ other_entity_id: otherEntityId }) }),
+  renameRelationLabel: (kbId: string, from: string, to: string) =>
+    fetchJSON<{ kb_id: string; from: string; to: string; renamed: number }>(`/kbs/${kbId}/relation-labels/rename`, { method: 'POST', body: JSON.stringify({ from, to }) }),
   addRelation: (data: { kb_id: string; source_entity_id: string; target_entity_id: string; relation_type: string; description?: string }) =>
     fetchJSON<KBRelation>('/kbs/relations', { method: 'POST', body: JSON.stringify(data) }),
 

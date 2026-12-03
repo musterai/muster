@@ -9,7 +9,7 @@ export interface AppLocation {
   cardReference: string | null;
 }
 
-export type KnowledgeView = 'explore' | 'facts' | 'entities' | 'graph';
+export type KnowledgeView = 'explore' | 'facts' | 'entities' | 'health' | 'graph';
 
 export interface KnowledgeUrlState {
   view: KnowledgeView;
@@ -77,7 +77,7 @@ export function readBrowserLocation(): AppLocation {
   return parseAppLocation(window.location.pathname);
 }
 
-const KNOWLEDGE_VIEWS: readonly KnowledgeView[] = ['explore', 'facts', 'entities', 'graph'];
+const KNOWLEDGE_VIEWS: readonly KnowledgeView[] = ['explore', 'facts', 'entities', 'health', 'graph'];
 
 function parseKnowledgeBoolean(value: string | null): 'all' | 'attached' | 'unattached' {
   if (value === 'attached' || value === 'unattached') return value;

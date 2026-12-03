@@ -57,3 +57,10 @@ export class DocumentStateError extends AppError {
     super(message, 409, code, details);
   }
 }
+
+/** A knowledge-base rule refusal (for example, merging subjects is for people). */
+export class KBRuleError extends AppError {
+  constructor(code: string, message: string, details: Record<string, unknown>, statusCode = 409) {
+    super(message, statusCode, code, details);
+  }
+}

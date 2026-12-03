@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { withPermission } from '../../shared/permission-enforcer.js';
 import { resolveActor, type McpToolContext } from '../tool-context.js';
 import { jsonResult } from '../tool-result.js';
+import { KBRuleError } from '../../shared/errors.js';
 import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../../shared/kb-taxonomy.js';
 import { KB_FACT_SOURCE_KINDS, KB_FACT_STATUSES } from '../../shared/types.js';
 
@@ -13,6 +14,9 @@ const factSource = z.object({
 }).strict();
 const NO_SOURCE_HINT = 'This fact cites no source. Add one with add_knowledge_source (a card, document, commit, URL or what you observed) so people can check it.';
 const relationFamily = z.enum(KB_RELATION_FAMILIES);
+const REPEAT_HINT = 'This exactly repeats an existing fact, so nothing new was stored; duplicate_of is that fact (any new sources were added to it). Confirm it with confirm_knowledge if you checked it is still true.';
+const SIMILAR_FACT_HINT = 'duplicate_candidates lists facts with a similar title. If one says the same thing, delete this one; if this replaces one, use supersede_knowledge.';
+const SIMILAR_ENTITY_HINT = 'duplicate_candidates lists subjects that may be the same thing. Use the existing one for new facts; a person can merge duplicates in the Health view.';
 
 export function registerKnowledgeTools({ server, services, auth }: McpToolContext): void {
   const pageCursor = z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/).optional();
@@ -207,7 +211,12 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
   }, withPermission('add_gained_knowledge', auth, async ({ agent_id, ...args }) => {
     const actorId = resolveActor(auth, { agent_id });
     const fact = await services.kbService.addFact(args, actorId, undefined, auth);
-    return jsonResult(fact.sources?.length ? fact : { ...fact, next: NO_SOURCE_HINT });
+    if (fact.duplicate_of) return jsonResult({ ...fact, next: REPEAT_HINT });
+    const hints = [
+      ...(fact.duplicate_candidates?.length ? [SIMILAR_FACT_HINT] : []),
+      ...(fact.sources?.length ? [] : [NO_SOURCE_HINT]),
+    ];
+    return jsonResult(hints.length ? { ...fact, next: hints.join(' ') } : fact);
   }));
 
   server.tool('upsert_kb_entity', {
@@ -219,9 +228,10 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     metadata: z.record(z.string(), z.unknown()).optional(),
     agent_id: z.string().optional(),
   }, withPermission('upsert_kb_entity', auth, async (args) => {
-    const actorId = resolveActor(auth);
-    const entity = await services.kbService.upsertEntity(args, actorId, undefined, auth);
-    return jsonResult(entity);
+    const actorId = resolveActor(auth, { agent_id: args.agent_id });
+    const { agent_id: _agentId, ...data } = args;
+    const entity = await services.kbService.upsertEntityReportingDuplicates(data, actorId, auth);
+    return jsonResult(entity.duplicate_candidates?.length ? { ...entity, next: SIMILAR_ENTITY_HINT } : entity);
   }));
 
   server.tool('update_gained_knowledge', {
@@ -306,4 +316,46 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     return jsonResult(relation);
   }));
 
+  server.tool('get_knowledge_health', {
+    ...scope,
+    limit: z.number().int().min(1).max(50).optional().describe('Items per list; default 10'),
+  }, withPermission('get_knowledge_health', auth, async (args) => {
+    const selected = scopeInput(args);
+    return mcpJson(await services.kbService.quality.getKnowledgeHealth(selected, { limit: args.limit }, auth));
+  }));
+
+  // Merging and dismissing are for people. An anonymous MCP caller (open mode
+  // without agent_id) cannot show it is one, so it is refused too.
+  const identifiedCaller = (agentId: string | undefined, operation: 'merge' | 'dismiss') => {
+    const actorId = resolveActor(auth, { agent_id: agentId });
+    if (!actorId) {
+      throw new KBRuleError('KB_PEOPLE_ONLY', 'This is for people: they resolve duplicates in the Health view.', { rule: 'people_only', operation }, 403);
+    }
+    return actorId;
+  };
+
+  server.tool('merge_kb_entities', {
+    keep_entity_id: z.string().describe('The subject to keep'),
+    merge_entity_id: z.string().describe('The duplicate in the same knowledge base; its facts and relations move to the kept subject'),
+    agent_id: z.string().optional(),
+  }, withPermission('merge_kb_entities', auth, async ({ keep_entity_id, merge_entity_id, agent_id }) => {
+    return jsonResult(await services.kbService.quality.mergeEntities(keep_entity_id, merge_entity_id, identifiedCaller(agent_id, 'merge'), undefined, auth));
+  }));
+
+  server.tool('dismiss_duplicate', {
+    entity_id: z.string(),
+    other_entity_id: z.string(),
+    agent_id: z.string().optional(),
+  }, withPermission('dismiss_duplicate', auth, async ({ entity_id, other_entity_id, agent_id }) => {
+    return jsonResult(await services.kbService.quality.dismissDuplicate(entity_id, other_entity_id, identifiedCaller(agent_id, 'dismiss'), undefined, auth));
+  }));
+
+  server.tool('rename_kb_relation_label', {
+    kb_id: z.string(),
+    from: z.string().min(1).max(120).describe('The label as stored'),
+    to: z.string().min(1).max(120).describe('The label to use instead, usually suggested_label from get_knowledge_health'),
+    agent_id: z.string().optional(),
+  }, withPermission('rename_kb_relation_label', auth, async ({ kb_id, from, to, agent_id }) => {
+    return jsonResult(await services.kbService.quality.renameRelationLabel(kb_id, from, to, resolveActor(auth, { agent_id }), undefined, auth));
+  }));
 }
