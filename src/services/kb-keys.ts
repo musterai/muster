@@ -59,15 +59,12 @@ export function titleSimilarity(left: string[], right: string[]): number {
 /** Titles at least this similar are reported as near duplicates. */
 export const FACT_TITLE_SIMILARITY = 0.6;
 
-const TRAILING_PREPOSITIONS = new Set(['to', 'on', 'in', 'at', 'with', 'via', 'from', 'by', 'for', 'into', 'onto', 'of']);
-
 /**
- * Relation labels that differ only in case, separators or a trailing
- * preposition say the same thing: "runs_on", "Runs on", "RunsOn" and
- * "runs" share a key; "deployed_to" and "deployed_on" do too.
+ * Relation labels that differ only in case, separators or camelCase say the
+ * same thing: "runs_on", "Runs on" and "RunsOn" share a key. Words are never
+ * dropped: a preposition can reverse a label's direction ("runs" vs
+ * "runs_on", "reports" vs "reports_to"), so those stay apart.
  */
 export function relationLabelKey(label: string): string {
-  const words = normalizeKbText(label.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).split(' ').filter(Boolean);
-  while (words.length > 1 && TRAILING_PREPOSITIONS.has(words[words.length - 1])) words.pop();
-  return words.join('_');
+  return normalizeKbText(label.replace(/([a-z0-9])([A-Z])/g, '$1 $2')).split(' ').filter(Boolean).join('_');
 }

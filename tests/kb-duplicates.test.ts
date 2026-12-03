@@ -35,10 +35,13 @@ describe('duplicate keys', () => {
   });
 
   it('gives labels that say the same thing one key', () => {
-    expect(relationLabelKey('runs_on')).toBe('runs');
-    expect(relationLabelKey('Runs on')).toBe('runs');
-    expect(relationLabelKey('RunsOn')).toBe('runs');
-    expect(relationLabelKey('deployed_to')).toBe(relationLabelKey('deployed_on'));
+    expect(relationLabelKey('runs_on')).toBe('runs_on');
+    expect(relationLabelKey('Runs on')).toBe('runs_on');
+    expect(relationLabelKey('RunsOn')).toBe('runs_on');
+    // A preposition can reverse the direction, so it is never dropped.
+    expect(relationLabelKey('runs')).not.toBe(relationLabelKey('runs_on'));
+    expect(relationLabelKey('reports')).not.toBe(relationLabelKey('reports_to'));
+    expect(relationLabelKey('deployed_to')).not.toBe(relationLabelKey('deployed_on'));
     expect(relationLabelKey('pulls_images_from')).not.toBe(relationLabelKey('pulls_from'));
     expect(relationLabelKey('uses')).not.toBe(relationLabelKey('uses_datastore'));
   });

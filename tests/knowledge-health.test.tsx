@@ -127,6 +127,9 @@ describe('KnowledgeHealth', () => {
     await flush();
 
     await act(async () => button(container, 'Rename “Runs on” to “runs_on”').click());
+    expect(container.textContent).toContain('Rename the connection labelled “Runs on” to “runs_on”? This cannot be undone.');
+    expect(mocks.renameRelationLabel).not.toHaveBeenCalled();
+    await act(async () => button(container, 'Rename').click());
     expect(mocks.renameRelationLabel).toHaveBeenCalledWith('kb', 'Runs on', 'runs_on');
     await flush();
 
