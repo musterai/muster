@@ -1,5 +1,5 @@
 // File: src/web/api.ts
-import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions } from './types.js';
+import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions, AddKBFactSource } from './types.js';
 
 const API_BASE = '/api/v1';
 
@@ -395,6 +395,14 @@ export const api = {
     return Promise.all(summaries.map(summary => api.getKBFact(summary.id, signal)));
   },
   getKBFact: (id: string, signal?: AbortSignal) => fetchJSON<KBFact>(`/kbs/facts/${id}`, { signal }),
+  confirmKBFact: (id: string, source?: AddKBFactSource) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/confirm`, { method: 'POST', body: JSON.stringify(source ? { source } : {}) }),
+  supersedeKBFact: (id: string, byFactId: string) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/supersede`, { method: 'POST', body: JSON.stringify({ by_fact_id: byFactId }) }),
+  addKBFactSources: (id: string, sources: AddKBFactSource[]) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/sources`, { method: 'POST', body: JSON.stringify({ sources }) }),
+  removeKBFactSource: (id: string, sourceId: string) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/sources/${sourceId}`, { method: 'DELETE', body: JSON.stringify({}) }),
   addFact: (data: { kb_id: string; title: string; content: string; category?: string; entity_name?: string; entity_identifier?: string; entity_type?: string }) =>
     fetchJSON<KBFact>('/kbs/facts', { method: 'POST', body: JSON.stringify(data) }),
   updateFact: (id: string, data: Partial<{ title: string; content: string; category: string; entity_name: string; entity_identifier: string; entity_type: string }>) =>

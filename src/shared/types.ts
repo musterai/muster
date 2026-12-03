@@ -575,11 +575,46 @@ export interface KBFact {
   content: string;
   category: string;
   confidence: number;
+  /** Who recorded the fact ("recorded by"); not what it cites, see sources. */
   source_principal_id: string | null;
   created_at: string;
   updated_at: string;
+  /** When the fact was known to be true. */
+  observed_at?: string | null;
+  /** Last time someone confirmed it is still true; never an expiry. */
+  last_confirmed_at?: string | null;
+  confirmed_count?: number;
+  status?: KBFactStatus;
+  superseded_by?: string | null;
   entity_name?: string;
   entity_identifier?: string;
+  /** Detail reads only. */
+  sources?: KBFactSource[];
+}
+
+export const KB_FACT_STATUSES = ['active', 'superseded'] as const;
+export type KBFactStatus = typeof KB_FACT_STATUSES[number];
+
+export const KB_FACT_SOURCE_KINDS = ['card', 'document', 'work_link', 'commit', 'url', 'observation'] as const;
+export type KBFactSourceKind = typeof KB_FACT_SOURCE_KINDS[number];
+
+/** What a fact cites. `ref` is a card or document id, a URL, a commit, or the observation text. */
+export interface KBFactSource {
+  id: string;
+  fact_id: string;
+  kind: KBFactSourceKind;
+  ref: string;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  /** Card key or document title, when the reference resolves. */
+  label?: string | null;
+}
+
+export interface AddKBFactSource {
+  kind: KBFactSourceKind;
+  ref: string;
+  note?: string;
 }
 
 /** Collection/search representation: potentially large fact content is detail-only. */
@@ -627,7 +662,17 @@ export interface KBFactBrowseSummary {
   category: string;
   confidence: number;
   entity: KBEntityIdentitySummary | null;
+  /** Who recorded the fact. Kept under its old name for compatibility; same as recorded_by. */
   source: KBSourceSummary | null;
+  recorded_by: KBSourceSummary | null;
+  source_count: number;
+  observed_at: string | null;
+  last_confirmed_at: string | null;
+  confirmed_count: number;
+  status: KBFactStatus;
+  superseded_by: string | null;
+  /** Ranking trust factor (1.0 to 1.5): confirmation, its recency, and sources. */
+  trust: number;
   created_at: string;
   updated_at: string;
 }
@@ -651,6 +696,11 @@ export interface KBKnowledgeOverview {
     unattached_facts: number;
     entities: number;
     relations: number;
+    /** Active facts confirmed at least once. */
+    confirmed_facts: number;
+    /** Active facts citing at least one source. */
+    sourced_facts: number;
+    superseded_facts: number;
   };
   facets: {
     knowledge_bases: KBBoundedFacet;
@@ -673,7 +723,11 @@ export interface KBBrowseFilters {
   entity_type?: string;
   entity_kind?: KbEntityKind;
   attached?: boolean;
+  /** Cites at least one source (not: has a recorded author). */
   has_source?: boolean;
+  /** Default `active`: superseded facts stay out of answers unless asked for. */
+  status?: KBFactStatus | 'all';
+  confirmed?: boolean;
 }
 
 export interface KBEntityListFilters {
@@ -749,9 +803,12 @@ export interface AddGainedKnowledge {
   entity_identifier?: string;
   confidence?: number;
   source_principal_id?: string;
+  observed_at?: string;
+  sources?: AddKBFactSource[];
 }
 
 export interface UpdateKBFact {
+  observed_at?: string;
   title?: string;
   content?: string;
   category?: string;

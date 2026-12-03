@@ -3,8 +3,15 @@ import { withPermission } from '../../shared/permission-enforcer.js';
 import { resolveActor, type McpToolContext } from '../tool-context.js';
 import { jsonResult } from '../tool-result.js';
 import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../../shared/kb-taxonomy.js';
+import { KB_FACT_SOURCE_KINDS, KB_FACT_STATUSES } from '../../shared/types.js';
 
 const entityKind = z.enum(KB_ENTITY_KINDS);
+const factSource = z.object({
+  kind: z.enum(KB_FACT_SOURCE_KINDS).describe('card or document (id or card key), work_link, commit, url, or observation (the text)'),
+  ref: z.string().min(1).max(2000),
+  note: z.string().max(2000).optional(),
+}).strict();
+const NO_SOURCE_HINT = 'This fact cites no source. Add one with add_knowledge_source (a card, document, commit, URL or what you observed) so people can check it.';
 const relationFamily = z.enum(KB_RELATION_FAMILIES);
 
 export function registerKnowledgeTools({ server, services, auth }: McpToolContext): void {
@@ -63,13 +70,15 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     entity_type: z.string().optional(),
     entity_kind: entityKind.optional().describe('Canonical kind of the subject the facts are about'),
     attached: z.boolean().optional(),
-    has_source: z.boolean().optional(),
+    has_source: z.boolean().optional().describe('Cites at least one source'),
+    confirmed: z.boolean().optional().describe('Confirmed at least once'),
+    status: z.enum([...KB_FACT_STATUSES, 'all']).optional().describe('Default active: superseded facts are left out'),
   }, withPermission('list_knowledge', auth, async (args) => {
     scopeInput(args);
-    const { kb_id, project_id, cursor, limit, q, category, entity_id, entity_type, entity_kind, attached, has_source } = args;
+    const { kb_id, project_id, cursor, limit, q, category, entity_id, entity_type, entity_kind, attached, has_source, confirmed, status } = args;
     return mcpJson(await services.kbService.listKnowledgePage(
       { kb_id, project_id },
-      { q, category, entity_id, entity_type, entity_kind, attached, has_source },
+      { q, category, entity_id, entity_type, entity_kind, attached, has_source, confirmed, status },
       { cursor, limit },
       auth,
     ));
@@ -192,11 +201,13 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     entity_type: z.string().optional(),
     entity_identifier: z.string().optional(),
     confidence: z.number().optional(),
+    observed_at: z.string().optional().describe('When the fact was known to be true (ISO-8601); defaults to now'),
+    sources: z.array(factSource).max(20).optional().describe('What the fact is based on, so people can check it'),
     agent_id: z.string().optional(),
-  }, withPermission('add_gained_knowledge', auth, async (args) => {
-    const actorId = resolveActor(auth);
+  }, withPermission('add_gained_knowledge', auth, async ({ agent_id, ...args }) => {
+    const actorId = resolveActor(auth, { agent_id });
     const fact = await services.kbService.addFact(args, actorId, undefined, auth);
-    return jsonResult(fact);
+    return jsonResult(fact.sources?.length ? fact : { ...fact, next: NO_SOURCE_HINT });
   }));
 
   server.tool('upsert_kb_entity', {
@@ -223,10 +234,47 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     entity_type: z.string().optional(),
     entity_identifier: z.string().optional(),
     confidence: z.number().optional(),
+    observed_at: z.string().optional(),
     agent_id: z.string().optional(),
-  }, withPermission('update_gained_knowledge', auth, async ({ fact_id, ...data }) => {
-    const actorId = resolveActor(auth);
+  }, withPermission('update_gained_knowledge', auth, async ({ fact_id, agent_id, ...data }) => {
+    const actorId = resolveActor(auth, { agent_id });
     const fact = await services.kbService.updateFact(fact_id, data, actorId, undefined, auth);
+    return jsonResult(fact);
+  }));
+
+  server.tool('confirm_knowledge', {
+    fact_id: z.string(),
+    source: factSource.optional().describe('What you checked to confirm it'),
+    agent_id: z.string().optional(),
+  }, withPermission('confirm_knowledge', auth, async ({ fact_id, source, agent_id }) => {
+    const fact = await services.kbService.confirmFact(fact_id, { source }, resolveActor(auth, { agent_id }), undefined, auth);
+    return jsonResult(fact);
+  }));
+
+  server.tool('supersede_knowledge', {
+    fact_id: z.string().describe('The fact that is no longer true'),
+    by_fact_id: z.string().describe('The active fact in the same knowledge base that replaces it'),
+    agent_id: z.string().optional(),
+  }, withPermission('supersede_knowledge', auth, async ({ fact_id, by_fact_id, agent_id }) => {
+    const fact = await services.kbService.supersedeFact(fact_id, { by_fact_id }, resolveActor(auth, { agent_id }), undefined, auth);
+    return jsonResult(fact);
+  }));
+
+  server.tool('add_knowledge_source', {
+    fact_id: z.string(),
+    sources: z.array(factSource).min(1).max(20),
+    agent_id: z.string().optional(),
+  }, withPermission('add_knowledge_source', auth, async ({ fact_id, sources, agent_id }) => {
+    const fact = await services.kbService.addFactSources(fact_id, sources, resolveActor(auth, { agent_id }), undefined, auth);
+    return jsonResult(fact);
+  }));
+
+  server.tool('remove_knowledge_source', {
+    fact_id: z.string(),
+    source_id: z.string(),
+    agent_id: z.string().optional(),
+  }, withPermission('remove_knowledge_source', auth, async ({ fact_id, source_id, agent_id }) => {
+    const fact = await services.kbService.removeFactSource(fact_id, source_id, resolveActor(auth, { agent_id }), undefined, auth);
     return jsonResult(fact);
   }));
 

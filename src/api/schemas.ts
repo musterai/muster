@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../shared/kb-taxonomy.js';
+import { KB_FACT_SOURCE_KINDS, KB_FACT_STATUSES } from '../shared/types.js';
 import { sanitizeSameOriginPath } from '../shared/url-security.js';
 import { cardCreateInputSchema } from '../shared/card-input-schema.js';
 
@@ -321,6 +322,11 @@ const requireKBReadScope = <T extends z.ZodObject>(schema: T) => schema.refine(
   { message: 'exactly one of kb_id or project_id is required' },
 );
 const kbEntityKindSchema = z.enum(KB_ENTITY_KINDS);
+const kbFactSourceSchema = strictObject({
+  kind: z.enum(KB_FACT_SOURCE_KINDS),
+  ref: textSchema(2000),
+  note: textSchema(2000, 0).optional(),
+});
 export const kbOverviewQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
   project_id: optionalId,
@@ -336,6 +342,8 @@ export const kbBrowseQuerySchema = requireKBReadScope(strictObject({
   entity_kind: kbEntityKindSchema.optional(),
   attached: queryBoolean.optional(),
   has_source: queryBoolean.optional(),
+  confirmed: queryBoolean.optional(),
+  status: z.enum([...KB_FACT_STATUSES, 'all']).optional(),
   ...paginationQuery,
 }));
 export const kbScopedEntityListQuerySchema = requireKBReadScope(strictObject({
@@ -399,6 +407,8 @@ export const kbFactCreateSchema = strictObject({
   entity_type: textSchema(MAX_LABEL).optional(),
   entity_identifier: textSchema(MAX_QUERY).optional(),
   confidence: z.number().min(0).max(1).optional(),
+  observed_at: textSchema(64).optional(),
+  sources: z.array(kbFactSourceSchema).max(20).optional(),
   source_principal_id: optionalId,
   actor_id: optionalId,
 });
@@ -411,8 +421,13 @@ export const kbFactUpdateSchema = nonEmptyUpdate(strictObject({
   entity_type: textSchema(MAX_LABEL).optional(),
   entity_identifier: textSchema(MAX_QUERY).optional(),
   confidence: z.number().min(0).max(1).optional(),
+  observed_at: textSchema(64).optional(),
   actor_id: optionalId,
 }));
+export const kbFactConfirmSchema = strictObject({ source: kbFactSourceSchema.optional(), actor_id: optionalId });
+export const kbFactSupersedeSchema = strictObject({ by_fact_id: id, actor_id: optionalId });
+export const kbFactSourcesSchema = strictObject({ sources: z.array(kbFactSourceSchema).min(1).max(20), actor_id: optionalId });
+export const kbFactSourceParamsSchema = strictObject({ id, sourceId: id });
 export const kbProjectLinkSchema = strictObject({ project_id: id, actor_id: optionalId });
 export const kbActorSchema = strictObject({ actor_id: optionalId });
 export const kbRelationCreateSchema = strictObject({

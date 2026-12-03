@@ -129,7 +129,7 @@ describe('bounded KB read contracts', () => {
 
   it('normalizes PostgreSQL-style aggregate strings at the shared service boundary', async () => {
     const { selectedProject } = await fixture();
-    const countFields = /(?:^count$|_count$|^facts$|^attached_facts$|^unattached_facts$|^entities$|^relations$)/;
+    const countFields = /(?:^count$|_count$|^facts$|^attached_facts$|^unattached_facts$|^confirmed_facts$|^sourced_facts$|^superseded_facts$|^entities$|^relations$)/;
     const postgresLike: DatabaseAdapter = {
       dialect: 'postgres',
       query: async <T>(sql: string, params?: unknown[]) => {
@@ -156,6 +156,9 @@ describe('bounded KB read contracts', () => {
       unattached_facts: 2,
       entities: 4,
       relations: 2,
+      confirmed_facts: 0,
+      sourced_facts: 0,
+      superseded_facts: 0,
     });
     expect(entities.items.every(entity =>
       typeof entity.fact_count === 'number'
