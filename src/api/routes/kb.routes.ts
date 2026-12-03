@@ -9,6 +9,10 @@ import { validateRequest } from '../middleware/validate.js';
 import {
   idParamsSchema,
   kbActorSchema,
+  kbEntityDismissSchema,
+  kbEntityMergeSchema,
+  kbHealthQuerySchema,
+  kbRelationLabelRenameSchema,
   kbFactConfirmSchema,
   kbFactSupersedeSchema,
   kbFactSourcesSchema,
@@ -81,6 +85,18 @@ export function createKBRouter(kbService: KBService): Router {
         project_id: req.query.project_id as string | undefined,
       }, { facet_limit: req.query.facet_limit as number | undefined }, req.authContext);
       res.json(overview);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Weak spots in scope, each with the action that fixes it (MUS-100).
+  router.get('/kbs/health', ...validateRequest({ query: kbHealthQuerySchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      res.json(await kbService.quality.getKnowledgeHealth({
+        kb_id: req.query.kb_id as string | undefined,
+        project_id: req.query.project_id as string | undefined,
+      }, { limit: req.query.limit as number | undefined }, req.authContext));
     } catch (err) {
       next(err);
     }
@@ -264,8 +280,38 @@ export function createKBRouter(kbService: KBService): Router {
   router.post('/kbs/entities', ...validateRequest({ body: kbEntityCreateSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { actor_id: claimedActorId, ...data } = req.body;
-      const entity = await kbService.upsertEntity(data, getActorId(req, claimedActorId), undefined, req.authContext);
+      const entity = await kbService.upsertEntityReportingDuplicates(data, getActorId(req, claimedActorId), req.authContext);
       res.status(201).json(entity);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Merge another subject in the same knowledge base into this one. People only.
+  router.post('/kbs/entities/:id/merge', ...validateRequest({ body: kbEntityMergeSchema, params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { actor_id: claimedActorId, merge_entity_id } = req.body;
+      res.json(await kbService.quality.mergeEntities(req.params.id, merge_entity_id, getActorId(req, claimedActorId), undefined, req.authContext));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Mark two subjects as not a duplicate. People only.
+  router.post('/kbs/entities/:id/not-duplicate', ...validateRequest({ body: kbEntityDismissSchema, params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { actor_id: claimedActorId, other_entity_id } = req.body;
+      res.json(await kbService.quality.dismissDuplicate(req.params.id, other_entity_id, getActorId(req, claimedActorId), undefined, req.authContext));
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Rename every relation in a knowledge base from one label to another.
+  router.post('/kbs/:id/relation-labels/rename', ...validateRequest({ body: kbRelationLabelRenameSchema, params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { actor_id: claimedActorId, from, to } = req.body;
+      res.json(await kbService.quality.renameRelationLabel(req.params.id, from, to, getActorId(req, claimedActorId), undefined, req.authContext));
     } catch (err) {
       next(err);
     }

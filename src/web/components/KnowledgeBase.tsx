@@ -31,6 +31,7 @@ const BROWSE_PAGE_SIZE = 100;
 // Browse loads the scope whole so the table's own search and filters see
 // everything; beyond this many rows it says the list is cut short.
 const BROWSE_LIMIT = 2000;
+const LazyKnowledgeHealth = lazy(() => import('./KnowledgeHealth.js').then((module) => ({ default: module.KnowledgeHealth })));
 const LazyKnowledgeConnections = lazy(() => import('./KnowledgeConnections.js'));
 
 interface KnowledgeBaseProps {
@@ -48,6 +49,7 @@ const EMPTY_GRAPH_TREE: KBGraphTree = {
 const EMPTY_OVERVIEW: KBKnowledgeOverview = {
   scope: { kind: 'project', id: '', name: '', knowledge_base_count: 0 },
   totals: { facts: 0, attached_facts: 0, unattached_facts: 0, entities: 0, relations: 0, confirmed_facts: 0, sourced_facts: 0, superseded_facts: 0 },
+  health: { unattached_facts: 0, unsourced_facts: 0, unclassified_entities: 0, orphan_entities: 0, duplicate_entities: 0, fragmented_relation_labels: 0 },
   facets: {
     knowledge_bases: { items: [], has_more: false },
     categories: { items: [], has_more: false },
@@ -485,7 +487,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
   // Load the overview and first bounded fact page together. They are a single
   // Explore snapshot, while entities/context/graph remain independent resources.
-  const refreshData = async () => {
+  /** `fresh` after a change: the cached overview's counts are out of date. */
+  const refreshData = async ({ fresh = false }: { fresh?: boolean } = {}) => {
+    if (fresh) overviewCacheRef.current.clear();
     const projectId = currentProject?.id;
     const projectScope = projectId || NO_PROJECT_SCOPE;
     if (selectedKbId === 'all' && loadedKbsForProject !== projectScope) return;
@@ -654,7 +658,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
   // The Answers table: everything in scope, or the answers to the question in
   // the ask box, ranked by the server.
-  const tableView: 'facts' | 'entities' = viewMode === 'entities' ? 'entities' : 'facts';
+  const tableView: 'facts' | 'entities' | 'health' = viewMode === 'entities' ? 'entities' : viewMode === 'health' ? 'health' : 'facts';
+  // Older servers send no health counts.
+  const healthCount = overview?.health ? Object.values(overview.health).reduce((sum, value) => sum + Number(value || 0), 0) : null;
   const question = normalizeKnowledgeQuery(debouncedSearchQuery);
   useEffect(() => {
     if (showConnections || tableView !== 'facts' || readModelAvailableRef.current === false) return;
@@ -738,7 +744,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       setNewFactContent('');
       setNewFactEntityName('');
       setNewFactEntityIdent('');
-      await refreshData();
+      await refreshData({ fresh: true });
       if (selectedEntity) {
         const updated = await api.getEntityKnowledge(selectedEntity.entity.id, selectedEntity.entity.kb_id);
         setSelectedEntity(updated);
@@ -781,7 +787,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       });
       setShowEditFactModal(false);
       setEditingFact(null);
-      await refreshData();
+      await refreshData({ fresh: true });
     } catch (err) {
       console.error('Failed to update fact:', err);
     }
@@ -791,7 +797,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     if (!confirm('Are you sure you want to delete this gained knowledge fact?')) return;
     try {
       await api.deleteFact(factId);
-      await refreshData();
+      await refreshData({ fresh: true });
     } catch (err) {
       console.error('Failed to delete fact:', err);
     }
@@ -819,7 +825,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       });
       setShowEditEntityModal(false);
       setEditingEntity(null);
-      await refreshData();
+      await refreshData({ fresh: true });
       // The open subject panel is built from its context; reload it so the
       // next edit starts from what was just saved, not the previous values.
       if (context?.root.id === editingEntity.id) void loadContextData(editingEntity.id, editingEntity.kb_id, contextDepth);
@@ -917,7 +923,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       } else {
         await loadContextData(sourceEntity.id, sourceEntity.kb_id, context?.depth || 1);
       }
-      await refreshData();
+      await refreshData({ fresh: true });
     } catch (err) {
       console.error('Failed to add relation:', err);
     }
@@ -1058,8 +1064,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     setBrowseFacts((current) => current && current
       .map((item) => (item.id === updated.id ? patch(item) : item))
       .filter((item) => includeReplaced || item.status !== 'superseded'));
-    // A replaced answer changes the counts in the overview.
-    if (updated.status === 'superseded') void refreshData();
+    // A replaced answer changes the counts in the overview; a source changes
+    // the health counts.
+    if (updated.status === 'superseded' || tableView === 'health') void refreshData({ fresh: true });
   };
 
   const handleOpenFactById = async (id: string) => {
@@ -1160,18 +1167,19 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold muster-text-primary">{question && tableView === 'facts' ? `Answers for “${searchQuery.trim()}”` : tableView === 'facts' ? 'All answers' : 'All subjects'}</h2>
-            <p className="mt-1 text-xs muster-text-muted">{question && tableView === 'facts' ? 'Most relevant first. Clear the question to see everything.' : 'Search, sort and filter in the table. Open a row for its evidence.'}</p>
+            <h2 className="text-sm font-semibold muster-text-primary">{question && tableView === 'facts' ? `Answers for “${searchQuery.trim()}”` : tableView === 'facts' ? 'All answers' : tableView === 'health' ? 'Knowledge health' : 'All subjects'}</h2>
+            <p className="mt-1 text-xs muster-text-muted">{question && tableView === 'facts' ? 'Most relevant first. Clear the question to see everything.' : tableView === 'health' ? 'Weak spots in this knowledge, each with the fix next to it.' : 'Search, sort and filter in the table. Open a row for its evidence.'}</p>
           </div>
           <div className="flex items-center gap-2">
-            {tableView === 'facts' && <label className="flex min-h-[40px] cursor-pointer items-center gap-1.5 text-xs muster-text-secondary"><input type="checkbox" checked={includeReplaced} onChange={(e) => setIncludeReplaced(e.target.checked)} />Show replaced</label>}<div className="muster-segmented" role="group" aria-label="Knowledge table"><button type="button" aria-pressed={tableView === 'facts'} onClick={() => handleChangeView('facts')} className="muster-segmented-item min-h-[40px] text-xs">Answers {overview ? `(${overview.totals.facts})` : ''}</button><button type="button" aria-pressed={tableView === 'entities'} onClick={() => handleChangeView('entities')} className="muster-segmented-item min-h-[40px] text-xs">Subjects {overview ? `(${overview.totals.entities})` : ''}</button></div>
+            {tableView === 'facts' && <label className="flex min-h-[40px] cursor-pointer items-center gap-1.5 text-xs muster-text-secondary"><input type="checkbox" checked={includeReplaced} onChange={(e) => setIncludeReplaced(e.target.checked)} />Show replaced</label>}<div className="muster-segmented" role="group" aria-label="Knowledge table"><button type="button" aria-pressed={tableView === 'facts'} onClick={() => handleChangeView('facts')} className="muster-segmented-item min-h-[40px] text-xs">Answers {overview ? `(${overview.totals.facts})` : ''}</button><button type="button" aria-pressed={tableView === 'entities'} onClick={() => handleChangeView('entities')} className="muster-segmented-item min-h-[40px] text-xs">Subjects {overview ? `(${overview.totals.entities})` : ''}</button>{(healthCount !== null || tableView === 'health') && <button type="button" aria-pressed={tableView === 'health'} onClick={() => handleChangeView('health')} className="muster-segmented-item min-h-[40px] text-xs">Health {healthCount !== null ? `(${healthCount})` : ''}</button>}</div>
             {hasContext && <button type="button" className="muster-btn muster-btn-secondary min-h-[40px] text-xs" onClick={handleShowConnections}><Network className="h-3.5 w-3.5" />Show connections</button>}
           </div>
         </div>
 
         {!showConnections && (
           <div className={selectedFact || detailEntity ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]' : ''}>
-            <section className="min-w-0" aria-label={tableView === 'facts' ? 'Answers' : 'Knowledge subjects'}>
+            <section className="min-w-0" aria-label={tableView === 'facts' ? 'Answers' : tableView === 'health' ? 'Knowledge health' : 'Knowledge subjects'}>
+              {tableView === 'health' && <LazyBoundary label="Knowledge health" resetKey={selectedKbId}><Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Checking the knowledge…</div>}><LazyKnowledgeHealth key={selectedKbId} reloadKey={JSON.stringify(overview?.health ?? null)} scope={selectedScope()} showKnowledgeBase={selectedKbId === 'all'} onOpenFact={(id) => void handleOpenFactById(id)} onOpenEntity={(entity) => handleSelectEntitySummary({ ...entity, kb_id: entity.knowledge_base.id } as unknown as KBEntitySummary)} onChanged={() => void refreshData({ fresh: true })} /></Suspense></LazyBoundary>}
               {tableView === 'facts' && <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading answers…</div>}><LazyKnowledgeFactsGrid key={question ? 'ranked' : 'all'} ranked={Boolean(question)} facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading : factsLoading} onOpenFact={(summary) => void handleSelectFact(summary)} />{browseFactsTruncated && <p className="mt-2 text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base or ask a question to narrow it.</p>}</Suspense>}
               {tableView === 'entities' && (entitiesError && displayedEntities.length === 0 ? <div role="alert" className="muster-panel py-10 text-center text-sm muster-text-danger">{entitiesError}<button type="button" onClick={() => { const scope = selectedScope(); if (scope) void loadEntitiesData(scope); }} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading subjects…</div>}><LazyKnowledgeEntitiesGrid entities={displayedEntities} resetKey={selectedKbId} loading={entitiesLoading} onOpenEntity={handleSelectEntitySummary} /></Suspense>)}
             </section>

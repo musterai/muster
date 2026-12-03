@@ -1,6 +1,6 @@
 # Knowledge quality layer — design
 
-> **Status:** Approved (version 2, 2026-12-02). Built in three parts: MUS-91, MUS-99, MUS-100
+> **Status:** Approved (version 2, 2026-12-02). Built in three parts: MUS-91, MUS-99, MUS-100 (all built)
 > **Date:** 2026-12-02
 > **Card:** MUS-91, child of the Knowledge Base epic MUS-84
 
@@ -258,6 +258,32 @@ renamed or deleted, so older clients keep working.
 - `recorded_by` is added to summaries; `source` keeps the same value for
   compatibility.
 - The Answers table hides replaced answers unless "Show replaced" is ticked.
+
+### As built (part 3, MUS-100)
+
+- Migration `017-kb-duplicates.sql` adds normalised keys, computed in code
+  (`src/services/kb-keys.ts`) by every write and by the startup backfill:
+  `kb_entity.name_key` and `identifier_key`, and `kb_fact.content_key`, a
+  hash of the normalised title and content. Keys are never returned.
+- Normalising ignores case, accents, punctuation and spacing ("Web-1",
+  "web 1" and "WEB_1" match). An exact repeat of an active fact in the same
+  knowledge base returns that fact with `duplicate_of`, and adds any sources
+  it did not cite yet. Similar fact titles share at least 60% of their
+  words.
+- Merging keeps the chosen subject's name and fields, takes the other's
+  identifier and metadata only where it has none, drops relations between
+  the two and exact repeats, and deletes the merged subject.
+- Merge and "not a duplicate" refuse agents (`KB_PEOPLE_ONLY`). Over MCP
+  they also refuse an anonymous open-mode caller, who cannot show they are
+  a person.
+- "Fragmented relation labels" are labels in one knowledge base and family
+  that differ only in case, separators or a trailing preposition
+  ("runs_on", "Runs on", "runs"). The fix renames them to the most used one:
+  `rename_kb_relation_label` (MCP) and the Health view. Agents may do this.
+- Health lists hold up to 10 items by default (at most 50) with a total
+  count. The overview carries the same counts as `health`.
+- The web Health tab shows each list in plain words with the fix inline.
+  Agents get their own hints in each list's `fix.hint`.
 
 ## Out of scope
 

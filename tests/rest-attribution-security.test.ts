@@ -152,7 +152,7 @@ describe('MUS-59 REST credential-derived attribution', () => {
     }));
 
     const baseUrl = await start(app => {
-      app.use(createKBRouter({ create, upsertEntity, addFact, addRelation } as any));
+      app.use(createKBRouter({ create, upsertEntityReportingDuplicates: upsertEntity, addFact, addRelation } as any));
     });
 
     const calls = [

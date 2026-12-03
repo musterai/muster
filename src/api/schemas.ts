@@ -332,6 +332,11 @@ export const kbOverviewQuerySchema = requireKBReadScope(strictObject({
   project_id: optionalId,
   facet_limit: queryInteger(1, 50).optional(),
 }));
+export const kbHealthQuerySchema = requireKBReadScope(strictObject({
+  kb_id: optionalId,
+  project_id: optionalId,
+  limit: queryInteger(1, 50).optional(),
+}));
 export const kbBrowseQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
   project_id: optionalId,
@@ -430,6 +435,9 @@ export const kbFactSourcesSchema = strictObject({ sources: z.array(kbFactSourceS
 export const kbFactSourceParamsSchema = strictObject({ id, sourceId: id });
 export const kbProjectLinkSchema = strictObject({ project_id: id, actor_id: optionalId });
 export const kbActorSchema = strictObject({ actor_id: optionalId });
+export const kbEntityMergeSchema = strictObject({ merge_entity_id: id, actor_id: optionalId });
+export const kbEntityDismissSchema = strictObject({ other_entity_id: id, actor_id: optionalId });
+export const kbRelationLabelRenameSchema = strictObject({ from: textSchema(MAX_LABEL), to: textSchema(MAX_LABEL), actor_id: optionalId });
 export const kbRelationCreateSchema = strictObject({
   kb_id: id,
   source_entity_id: id,

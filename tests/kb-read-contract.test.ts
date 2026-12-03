@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import express from 'express';
 import type { Server } from 'node:http';
 import fs from 'node:fs';
@@ -144,7 +145,7 @@ describe('bounded KB read contracts', () => {
       migrate: sql => db.migrate(sql),
       close: () => Promise.resolve(),
     };
-    const service = new KBService(postgresLike, undefined, new KBReadScopeResolver(postgresLike));
+    const service = new KBService(postgresLike, undefined, new KBReadScopeResolver(postgresLike), new KBQualityService(postgresLike, new KBReadScopeResolver(postgresLike), undefined));
 
     const overview = await service.getKnowledgeOverview({ project_id: selectedProject.id });
     const entities = await service.listScopedEntitiesPage(

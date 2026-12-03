@@ -547,6 +547,8 @@ export interface KBEntity {
   metadata: Record<string, unknown> | string | null;
   created_at: string;
   updated_at: string;
+  /** Write results only: subjects that may be the same thing (section 5). */
+  duplicate_candidates?: KBDuplicateEntityCandidate[];
 }
 
 export interface UpsertKBEntity {
@@ -590,6 +592,102 @@ export interface KBFact {
   entity_identifier?: string;
   /** Detail reads only. */
   sources?: KBFactSource[];
+  /** Write results only: this was an exact repeat of the returned fact, so nothing new was stored. */
+  duplicate_of?: string;
+  /** Write results only: active facts in the same knowledge base with a closely matching title. */
+  duplicate_candidates?: KBDuplicateFactCandidate[];
+}
+
+/** A subject that may be the same thing as another one. */
+export interface KBDuplicateEntityCandidate {
+  id: string;
+  name: string;
+  type: string;
+  kind: KbEntityKind;
+  identifier: string | null;
+  knowledge_base: { id: string; name: string };
+  /** What matched: the normalised name, or the identifier. */
+  match: 'name' | 'identifier';
+  /** In the same knowledge base, so a person can merge the two. Across knowledge bases they can only be marked "not a duplicate". */
+  mergeable: boolean;
+}
+
+export interface KBDuplicateFactCandidate {
+  id: string;
+  title: string;
+  /** Share of title words in common, 0 to 1. */
+  similarity: number;
+}
+
+export const KB_HEALTH_FIXES = ['attach_subject', 'add_source', 'choose_kind', 'add_fact_or_remove', 'merge_or_dismiss', 'dismiss', 'rename_label'] as const;
+export type KBHealthFixAction = typeof KB_HEALTH_FIXES[number];
+
+/** The action that fixes a health item, and how to take it. */
+export interface KBHealthFix {
+  action: KBHealthFixAction;
+  hint: string;
+}
+
+export interface KBHealthFactRef {
+  id: string;
+  title: string;
+  knowledge_base: { id: string; name: string };
+}
+
+export interface KBHealthEntityRef {
+  id: string;
+  name: string;
+  type: string;
+  kind: KbEntityKind;
+  identifier: string | null;
+  knowledge_base: { id: string; name: string };
+}
+
+export interface KBHealthList<T> {
+  /** Every item with this problem in scope; `items` is bounded. */
+  count: number;
+  items: T[];
+  has_more: boolean;
+  fix: KBHealthFix;
+}
+
+export interface KBKnowledgeHealthTotals {
+  unattached_facts: number;
+  unsourced_facts: number;
+  unclassified_entities: number;
+  orphan_entities: number;
+  duplicate_entities: number;
+  fragmented_relation_labels: number;
+}
+
+/** Weak spots of the knowledge in scope, each with the fix (docs/design/kb-quality-layer.md section 6). */
+export interface KBKnowledgeHealth {
+  scope: KBReadScopeSummary;
+  totals: KBKnowledgeHealthTotals;
+  unattached_facts: KBHealthList<{ fact: KBHealthFactRef; suggestions: KBHealthEntityRef[] }>;
+  unsourced_facts: KBHealthList<{ fact: KBHealthFactRef }>;
+  unclassified_entities: KBHealthList<{ entity: KBHealthEntityRef }>;
+  orphan_entities: KBHealthList<{ entity: KBHealthEntityRef }>;
+  duplicate_entities: KBHealthList<{ entities: [KBHealthEntityRef, KBHealthEntityRef]; match: 'name' | 'identifier'; mergeable: boolean; fix: KBHealthFix }>;
+  fragmented_relation_labels: KBHealthList<{
+    knowledge_base: { id: string; name: string };
+    family: KbRelationFamily;
+    labels: Array<{ label: string; count: number }>;
+    suggested_label: string;
+  }>;
+}
+
+export interface KBKnowledgeHealthOptions {
+  /** Items per list, 1 to 50; default 10. */
+  limit?: number;
+}
+
+export interface KBEntityMergeResult {
+  entity: KBEntity;
+  merged_entity_id: string;
+  facts_moved: number;
+  relations_moved: number;
+  relations_dropped: number;
 }
 
 export const KB_FACT_STATUSES = ['active', 'superseded'] as const;
@@ -702,6 +800,8 @@ export interface KBKnowledgeOverview {
     sourced_facts: number;
     superseded_facts: number;
   };
+  /** Counts of each weak spot; get_knowledge_health lists them. */
+  health: KBKnowledgeHealthTotals;
   facets: {
     knowledge_bases: KBBoundedFacet;
     categories: KBBoundedFacet;

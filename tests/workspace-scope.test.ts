@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,7 +71,7 @@ describe('MUS-66 workspace isolation', () => {
     columns = new ColumnService(db, events);
     cards = createCardServiceForTest(db, events);
     documents = createDocumentServiceForTest(db, events);
-    kbs = new KBService(db, events, new KBReadScopeResolver(db));
+    kbs = new KBService(db, events, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), events));
     agents = new AgentService(db, events);
     users = new UserService(db);
     await roles.seedPreset('ws-a');

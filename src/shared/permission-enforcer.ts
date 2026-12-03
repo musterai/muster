@@ -150,6 +150,10 @@ export const OPERATION_PERMISSIONS = {
   remove_knowledge_source: 'kb.write',
   update_kb_entity: 'kb.write',
   add_kb_relation: 'kb.write',
+  get_knowledge_health: 'kb.read',
+  merge_kb_entities: 'kb.write',
+  dismiss_duplicate: 'kb.write',
+  rename_kb_relation_label: 'kb.write',
 
   // ── Role Management Tools ──
   list_roles: WORKSPACE_READ,
@@ -329,6 +333,7 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   // ── KB ──
   { method: 'GET', pattern: /^\/api\/v1\/kbs$/, operation: 'list_knowledge_bases' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/overview$/, operation: 'get_knowledge_overview' },
+  { method: 'GET', pattern: /^\/api\/v1\/kbs\/health$/, operation: 'get_knowledge_health' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/facts$/, operation: 'list_knowledge' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/entities$/, operation: 'list_kb_entities' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/entity-context$/, operation: 'get_entity_context' },
@@ -341,6 +346,9 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/[^/]+\/unlink$/, operation: 'link_knowledge_base' },
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/entities$/, operation: 'upsert_kb_entity' },
   { method: 'PUT', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+$/, operation: 'update_kb_entity' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+\/merge$/, operation: 'merge_kb_entities' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+\/not-duplicate$/, operation: 'dismiss_duplicate' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/[^/]+\/relation-labels\/rename$/, operation: 'rename_kb_relation_label' },
   { method: 'DELETE', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+$/, operation: 'update_kb_entity' },
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/facts$/, operation: 'add_gained_knowledge' },
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+\/confirm$/, operation: 'confirm_knowledge' },

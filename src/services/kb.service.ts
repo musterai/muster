@@ -38,6 +38,8 @@ import {
 } from '../shared/types.js';
 import { assertHttpUrl } from '../shared/url.js';
 import { KB_TRUST_VERSION, trustMilliSql } from './kb-trust.js';
+import { entityIdentifierKey, entityNameKey, factContentKey } from './kb-keys.js';
+import type { KBQualityService } from './kb-quality.service.js';
 import { EventService } from './event.service.js';
 import { findIpv4, isIpv4 } from './helpers/ipv4.helper.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageInfo, PageOptions, toPage } from '../shared/pagination.js';
@@ -50,6 +52,15 @@ import {
 } from '../shared/kb-taxonomy.js';
 
 const SOURCE_TEXT_MAX = 2000;
+
+/** Duplicate-detection keys (migration 017) are internal: never returned. */
+const INTERNAL_KEYS = ['name_key', 'identifier_key', 'content_key'] as const;
+function withoutKeys<T>(row: T): T {
+  if (!row || typeof row !== 'object') return row;
+  const copy = { ...(row as Record<string, unknown>) };
+  for (const key of INTERNAL_KEYS) delete copy[key];
+  return copy as T;
+}
 
 /** An ISO-8601 timestamp, normalised; refused otherwise. */
 function isoTimestamp(value: string, field: string): string {
@@ -193,6 +204,8 @@ export class KBService {
     private db: DatabaseAdapter,
     private eventService: EventService | undefined,
     private readonly readScopeResolver: KBReadScopeResolver,
+    /** Duplicates and knowledge health (docs/design/kb-quality-layer.md sections 5 and 6). */
+    readonly quality: KBQualityService,
   ) {}
 
   private async logEventForKb(
@@ -447,7 +460,7 @@ export class KBService {
         'SELECT * FROM kb_entity WHERE kb_id = ? AND identifier = ?',
         [data.kb_id, data.identifier]
       );
-      existing = rows[0] || null;
+      existing = rows[0] ? withoutKeys(rows[0]) : null;
       matchedByIdentifier = !!existing;
     }
 
@@ -456,7 +469,7 @@ export class KBService {
         'SELECT * FROM kb_entity WHERE kb_id = ? AND name = ?',
         [data.kb_id, data.name]
       );
-      existing = rows[0] || null;
+      existing = rows[0] ? withoutKeys(rows[0]) : null;
     }
 
     const metadataStr = data.metadata ? JSON.stringify(data.metadata) : null;
@@ -474,8 +487,9 @@ export class KBService {
         ? data.name
         : existing.name;
       await db.execute(
-        `UPDATE kb_entity SET name = ?, type = ?, kind = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
-        [name, type, kind, data.identifier || existing.identifier, metadataStr || existing.metadata, now, existing.id]
+        `UPDATE kb_entity SET name = ?, type = ?, kind = ?, identifier = ?, metadata = ?, name_key = ?, identifier_key = ?, updated_at = ? WHERE id = ?`,
+        [name, type, kind, data.identifier || existing.identifier, metadataStr || existing.metadata,
+          entityNameKey(name), entityIdentifierKey(data.identifier || existing.identifier), now, existing.id]
       );
       resEntity = {
         ...existing,
@@ -492,9 +506,9 @@ export class KBService {
       const kind = nextKind(data.kind, type);
       const id = ulid();
       await db.execute(
-        `INSERT INTO kb_entity (id, kb_id, name, type, kind, identifier, metadata, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, data.kb_id, data.name, type, kind, data.identifier || null, metadataStr, now, now]
+        `INSERT INTO kb_entity (id, kb_id, name, type, kind, identifier, metadata, name_key, identifier_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, data.kb_id, data.name, type, kind, data.identifier || null, metadataStr, entityNameKey(data.name), entityIdentifierKey(data.identifier), now, now]
       );
       resEntity = {
         id,
@@ -513,6 +527,15 @@ export class KBService {
     return resEntity;
   }
 
+  /** Upsert a subject and report the subjects that may be the same thing. */
+  async upsertEntityReportingDuplicates(data: UpsertKBEntity, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<KBEntity> {
+    return this.db.transaction(async tx => {
+      const entity = await this.upsertEntity(data, actorId, tx, auth);
+      const candidates = await this.quality.entityCandidates(entity, tx, auth);
+      return candidates.length > 0 ? { ...entity, duplicate_candidates: candidates } : entity;
+    });
+  }
+
   /** Return the matching entity unchanged, or create it from `data`. */
   private async findOrCreateEntity(data: UpsertKBEntity, actorId: string | undefined, db: DatabaseAdapter, auth: AuthContext): Promise<KBEntity> {
     const lookups: Array<[string, string]> = [];
@@ -523,7 +546,7 @@ export class KBService {
         `SELECT * FROM kb_entity WHERE kb_id = ? AND ${field} = ? ORDER BY created_at, id LIMIT 1`,
         [data.kb_id, value],
       );
-      if (rows[0]) return rows[0];
+      if (rows[0]) return withoutKeys(rows[0]);
     }
     return this.upsertEntity(data, actorId, db, auth);
   }
@@ -531,18 +554,18 @@ export class KBService {
   async getEntityById(id: string, adapter: DatabaseAdapter = this.db, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<KBEntity | null> {
     await assertResourceWorkspace(adapter, auth, 'kb_entity', id);
     const rows = await adapter.query<KBEntity>('SELECT * FROM kb_entity WHERE id = ?', [id]);
-    return rows[0] || null;
+    return rows[0] ? withoutKeys(rows[0]) : null;
   }
 
   async listEntities(kbId: string, type?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<KBEntity[]> {
     await assertResourceWorkspace(this.db, auth, 'knowledge_base', kbId);
     if (type) {
-      return this.db.query<KBEntity>(
+      return (await this.db.query<KBEntity>(
         'SELECT * FROM kb_entity WHERE kb_id = ? AND type = ? ORDER BY name ASC',
         [kbId, type]
-      );
+      )).map(withoutKeys);
     }
-    return this.db.query<KBEntity>('SELECT * FROM kb_entity WHERE kb_id = ? ORDER BY name ASC', [kbId]);
+    return (await this.db.query<KBEntity>('SELECT * FROM kb_entity WHERE kb_id = ? ORDER BY name ASC', [kbId])).map(withoutKeys);
   }
 
   async listEntitiesPage(kbId: string, type?: string, options: PageOptions = {}, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<Page<KBEntity>> {
@@ -560,7 +583,7 @@ export class KBService {
     params.push(limit + 1);
     const rows = await this.db.query<KBEntity>(
       `SELECT * FROM kb_entity WHERE ${clauses.join(' AND ')} ORDER BY name ASC, id ASC LIMIT ?`, params,
-    );
+    ).then(found => found.map(withoutKeys));
     return toPage(rows, limit, row => encodeCursor(scope, [row.name, row.id]));
   }
 
@@ -591,8 +614,8 @@ export class KBService {
     const metadataStr = data.metadata ? JSON.stringify(data.metadata) : (existing.metadata ? (typeof existing.metadata === 'string' ? existing.metadata : JSON.stringify(existing.metadata)) : null);
 
     await db.execute(
-      `UPDATE kb_entity SET name = ?, type = ?, kind = ?, identifier = ?, metadata = ?, updated_at = ? WHERE id = ?`,
-      [name, type, kind, identifier, metadataStr, now, id]
+      `UPDATE kb_entity SET name = ?, type = ?, kind = ?, identifier = ?, metadata = ?, name_key = ?, identifier_key = ?, updated_at = ? WHERE id = ?`,
+      [name, type, kind, identifier, metadataStr, entityNameKey(name), entityIdentifierKey(identifier), now, id]
     );
 
     const updated: KBEntity = {
@@ -674,11 +697,22 @@ export class KBService {
     const sourceAgentId = actorId || data.source_principal_id || null;
     const observedAt = data.observed_at ? isoTimestamp(data.observed_at, 'observed_at') : now;
     const sources = await this.resolveSources(db, auth, data.sources ?? []);
+    const contentKey = factContentKey(data.title, data.content);
+
+    // An exact repeat is idempotent: return the fact that already says this,
+    // with any sources it did not cite yet.
+    const repeatOf = await this.quality.exactRepeat(data.kb_id, contentKey, db);
+    if (repeatOf) {
+      const cited = await this.listFactSources(db, repeatOf);
+      const fresh = sources.filter(source => !cited.some(existing => existing.kind === source.kind && existing.ref === source.ref));
+      if (fresh.length > 0) await this.insertSources(db, repeatOf, fresh, actorId ?? null, now);
+      return { ...(await this.getFactInTx(db, repeatOf))!, duplicate_of: repeatOf };
+    }
 
     await db.execute(
-      `INSERT INTO kb_fact (id, kb_id, entity_id, title, content, category, confidence, source_principal_id, observed_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, data.kb_id, entityId, data.title, data.content, category, confidence, sourceAgentId, observedAt, now, now]
+      `INSERT INTO kb_fact (id, kb_id, entity_id, title, content, category, confidence, source_principal_id, observed_at, content_key, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, data.kb_id, entityId, data.title, data.content, category, confidence, sourceAgentId, observedAt, contentKey, now, now]
     );
     const storedSources = await this.insertSources(db, id, sources, actorId ?? null, now);
 
@@ -716,7 +750,8 @@ export class KBService {
       kb_id: data.kb_id,
     }, db);
 
-    return fact;
+    const candidates = await this.quality.factCandidates(data.kb_id, id, data.title, db);
+    return candidates.length > 0 ? { ...fact, duplicate_candidates: candidates } : fact;
   }
 
   async listFacts(kbId?: string, entityId?: string, category?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<KBFact[]> {
@@ -768,7 +803,7 @@ export class KBService {
 
     sql += ' ORDER BY f.created_at DESC';
 
-    return this.db.query<KBFact>(sql, params);
+    return (await this.db.query<KBFact>(sql, params)).map(withoutKeys);
   }
 
   async listFactsPage(
@@ -805,7 +840,7 @@ export class KBService {
        FROM kb_fact f LEFT JOIN kb_entity e ON f.entity_id = e.id WHERE f.id = ?`, [id],
     );
     if (!rows[0]) return null;
-    return { ...rows[0], confirmed_count: Number(rows[0].confirmed_count || 0), sources: await this.listFactSources(this.db, id) };
+    return { ...withoutKeys(rows[0]), confirmed_count: Number(rows[0].confirmed_count || 0), sources: await this.listFactSources(this.db, id) };
   }
 
   // --- Sources, confirmation and supersession (MUS-99) ---
@@ -958,7 +993,7 @@ export class KBService {
        FROM kb_fact f LEFT JOIN kb_entity e ON f.entity_id = e.id WHERE f.id = ?`, [id],
     );
     if (!rows[0]) return null;
-    return { ...rows[0], confirmed_count: Number(rows[0].confirmed_count || 0), sources: await this.listFactSources(db, id) };
+    return { ...withoutKeys(rows[0]), confirmed_count: Number(rows[0].confirmed_count || 0), sources: await this.listFactSources(db, id) };
   }
 
   async deleteFact(id: string, actorId?: string, adapter?: DatabaseAdapter, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
@@ -979,7 +1014,7 @@ export class KBService {
     await assertResourceWorkspace(db, auth, 'kb_fact', id);
     const existingRows = await db.query<KBFact>('SELECT * FROM kb_fact WHERE id = ?', [id]);
     if (!existingRows[0]) throw new Error(`KBFact with ID ${id} not found`);
-    const existing = existingRows[0];
+    const existing = withoutKeys(existingRows[0]);
 
     const now = new Date().toISOString();
     const title = data.title !== undefined ? data.title : existing.title;
@@ -1011,8 +1046,8 @@ export class KBService {
     }
 
     await db.execute(
-      `UPDATE kb_fact SET title = ?, content = ?, category = ?, confidence = ?, entity_id = ?, observed_at = ?, updated_at = ? WHERE id = ?`,
-      [title, content, category, confidence, entityId, observedAt, now, id]
+      `UPDATE kb_fact SET title = ?, content = ?, category = ?, confidence = ?, entity_id = ?, observed_at = ?, content_key = ?, updated_at = ? WHERE id = ?`,
+      [title, content, category, confidence, entityId, observedAt, factContentKey(title, content), now, id]
     );
 
     const fact: KBFact = {
@@ -1287,6 +1322,7 @@ export class KBService {
         entities: Number(entityCounts[0]?.count || 0),
         relations: Number(relationCounts[0]?.count || 0),
       },
+      health: await this.quality.healthTotals(scope),
       facets: {
         knowledge_bases: facet(kbRows),
         categories: facet(categoryRows),
@@ -1826,7 +1862,7 @@ export class KBService {
     const factRows = await this.db.query<Record<string, unknown>>(factSql, factParams);
     const facts = factRows.map(row => {
       const { search_rank: _searchRank, ...fact } = row;
-      return fact as unknown as KBFact;
+      return withoutKeys(fact) as unknown as KBFact;
     });
 
     const entityFields: KBSearchFields = {
@@ -1854,7 +1890,7 @@ export class KBService {
     const entityRows = await this.db.query<Record<string, unknown>>(entitySql, entityParams);
     const entities = entityRows.map(row => {
       const { search_rank: _searchRank, ...entity } = row;
-      return entity as unknown as KBEntity;
+      return withoutKeys(entity) as unknown as KBEntity;
     });
 
     return { facts, entities };
