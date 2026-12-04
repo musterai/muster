@@ -120,7 +120,7 @@ describe('REST request validation', () => {
     expect(calls).toBe(1);
   });
 
-  it('accepts OAuth form bodies while rejecting extra fields and does not echo token values', async () => {
+  it('accepts OAuth form bodies, drops unknown parameters and does not echo token values', async () => {
     let acceptedBody: unknown;
     const baseUrl = await start(app => {
       app.post('/oauth/token', ...validateRequest({ body: oauthTokenSchema }), (req, res) => {
@@ -129,21 +129,9 @@ describe('REST request validation', () => {
       });
     });
 
-    const valid = await fetch(`${baseUrl}/oauth/token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-        device_code: 'device-secret-value',
-      }),
-    });
-    expect(valid.status).toBe(200);
-    expect(acceptedBody).toEqual({
-      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      device_code: 'device-secret-value',
-    });
-
-    const invalid = await fetch(`${baseUrl}/oauth/token`, {
+    // RFC 6749 §3.1: unrecognized parameters are ignored, and they never
+    // reach the handler.
+    const withExtra = await fetch(`${baseUrl}/oauth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -152,11 +140,22 @@ describe('REST request validation', () => {
         access_token: 'must-not-appear',
       }),
     });
+    expect(withExtra.status).toBe(200);
+    expect(acceptedBody).toEqual({
+      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+      device_code: 'device-secret-value',
+    });
+
+    // A malformed request still fails without echoing secrets.
+    const invalid = await fetch(`${baseUrl}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: 'code-secret-value' }),
+    });
     expect(invalid.status).toBe(400);
     const body = await invalid.text();
     expect(body).toContain('VALIDATION_ERROR');
-    expect(body).not.toContain('device-secret-value');
-    expect(body).not.toContain('must-not-appear');
+    expect(body).not.toContain('code-secret-value');
   });
 
   it('validates OAuth query variants and preserves parsed numeric/string request values', async () => {

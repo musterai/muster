@@ -12,6 +12,7 @@ import { InvitationService } from '../src/services/invitation.service.js';
 import { RoleService } from '../src/services/role.service.js';
 import { CardService } from '../src/services/card.service.js';
 import { KBService } from '../src/services/kb.service.js';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import { KBReadScopeResolver } from '../src/services/kb-read-scope.js';
 import { AuditService } from '../src/services/audit.service.js';
 import { TokenService } from '../src/services/token.service.js';
@@ -163,7 +164,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     await db.execute('INSERT INTO project_knowledge_base (project_id, kb_id, created_at) VALUES (?, ?, ?)', [project.id, kbId, now]);
 
     const failing = new FailingAdapter(db, sql => /INSERT INTO kb_fact/i.test(sql));
-    const kb = new KBService(failing, new EventService(failing), new KBReadScopeResolver(failing));
+    const kb = new KBService(failing, new EventService(failing), new KBReadScopeResolver(failing), new KBQualityService(failing, new KBReadScopeResolver(failing), new EventService(failing)));
     await expect(kb.addFact({ kb_id: kbId, title: 'Fact', content: '10.0.0.1' })).rejects.toThrow('injected failure');
     expect((await db.query('SELECT * FROM kb_fact')).length).toBe(0);
     expect((await db.query('SELECT * FROM kb_entity')).length).toBe(0);
@@ -200,15 +201,11 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     })).rejects.toThrow('injected failure');
     expect((await db.query('SELECT id FROM comment WHERE card_id = ?', [card.id])).length).toBe(0);
 
-    const kb = new KBService(db, events, new KBReadScopeResolver(db));
+    const kb = new KBService(db, events, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), events));
     const knowledgeBase = await kb.create({ name: 'Boundary KB', project_ids: [project.id] });
     const entity = await kb.upsertEntity({ kb_id: knowledgeBase.id, name: 'Original', type: 'service' });
     const failingKbDb = new FailingAdapter(db, sql => /INSERT INTO event/i.test(sql));
-    await expect(new KBService(
-      failingKbDb,
-      new EventService(failingKbDb),
-      new KBReadScopeResolver(failingKbDb),
-    ).updateEntity(entity.id, { name: 'Transient' }))
+    await expect(new KBService(failingKbDb, new EventService(failingKbDb), new KBReadScopeResolver(failingKbDb), new KBQualityService(failingKbDb, new KBReadScopeResolver(failingKbDb), new EventService(failingKbDb))).updateEntity(entity.id, { name: 'Transient' }))
       .rejects.toThrow('injected failure');
     expect((await db.query<{ name: string }>('SELECT name FROM kb_entity WHERE id = ?', [entity.id]))[0].name).toBe('Original');
   });
@@ -385,9 +382,9 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
 
     const owner = db.transaction(async tx => {
       retained = tx;
-      await events.create({ project_id: projectId, entity_type: 'probe', entity_id: 'owner', action: 'owner' }, tx);
+      await events.create({ project_id: projectId, entity_type: 'project', entity_id: 'owner', action: 'owner' }, tx);
       await tx.transaction(async nested => {
-        await events.create({ project_id: projectId, entity_type: 'probe', entity_id: 'nested', action: 'nested' }, nested);
+        await events.create({ project_id: projectId, entity_type: 'project', entity_id: 'nested', action: 'nested' }, nested);
       });
       signalOwnerReady();
       await ownerRelease;
@@ -395,7 +392,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     });
 
     await ownerReady;
-    const unrelated = events.create({ project_id: projectId, entity_type: 'probe', entity_id: 'unrelated', action: 'unrelated' });
+    const unrelated = events.create({ project_id: projectId, entity_type: 'project', entity_id: 'unrelated', action: 'unrelated' });
     releaseOwner();
 
     await expect(owner).rejects.toThrow('force owner rollback');
@@ -411,7 +408,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     let retained: DatabaseAdapter | undefined;
     await db.transaction(async tx => {
       retained = tx;
-      tx.afterCommit(async () => {
+      tx.afterCommit!(async () => {
         await db.execute(
           'INSERT INTO workspace (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
           ['after-commit-workspace', 'After commit', 'after-commit', new Date().toISOString(), new Date().toISOString()],
@@ -431,7 +428,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
     const commentService = new (await import('../src/services/comment.service.js')).CommentService(db, events);
     const documentService = createDocumentServiceForTest(db, events);
     const agentService = new (await import('../src/services/agent.service.js')).AgentService(db, events);
-    const kbService = new KBService(db, events, new KBReadScopeResolver(db));
+    const kbService = new KBService(db, events, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), events));
     const roleService = new RoleService(db, events);
     const auditService = new AuditService(db);
     await db.execute(
@@ -458,6 +455,13 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
       deviceGrantService: {} as Services['deviceGrantService'],
       mcpOAuthService: {} as Services['mcpOAuthService'],
       auditService,
+      cardAccessPolicy: {} as Services['cardAccessPolicy'],
+      cardLanePolicy: {} as Services['cardLanePolicy'],
+      transactionServiceFactory: {} as Services['transactionServiceFactory'],
+      cardRecordQueries: {} as Services['cardRecordQueries'],
+      cardMoveOperations: {} as Services['cardMoveOperations'],
+      cardAssignmentOperations: {} as Services['cardAssignmentOperations'],
+      cardRelationOperations: {} as Services['cardRelationOperations'],
     } satisfies Services;
     const auth: AuthContext = {
       principal: { id: 'mcp-audit-actor', kind: 'user' },

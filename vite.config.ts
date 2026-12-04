@@ -58,6 +58,9 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'public'),
     emptyOutDir: true,
+    // Fonts must be files: the CSP allows font-src 'self' only, so an inlined
+    // data: URL font is blocked and the UI falls back to system fonts.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
     // The manifest is consumed by scripts/check-frontend-bundle.mjs. Keep the
     // budget independent of content hashes and terminal-output formatting.
     manifest: true,

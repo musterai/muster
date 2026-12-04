@@ -41,7 +41,13 @@ export const McpConsent: React.FC = () => {
     api.mcpAuthorizeDetails(new URLSearchParams(window.location.search).get('client_id') || '')
       .then((d) => {
         setDetails(d);
-        if (d.roles.length > 0) setRoleId(d.roles[0].id);
+        // One identity per role, tool and machine: offer the agent this
+        // client used before (same name) instead of registering another.
+        const previous = d.agents.find((a) => a.name === d.client_name);
+        const previousRole = previous?.role_id && d.roles.some((r) => r.id === previous.role_id) ? previous.role_id : null;
+        if (previous) setAgentChoice(previous.id);
+        if (previousRole) setRoleId(previousRole);
+        else if (d.roles.length > 0) setRoleId(d.roles[0].id);
       })
       .catch((err) => setError(err instanceof ApiError ? 'This request is invalid or has expired.' : 'Failed to load the request.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -74,7 +80,7 @@ export const McpConsent: React.FC = () => {
   const signInUrl = `/api/v1/auth/login?redirect_to=${encodeURIComponent(`/mcp/authorize?${currentQueryString()}`)}`;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muster-base muster-text-primary font-sans px-4">
+    <div className="min-h-screen flex items-center justify-center muster-text-primary font-sans px-4">
       <div className="muster-dialog w-full max-w-md p-6 space-y-5">
         <div className="flex items-center space-x-2 border-b border-muster-border pb-4">
           <Bot className="w-6 h-6 muster-accent" />
@@ -118,11 +124,14 @@ export const McpConsent: React.FC = () => {
                 onChange={(e) => setAgentChoice(e.target.value)}
                 className="muster-input font-mono cursor-pointer"
               >
-                <option value="new">Register a new agent…</option>
                 {details.agents.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
+                <option value="new">Register a new agent…</option>
               </select>
+              <p className="mt-1 text-xs muster-text-muted">
+                Reuse one agent per role and tool, such as “Codex reviewer”, rather than one per task.
+              </p>
             </div>
 
             {agentChoice === 'new' && (

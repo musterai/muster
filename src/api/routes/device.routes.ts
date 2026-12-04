@@ -20,7 +20,7 @@ import { DeviceGrantService } from '../../services/device-grant.service.js';
 import { McpOAuthService } from '../../services/mcp-oauth.service.js';
 import { AuthContext } from '../../shared/auth-context.js';
 import { config } from '../../config/index.js';
-import { getRetryAfterMs, recordFailedAttempt, recordSuccessfulAttempt } from '../middleware/rate-limiter.js';
+import { getRetryAfterMs, recordFailedAttempt } from '../middleware/rate-limiter.js';
 import { createRateLimiter } from '../middleware/generic-rate-limiter.js';
 import { validateRequest } from '../middleware/validate.js';
 import {
@@ -39,6 +39,24 @@ const tokenRateLimiter = createRateLimiter({ windowMs: 60_000, max: 60, message:
 
 function normalizeCode(raw: unknown): string {
   return typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+}
+
+/**
+ * Refuse with 429 while this client is locked out by the shared failed-attempt
+ * limiter.  lookup, approve and deny all take a user_code typed by a person,
+ * so each wrong code is a guess at someone else's pending grant: approving it
+ * would bind the guesser's identity to a stranger's CLI, and denying it is a
+ * denial of service against their login.  All three share one budget.
+ */
+function refuseIfLockedOut(req: Request, res: Response): string | null {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  const retryAfterMs = getRetryAfterMs(clientIp);
+  if (retryAfterMs > 0) {
+    res.setHeader('Retry-After', Math.ceil(retryAfterMs / 1000).toString());
+    res.status(429).json({ error: 'rate_limited', message: 'Too many attempts. Try again later.' });
+    return null;
+  }
+  return clientIp;
 }
 
 /**
@@ -172,7 +190,6 @@ export function createDeviceRouter(db: DatabaseAdapter, deviceGrantService: Devi
         res.status(404).json({ error: 'not_found', message: 'That code is invalid or has expired.' });
         return;
       }
-      recordSuccessfulAttempt(clientIp);
 
       const wsRows = await db.query<{ name: string }>('SELECT name FROM workspace WHERE id = ?', [auth.workspace_id]);
       const userRows = await db.query<{ display_name: string }>('SELECT display_name FROM app_user WHERE id = ?', [auth.principal.id]);
@@ -195,9 +212,12 @@ export function createDeviceRouter(db: DatabaseAdapter, deviceGrantService: Devi
         res.status(401).json({ error: 'unauthorized' });
         return;
       }
+      const clientIp = refuseIfLockedOut(req, res);
+      if (!clientIp) return;
       const userCode = normalizeCode(req.body?.user_code);
       const ok = await deviceGrantService.approve(userCode, auth);
       if (!ok) {
+        recordFailedAttempt(clientIp);
         res.status(404).json({ error: 'not_found', message: 'That code is invalid or has expired.' });
         return;
       }
@@ -214,9 +234,12 @@ export function createDeviceRouter(db: DatabaseAdapter, deviceGrantService: Devi
         res.status(401).json({ error: 'unauthorized' });
         return;
       }
+      const clientIp = refuseIfLockedOut(req, res);
+      if (!clientIp) return;
       const userCode = normalizeCode(req.body?.user_code);
       const ok = await deviceGrantService.deny(userCode);
       if (!ok) {
+        recordFailedAttempt(clientIp);
         res.status(404).json({ error: 'not_found', message: 'That code is invalid or has expired.' });
         return;
       }

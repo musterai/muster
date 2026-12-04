@@ -76,6 +76,7 @@ describe('MUS-17: card routes thread the authenticated actor through to events',
       (req as any).authContext = {
         principal: { kind: 'user', id: actingUserId },
         workspace_id: 'ws-1',
+        is_workspace_member: true,
         permissions: [],
         is_operator_override: true,
         role_name: null,

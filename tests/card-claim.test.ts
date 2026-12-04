@@ -1,5 +1,6 @@
 // File: tests/card-claim.test.ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDatabaseAdapter } from '../src/db/factory.js';
@@ -33,6 +34,7 @@ function makeAuth(principalId: string): AuthContext {
   return {
     principal: { kind: 'agent', id: principalId },
     workspace_id: null,
+    is_workspace_member: false,
     permissions: [],
     is_operator_override: false,
     role_name: null,
@@ -75,7 +77,7 @@ describe('Atomic card claiming and lease expiry', () => {
     commentService = new CommentService(db, eventService);
     documentService = createDocumentServiceForTest(db, eventService);
     agentService = new AgentService(db, eventService);
-    kbService = new KBService(db, eventService, new KBReadScopeResolver(db));
+    kbService = new KBService(db, eventService, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), eventService));
   });
 
   afterEach(async () => {
@@ -150,7 +152,7 @@ describe('Atomic card claiming and lease expiry', () => {
   it('claim_card tells the agent to move the card to the next active-work lane', async () => {
     const card = await makeCard();
     const agent = await agentService.register({ name: 'Lane Moving Agent' });
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -161,7 +163,7 @@ describe('Atomic card claiming and lease expiry', () => {
       eventService,
       kbService,
       roleService: {} as RoleService,
-    };
+    } as Services;
 
     const server = createMcpServer(services, { headers: {} } as any) as any;
     const result = await server._registeredTools['claim_card'].handler(
@@ -170,29 +172,30 @@ describe('Atomic card claiming and lease expiry', () => {
     );
     const response = JSON.parse(result.content[0].text);
 
-    expect(response.next_action).toContain('move_card');
-    expect(response.next_action).toContain('next active-work lane');
+    expect(response.next).toContain('move_card');
+    expect(response.next).toContain('next_active_lane');
   });
 
   it('move_card requires explicit move intent in MCP and its handler cannot mutate on an empty call', async () => {
     const first = await makeCard('MCP first');
     const second = await cardService.create({ column_id: first.column_id, title: 'MCP second' });
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-    };
+    } as Services;
     const server = createMcpServer(services, { headers: {} } as any) as any;
     const tool = server._registeredTools.move_card;
-    expect(tool.inputSchema.safeParse({ card_id: first.id }).success).toBe(false);
+    // The input schema stays a plain object so clients can see its fields;
+    // the cross-field rule lives in the handler.
     const before = await db.query<{ id: string; column_id: string; position: string }>(
       'SELECT id, column_id, position FROM card WHERE column_id = ? ORDER BY position, id', [first.column_id],
     );
     const beforeEvents = await db.query<{ id: string }>('SELECT id FROM event WHERE entity_id = ?', [first.id]);
 
     // Calling the registered handler directly bypasses the SDK transport, but
-    // MUS-59's central registration guard still applies MUS-76's complete
-    // cross-field schema before the service can rebalance or emit an event.
-    await expect(tool.handler({ card_id: first.id }, {}))
+    // the handler refuses an empty move before the service can rebalance or
+    // emit an event.
+    await expect(tool.handler({ card_id: first.id, agent_id: 'agent-without-db-check' }, {}))
       .rejects.toThrow(/target_column_id or position is required/);
 
     const after = await db.query<{ id: string; column_id: string; position: string }>(
@@ -232,6 +235,50 @@ describe('Atomic card claiming and lease expiry', () => {
 
     const refreshed = await cardService.getById(card.id);
     expect(new Date(refreshed.claim_expires_at!).getTime()).toBeGreaterThan(originalExpiry);
+  });
+
+  it('releaseClaim ends the holder\'s lease early, keeps the assignee and records the release', async () => {
+    const project = await projectService.create({ name: 'Release Project' });
+    const boards = await boardService.list(project.id);
+    const columns = await columnService.list(boards[0].id);
+    const card = await cardService.create({ column_id: columns[0].id, title: 'Hand me back' });
+    const holder = await agentService.register({ name: 'Worker' });
+
+    await cardService.claim(card.id, holder.id, 600);
+    const released = await cardService.releaseClaim(card.id, holder.id);
+    expect(released.claimed_by).toBeNull();
+    expect(released.claim_expires_at).toBeNull();
+    expect(released.assignees.map((a) => a.id)).toContain(holder.id);
+
+    const events = await eventService.list(project.id, { entity_id: card.id });
+    expect(events.some((e) => e.action === 'claim_released' && (e.payload as any)?.reason === 'released')).toBe(true);
+
+    // Releasing again, with nothing to release, is a no-op.
+    expect((await cardService.releaseClaim(card.id, holder.id)).claimed_by).toBeNull();
+  });
+
+  it('releaseClaim refuses another agent unless it has operator override', async () => {
+    const card = await makeCard();
+    const holder = await agentService.register({ name: 'Holder' });
+    const other = await agentService.register({ name: 'Other' });
+    await cardService.claim(card.id, holder.id, 600);
+
+    await expect(cardService.releaseClaim(card.id, other.id)).rejects.toMatchObject({ code: 'CARD_CLAIMED' });
+    expect((await cardService.getById(card.id)).claimed_by).toBe(holder.id);
+
+    const overridden = await cardService.releaseClaim(card.id, other.id, undefined, { operatorOverride: true });
+    expect(overridden.claimed_by).toBeNull();
+  });
+
+  it('a released card can be claimed by another agent at once', async () => {
+    const card = await makeCard();
+    const first = await agentService.register({ name: 'First' });
+    const second = await agentService.register({ name: 'Second' });
+    await cardService.claim(card.id, first.id, 600);
+    await cardService.releaseClaim(card.id, first.id);
+    const reclaimed = await cardService.claim(card.id, second.id);
+    expect(isRefusal(reclaimed)).toBe(false);
+    expect((reclaimed as CardDetails).claimed_by).toBe(second.id);
   });
 
   it('releaseExpiredLeases sweeps expired claims and emits a claim_expired event', async () => {
@@ -315,7 +362,7 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Attribution card' });
 
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -326,7 +373,7 @@ describe('Atomic card claiming and lease expiry', () => {
       eventService,
       kbService,
       roleService: {} as RoleService,
-    };
+    } as Services;
 
     // MUS-23: each server instance gets an auth context with its principal identity.
     // Pre-create principal + app_user rows so that agent registration's
@@ -371,7 +418,7 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Anonymous comment attempt' });
 
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -382,7 +429,7 @@ describe('Atomic card claiming and lease expiry', () => {
       eventService,
       kbService,
       roleService: {} as RoleService,
-    };
+    } as Services;
 
     const server = createMcpServer(services, { headers: {} } as any) as any;
 
@@ -402,10 +449,10 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Local install comment' });
 
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-    };
+    } as Services;
 
     const now = new Date().toISOString();
     await db.execute('INSERT OR IGNORE INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['local-agent-1', 'agent', now]);
@@ -428,10 +475,10 @@ describe('Atomic card claiming and lease expiry', () => {
     const columns = await columnService.list(boards[0].id);
     const card = await cardService.create({ column_id: columns[0].id, title: 'Local install comment via agent_id' });
 
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-    };
+    } as Services;
 
     const now = new Date().toISOString();
     await db.execute('INSERT OR IGNORE INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['local-agent-2', 'agent', now]);
@@ -477,10 +524,10 @@ describe('Atomic card claiming and lease expiry', () => {
       const columns = await columnService.list(boards[0].id, auth);
       const card = await cardService.create({ column_id: columns[0].id, title: 'Hosted install comment' }, undefined, { auth });
 
-      const services: Services = {
+      const services = {
         projectService, boardService, columnService, cardService, commentService,
         documentService, agentService, eventService, kbService, roleService: {} as RoleService,
-      };
+      } as Services;
 
       const now = new Date().toISOString();
       await db.execute('INSERT OR IGNORE INTO principal (id, kind, created_at) VALUES (?, ?, ?)', ['real-authenticated-user', 'user', now]);

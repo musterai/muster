@@ -1,0 +1,94 @@
+/* File: src/web/components/grid/grid-theme.css
+ *
+ * Binds Stramien's --st-* tokens to Muster's semantic tokens, so every grid
+ * follows Muster's own light/dark toggle and colour profile (both are applied
+ * at the ramp on <html>; see DESIGN_LANGUAGE.md §2) instead of the grid's
+ * built-in palette or the OS colour scheme. Wrap a grid in .muster-grid.
+ *
+ * Imported only by the lazily loaded grid components. Deliberately unlayered:
+ * Stramien ships its CSS in @layer stramien.*, and unlayered rules beat
+ * layered ones without !important.
+ */
+
+.muster-grid .st-grid {
+  --st-font-family: inherit;
+  --st-bg: var(--color-surface-elevated);
+  --st-surface: var(--color-surface-base);
+  --st-surface-elevated: var(--color-surface-elevated);
+  --st-row-odd: var(--color-surface-elevated);
+  --st-row-even: color-mix(in srgb, var(--color-surface-hover) 35%, var(--color-surface-elevated));
+  --st-row-hover: var(--color-surface-hover);
+  --st-row-selected: var(--color-accent-subtle);
+  --st-row-selected-hover: var(--color-accent-glow);
+  --st-border-color: var(--color-border-subtle);
+  --st-border-strong: var(--color-border-hover);
+  --st-text-primary: var(--color-text-primary);
+  --st-text-secondary: var(--color-text-muted);
+  --st-accent: var(--color-accent);
+  --st-accent-subtle: var(--color-accent-subtle);
+  --st-shadow-color: var(--color-scrim);
+  --st-success: var(--color-success);
+  --st-info: var(--color-info);
+  --st-warning: var(--color-warning);
+  --st-danger: var(--color-danger);
+  --st-purple: var(--color-accent);
+  --st-scrollbar-thumb: var(--color-border-hover);
+  --st-focus-ring: 2px solid var(--color-border-focus);
+
+  /* Dense "tactical" sizing, matching the 12px/10px type of the admin panels. */
+  --st-font-size: 12px;
+  --st-header-font-size: 10.5px;
+  --st-row-height: 30px;
+  --st-header-height: 32px;
+  --st-floating-filter-height: 30px;
+  --st-cell-padding-x: 10px;
+  --st-border-radius: var(--radius-lg);
+  --st-header-group-letter-spacing: 0.06em;
+}
+
+.muster-grid .st-grid .st-header-cell,
+.muster-grid .st-grid [role='columnheader'] {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.muster-grid-mono {
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
+  font-size: 11px;
+}
+
+/* Detail rows: metadata line above a pretty-printed JSON payload. */
+.muster-grid-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+}
+
+.muster-grid-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+}
+
+.muster-grid-payload {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-base);
+  color: var(--color-text-secondary);
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

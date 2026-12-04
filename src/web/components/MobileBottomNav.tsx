@@ -23,7 +23,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile navigation bar"
-      className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-muster-surface border-t border-muster-border shadow-2xl flex items-center justify-around px-1 py-1"
+      className="md:hidden fixed bottom-0 left-0 right-0 z-50 muster-chrome border-t shadow-2xl flex items-center justify-around px-1 py-1"
     >
       {items.map(({ id, icon: Icon, label }) => {
         const isActive = activeTab === id;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildAppPath, parseAppLocation } from '../src/web/navigation.js';
 import { cardWebPath, cardWebUrl } from '../src/shared/card-url.js';
-import { buildDisplayColumns, cardMatchesDisplayColumn, resolveCardDrop, resolveTargetColumnId } from '../src/web/kanban-view.js';
+import { activeClaimHolder, buildDisplayColumns, canReorderColumns, cardMatchesDisplayColumn, resolveCardDrop, resolveTargetColumnId } from '../src/web/kanban-view.js';
 import type { Board, Card, Column } from '../src/web/types.js';
 
 const board = (id: string): Board => ({ id, project_id: 'project', name: id, slug: id, created_at: '', updated_at: '' });
@@ -9,11 +9,12 @@ const column = (id: string, boardId: string, name: string, workflowRole: Column[
   id, board_id: boardId, name, position: id, wip_limit: null,
   workflow_role: workflowRole, is_terminal: workflowRole === 'terminal' ? 1 : 0,
 });
+// Claim fields mirror the server Card; the web Card type may not declare them yet.
 const card = (id: string, boardId: string, columnId: string): Card => ({
   id, key: id, board_id: boardId, column_id: columnId, title: id, description: null,
   position: 'm', priority: 'medium', due_date: null, created_at: '', updated_at: '',
   archived: 0, claimed_by: null, claimed_at: null, claim_expires_at: null, is_epic: 0,
-});
+}) as Card;
 
 describe('browser view models', () => {
   it('parses and builds board/document/knowledge routes without browser state', () => {
@@ -91,5 +92,23 @@ describe('browser view models', () => {
       columns,
       [card('card-b', 'b', 'b-legacy')],
     )).toBe('all-col-unclassified-a-legacy');
+  });
+});
+
+describe('board view guards', () => {
+  it('only allows lane reordering on a real board, never in the All Boards aggregate', () => {
+    expect(canReorderColumns('board-a', board('board-a'))).toBe(true);
+    expect(canReorderColumns('all', board('all'))).toBe(false);
+    expect(canReorderColumns('all', board('board-a'))).toBe(false);
+    expect(canReorderColumns(null, null)).toBe(false);
+  });
+
+  it('reports the claim holder only while the claim is active', () => {
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const base = card('c1', 'board-a', 'todo');
+    expect(activeClaimHolder(base, now)).toBeNull();
+    expect(activeClaimHolder({ ...base, claimed_by: 'agent-1', claim_expires_at: '2026-11-30T12:05:00Z' }, now)).toBe('agent-1');
+    expect(activeClaimHolder({ ...base, claimed_by: 'agent-1', claim_expires_at: '2026-11-30T11:55:00Z' }, now)).toBeNull();
+    expect(activeClaimHolder({ ...base, claimed_by: 'agent-1', claim_expires_at: null }, now)).toBe('agent-1');
   });
 });

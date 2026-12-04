@@ -1,20 +1,54 @@
 // File: src/web/components/TacticalTerminal.tsx
-import React, { useState } from 'react';
+//
+// The project Activity Log. Pages through the project's events with the
+// cursor API (filtered by entity type on the server), shows live events from
+// the SSE stream on top, and renders them in a lazily loaded Stramien grid.
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Event, Agent, Card, Document } from '../types.js';
+import { api, ApiError } from '../api.js';
+import type { ActivityRow } from './ActivityLogGrid.js';
 import {
-  Activity, Filter, RefreshCw, Terminal,
+  Activity, Filter, RefreshCw,
   CreditCard, Bot, FileText, Layout, FolderOpen,
   ArrowRight, Plus, Pencil, Trash2, UserPlus, UserMinus,
-  Link2, CheckCircle, Clock, MessageSquare, Database, ShieldAlert,
+  Link2, CheckCircle, Database, ShieldAlert,
 } from 'lucide-react';
 
 
 interface TacticalTerminalProps {
+  projectId: string | null;
+  /** The newest events, kept current by the SSE stream. */
   events: Event[];
   agents: Agent[];
   cards: Card[];
   documents: Document[];
-  onRefresh: () => void;
+}
+
+const ActivityLogGrid = lazy(() => import('./ActivityLogGrid.js'));
+
+export const ACTIVITY_PAGE_SIZE = 100;
+
+const ENTITY_FILTERS: Array<[string, string]> = [
+  ['all', 'All'],
+  ['card', 'Cards'],
+  ['agent', 'Agents'],
+  ['document', 'Documents'],
+  ['column', 'Columns'],
+  ['board', 'Boards'],
+  ['project', 'Projects'],
+  ['knowledge_base', 'Knowledge Base'],
+];
+
+/** Live and paged events, newest first, each once. */
+export function mergeActivity(live: Event[], paged: Event[]): Event[] {
+  const seen = new Set<string>();
+  const merged: Event[] = [];
+  for (const event of [...live, ...paged]) {
+    if (seen.has(event.id)) continue;
+    seen.add(event.id);
+    merged.push(event);
+  }
+  return merged.sort((a, b) => (a.created_at === b.created_at ? (a.id < b.id ? 1 : -1) : a.created_at < b.created_at ? 1 : -1));
 }
 
 // ─── Name resolution helpers ─────────────────────────────────────────────────
@@ -35,17 +69,6 @@ function docTitle(documents: Document[], id?: string | null): string {
   if (!id) return 'unknown document';
   const d = documents.find((d) => d.id === id);
   return d ? `"${d.title}"` : `doc #${id.slice(-6)}`;
-}
-
-function relativeTime(isoDate: string): string {
-  const diffMs = Date.now() - new Date(isoDate).getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return new Date(isoDate).toLocaleDateString();
 }
 
 // ─── Event description builder ───────────────────────────────────────────────
@@ -291,128 +314,151 @@ const entityIcon = (type: string, Icon: React.ElementType, className = 'w-3.5 h-
   <Icon className={`${className} muster-entity-icon ${ENTITY_STYLE[type] ?? ''}`} />
 );
 
-const ENTITY_BADGES: Record<string, React.ReactNode> = Object.entries({
-  card: [CreditCard, 'CARD'],
-  agent: [Bot, 'AGENT'],
-  document: [FileText, 'DOC'],
-  board: [Layout, 'BOARD'],
-  column: [Layout, 'COLUMN'],
-  project: [FolderOpen, 'PROJECT'],
-  knowledge_base: [Database, 'KB'],
-} as Record<string, [React.ElementType, string]>).reduce((acc, [type, [Icon, label]]) => {
-  acc[type] = (
-    <span className={`muster-badge muster-badge-entity ${ENTITY_STYLE[type]} font-mono text-[9px]`}>
-      <Icon className="w-2.5 h-2.5" />{label}
-    </span>
-  );
-  return acc;
-}, {} as Record<string, React.ReactNode>);
+
 
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export const TacticalTerminal: React.FC<TacticalTerminalProps> = ({
+  projectId,
   events,
   agents,
   cards,
   documents,
-  onRefresh,
 }) => {
   const [filterEntity, setFilterEntity] = useState<string>('all');
+  const [paged, setPaged] = useState<Event[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Bumped whenever the paged events are replaced rather than extended.
+  const [generation, setGeneration] = useState(0);
+  const inflight = useRef<AbortController | null>(null);
 
-  const filteredEvents = events.filter((e) =>
-    filterEntity === 'all' ? true : e.entity_type === filterEntity,
-  );
+  const fetchPage = useCallback(async (cursor: string | null) => {
+    if (!projectId) return;
+    inflight.current?.abort();
+    const controller = new AbortController();
+    inflight.current = controller;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await api.getEventsPage(
+        projectId,
+        { entity_type: filterEntity === 'all' ? undefined : filterEntity },
+        { cursor, limit: ACTIVITY_PAGE_SIZE },
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (cursor) {
+        setPaged((prev) => mergeActivity(prev, page.items));
+      } else {
+        setPaged(page.items);
+        setGeneration((value) => value + 1);
+      }
+      setNextCursor(page.page.has_more ? page.page.next_cursor : null);
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setError(err instanceof ApiError ? err.message : 'Failed to load the activity log');
+    } finally {
+      if (inflight.current === controller) {
+        inflight.current = null;
+        setLoading(false);
+      }
+    }
+  }, [projectId, filterEntity]);
+
+  const reload = useCallback(() => fetchPage(null), [fetchPage]);
+
+  useEffect(() => {
+    setPaged([]);
+    setNextCursor(null);
+    reload();
+    return () => inflight.current?.abort();
+  }, [reload]);
+
+  // Infinite scroll. The grid also asks while empty or underfilled; a request
+  // in flight (the first page, a reload) must not be aborted for it.
+  const loadMore = useCallback(() => {
+    if (nextCursor && !inflight.current) fetchPage(nextCursor);
+  }, [nextCursor, fetchPage]);
+
+  // One row object per event for as long as the name lookups are unchanged,
+  // so a live event adds one row instead of updating all of them.
+  const rowCache = useMemo(() => new WeakMap<Event, ActivityRow>(), [agents, cards, documents]);
+  const rows = useMemo(() => {
+    const live = events.filter((event) => filterEntity === 'all' || event.entity_type === filterEntity);
+    return mergeActivity(live, paged).map((event) => {
+      let row = rowCache.get(event);
+      if (!row) {
+        row = {
+          id: event.id,
+          created_at: event.created_at,
+          actor: event.actor_name || agentName(agents, event.actor_id),
+          actor_kind: event.actor_kind ?? null,
+          entity_type: event.entity_type,
+          action: event.action,
+          description: describeEvent(event, agents, cards, documents).text,
+          payload: event.payload ?? null,
+        };
+        rowCache.set(event, row);
+      }
+      return row;
+    });
+  }, [events, paged, filterEntity, rowCache, agents, cards, documents]);
 
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 font-sans space-y-4">
-
-      {/* Header Bar */}
       <div className="flex-none flex items-center justify-between border-b border-muster-border pb-3">
         <div className="flex items-center space-x-3">
           <Activity className="w-5 h-5 muster-text-success animate-pulse" />
           <h2 className="text-base font-bold muster-text-primary uppercase tracking-wide">
             Activity Log
           </h2>
-          <span className="text-xs font-mono text-neutral-500 bg-muster-surface border border-muster-border px-2 py-0.5 rounded">
-            {filteredEvents.length} events
+          <span className="text-xs font-mono text-neutral-500 bg-muster-surface border border-muster-border px-2 py-0.5 rounded" aria-live="polite">
+            {rows.length} events{nextCursor ? ' · more available' : ''}
           </span>
         </div>
 
         <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-2">
+          <label className="flex items-center space-x-2">
             <Filter className="w-3.5 h-3.5 text-neutral-500" />
+            <span className="sr-only">Entity type</span>
             <select
               value={filterEntity}
               onChange={(e) => setFilterEntity(e.target.value)}
               className="muster-input text-xs rounded px-2.5 py-1"
             >
-              <option value="all">All</option>
-              <option value="card">Cards</option>
-              <option value="agent">Agents</option>
-              <option value="document">Documents</option>
-              <option value="column">Columns</option>
-              <option value="board">Boards</option>
-              <option value="project">Projects</option>
-              <option value="knowledge_base">Knowledge Base</option>
+              {ENTITY_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-          </div>
+          </label>
 
           <button
-            onClick={onRefresh}
+            onClick={reload}
             className="p-1.5 bg-muster-surface hover:bg-neutral-800 muster-text-muted hover:text-success-400 border border-muster-border rounded transition-colors cursor-pointer"
             title="Refresh"
+            aria-label="Refresh"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {/* Event Feed (Fills 100% available height!) */}
-      <div className="flex-1 overflow-y-auto min-h-0 space-y-2 pr-1">
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded border border-danger-600/40 bg-danger-950 px-3 py-2 text-xs text-danger-300">
+          <span>{error}</span>
+          <button type="button" className="muster-btn muster-btn-ghost" onClick={reload}>Retry</button>
+        </div>
+      )}
 
-        {filteredEvents.length === 0 ? (
-          <div className="text-center py-16 bg-muster-surface rounded-lg tactical-border">
-            <Terminal className="w-8 h-8 mx-auto mb-3 muster-text-faint opacity-50" />
-            <p className="text-sm text-neutral-500 font-sans">No activity logged yet.</p>
-            <p className="text-xs muster-text-faint mt-1">Events appear here as agents and users take actions.</p>
-          </div>
-        ) : (
-          filteredEvents.map((evt) => {
-            const { icon, text } = describeEvent(evt, agents, cards, documents);
-            const badge = ENTITY_BADGES[evt.entity_type] ?? ENTITY_BADGES['project'];
-
-            return (
-              <div
-                key={evt.id}
-                className="group flex items-start space-x-3 p-3 bg-muster-surface rounded-lg border border-muster-border hover:border-neutral-600 transition-all"
-              >
-                {/* Icon */}
-                <div className="mt-0.5 w-7 h-7 flex items-center justify-center bg-muster-surface rounded-md border border-muster-border flex-shrink-0">
-                  {icon}
-                </div>
-
-                {/* Main content */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {badge}
-                    <span className="text-xs font-sans muster-text-primary">{text}</span>
-                  </div>
-
-                  <div className="flex items-center gap-3 mt-1.5">
-                    <span className="text-[10px] font-mono text-neutral-500 flex items-center gap-1">
-                      <Clock className="w-2.5 h-2.5" />
-                      {relativeTime(evt.created_at)}
-                      <span className="muster-divider w-0.5 h-0.5 rounded-full shrink-0 mx-1" aria-hidden="true" />
-                      {new Date(evt.created_at).toLocaleTimeString()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
+      <Suspense fallback={<div role="status" className="text-center py-16 muster-text-muted text-sm">Loading activity log…</div>}>
+        <ActivityLogGrid
+          rows={rows}
+          resetKey={`${projectId}:${filterEntity}:${generation}`}
+          loading={loading}
+          onRowsNearEnd={loadMore}
+        />
+      </Suspense>
     </div>
   );
 };

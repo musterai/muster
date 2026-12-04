@@ -18,6 +18,7 @@ const column: Column = {
   name: 'To Do',
   position: 'a',
   wip_limit: null,
+  workflow_role: null,
   is_terminal: 0,
 };
 
@@ -34,6 +35,9 @@ const card: Card = {
   updated_at: '2026-08-18T00:00:00.000Z',
   archived: 0,
   is_epic: 0,
+  claimed_by: null,
+  claimed_at: null,
+  claim_expires_at: null,
   board_id: 'board-1',
   board_name: 'Development',
   parent_epic_id: 'epic-1',

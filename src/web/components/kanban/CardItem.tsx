@@ -1,9 +1,10 @@
 import React from 'react';
 import { Draggable } from '@hello-pangea/dnd';
 import { Card, Column } from '../../types.js';
-import { Layers, Layout, Copy, Check, Edit2, Trash2, GripVertical } from 'lucide-react';
+import { Layers, Layout, Copy, Check, Edit2, Trash2, GripVertical, Lock } from 'lucide-react';
 import { PrincipalChip } from '../PrincipalChip.js';
 import { PRIORITY_BADGE_CLASSES } from '../../utils/card-helpers.js';
+import { activeClaimHolder } from '../../kanban-view.js';
 
 interface CardItemProps {
   card: Card;
@@ -45,6 +46,10 @@ export const CardItem: React.FC<CardItemProps> = ({
     return <span className={`muster-badge ${cls}`}>{priority}</span>;
   };
 
+  const claimHolderId = activeClaimHolder(card);
+  const claimHolderName = claimHolderId
+    ? card.assignees?.find((assignee) => assignee.id === claimHolderId)?.name ?? 'an agent'
+    : null;
   const isEpicRelated = highlightEpicId && (card.id === highlightEpicId || card.parent_epic_id === highlightEpicId);
   const isDimmed = highlightEpicId && !isEpicRelated;
 
@@ -69,18 +74,19 @@ export const CardItem: React.FC<CardItemProps> = ({
             }
           }}
           onMouseLeave={() => onHoverEpicId?.(null)}
-          className={`p-3.5 rounded-lg border transition-all group ${
+          data-priority={card.priority}
+          className={`muster-card p-3.5 transition-all group ${
             isDimmed ? 'opacity-35 transition-opacity' : ''
           } ${
             focusedCardId === card.id
-              ? 'ring-2 ring-brand-500 bg-brand-950/30 border-brand-500 shadow-xl scale-[1.01]'
+              ? 'ring-2 ring-brand-500 border-brand-500 scale-[1.01]'
               : isEpicRelated
-              ? 'ring-2 ring-brand-400 bg-brand-950/40 border-brand-400 shadow-lg scale-[1.01]'
+              ? 'ring-2 ring-brand-400 border-brand-400 scale-[1.01]'
               : dragSnapshot.isDragging
-              ? 'bg-muster-surface border-brand-500 shadow-lg scale-102 z-50'
+              ? 'border-brand-500 shadow-lg scale-102 z-50'
               : card.is_epic
-              ? 'bg-brand-950/20 border-brand-500/50 hover:border-brand-500/80 hover:bg-brand-950/30'
-              : 'bg-muster-surface border-muster-border hover:border-brand-500/40 hover:bg-neutral-900/90'
+              ? 'border-brand-500/50 hover:border-brand-500/80'
+              : ''
           }`}
         >
           <div className="flex items-center justify-between gap-2 mb-2">
@@ -171,7 +177,7 @@ export const CardItem: React.FC<CardItemProps> = ({
             </div>
           )}
 
-          <h4 className="text-xs font-sans font-semibold line-clamp-2 mb-2">
+          <h4 className="text-[13px] leading-snug font-sans font-semibold line-clamp-2 mb-2">
             <button
               type="button"
               data-card-open
@@ -202,6 +208,13 @@ export const CardItem: React.FC<CardItemProps> = ({
               {card.assignees.map((agent) => (
                 <PrincipalChip key={agent.id} name={agent.name} kind={agent.kind} status={agent.status} />
               ))}
+            </div>
+          )}
+
+          {claimHolderName && (
+            <div className="flex items-center gap-1 mb-2 text-[10px] font-sans muster-text-muted" title="This card is claimed; other agents should not start work on it.">
+              <Lock className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">Claimed by {claimHolderName}</span>
             </div>
           )}
 

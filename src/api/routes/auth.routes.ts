@@ -35,10 +35,14 @@ import {
   workspaceIdParamsSchema,
 } from '../schemas.js';
 import { sanitizeSameOriginPath } from '../../shared/url-security.js';
-import { ValidationError } from '../../shared/errors.js';
-import { bootstrapWorkspaceId } from '../../services/helpers/workspace-scope.helper.js';
+import { NotFoundError, ValidationError } from '../../shared/errors.js';
+import { assertWorkspace, bootstrapWorkspaceId } from '../../services/helpers/workspace-scope.helper.js';
+import { OPEN_AUTH_CONTEXT } from '../../shared/auth-context.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const OIDC_STATE_COOKIE_NAME = 'muster_oidc_state';
+/** Matches the server-side OIDC transaction lifetime in oidc.service.ts. */
+const OIDC_STATE_TTL_SECONDS = 10 * 60;
 
 /** Only same-origin, absolute-path redirect targets are honored — never a full URL (open-redirect risk). */
 export const sanitizeRedirectTo = sanitizeSameOriginPath;
@@ -101,7 +105,20 @@ export function createAuthRouter(
       }
       const redirectUri = `${config.oidc.publicUrl}/api/v1/auth/callback`;
       const redirectTo = sanitizeRedirectTo(req.query.redirect_to);
-      const url = await oidcService.buildLoginUrl(redirectUri, redirectTo);
+      const { url, state } = await oidcService.beginLogin(redirectUri, redirectTo);
+      // Bind the attempt to this browser (login-CSRF protection, checked in
+      // the callback).  Lax is required: the IdP's redirect back is a
+      // cross-site top-level GET.  Scoped to the callback path and expiring
+      // with the server-side transaction, so no explicit clear is needed.
+      // append, not setHeader: the auth middleware may already have queued
+      // a header clearing a stale session cookie on this response.
+      res.append('Set-Cookie', serializeCookie(OIDC_STATE_COOKIE_NAME, state, {
+        httpOnly: true,
+        secure: isSecureRequest(req),
+        sameSite: 'Lax',
+        path: '/api/v1/auth/callback',
+        maxAgeSeconds: OIDC_STATE_TTL_SECONDS,
+      }));
       res.redirect(url);
     } catch (err) {
       next(err);
@@ -116,7 +133,8 @@ export function createAuthRouter(
       }
 
       const currentUrl = new URL(req.originalUrl, config.oidc.publicUrl);
-      const result = await oidcService.handleCallback(currentUrl);
+      const browserState = parseCookies(req.headers.cookie)[OIDC_STATE_COOKIE_NAME] || null;
+      const result = await oidcService.handleCallback(currentUrl, { browserState });
 
       const { user } = await userService.findOrCreateBySubject(config.oidc.issuer!, result.sub, result.email);
 
@@ -129,8 +147,7 @@ export function createAuthRouter(
         return;
       }
 
-      const wsRows = await db.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-      const workspaceId = wsRows[0]?.id;
+      const workspaceId = await bootstrapWorkspaceId(db);
 
       let admitted = false;
       if (workspaceId) {
@@ -350,7 +367,7 @@ export function createAuthRouter(
           email,
           role_id,
           created_by: createdBy,
-        }, tx);
+        }, tx, req.authContext || OPEN_AUTH_CONTEXT);
         await auditService.logAs(req.authContext, {
           workspace_id: req.params.workspaceId,
           action: 'invitation.create',
@@ -368,6 +385,7 @@ export function createAuthRouter(
 
   router.get('/workspaces/:workspaceId/invitations', ...validateRequest({ query: collectionQuerySchema, params: workspaceIdParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
+      assertWorkspace(req.authContext || OPEN_AUTH_CONTEXT, req.params.workspaceId);
       const invitations = await invitationService.listPage(req.params.workspaceId, {
         cursor: req.query.cursor as string | undefined,
         limit: req.query.limit as number | undefined,
@@ -381,6 +399,9 @@ export function createAuthRouter(
   router.delete('/invitations/:id', ...validateRequest({ params: idParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
     try {
       const invite = await invitationService.getById(req.params.id);
+      // Another workspace's invitation is indistinguishable from a missing one.
+      if (invite) assertWorkspace(req.authContext || OPEN_AUTH_CONTEXT, invite.workspace_id);
+      else if (config.auth.mode !== 'open') throw new NotFoundError('Resource not found');
       await db.transaction(async tx => {
         await invitationService.revoke(req.params.id, tx);
         await auditService.logAs(req.authContext, {

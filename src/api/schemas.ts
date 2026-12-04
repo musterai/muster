@@ -6,6 +6,8 @@
 // become mass assignment.
 
 import { z } from 'zod';
+import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../shared/kb-taxonomy.js';
+import { KB_FACT_SOURCE_KINDS, KB_FACT_STATUSES } from '../shared/types.js';
 import { sanitizeSameOriginPath } from '../shared/url-security.js';
 import { cardCreateInputSchema } from '../shared/card-input-schema.js';
 
@@ -40,7 +42,12 @@ export const isoDateSchema = z.string()
   }, 'must be a valid ISO date or datetime');
 
 const strictObject = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict();
-const nonEmptyUpdate = <T extends z.AnyZodObject>(schema: T) => schema.refine(value => Object.keys(value).length > 0, {
+// OAuth requests must tolerate parameters and client metadata this server does
+// not use: RFC 6749 §3.1 and RFC 7591 §2 require ignoring unrecognized ones,
+// and MCP clients send extras such as scope and client_uri. Unknown keys are
+// dropped, never passed on; known ones are validated as strictly as elsewhere.
+const oauthObject = <T extends z.ZodRawShape>(shape: T) => z.object(shape);
+const nonEmptyUpdate = <T extends z.ZodObject>(schema: T) => schema.refine(value => Object.keys(value).length > 0, {
   message: 'at least one field is required',
 });
 
@@ -64,7 +71,7 @@ const optionalQueryText = z.preprocess(
   textSchema(MAX_QUERY).optional(),
 );
 
-const metadataSchema = z.record(z.unknown()).refine((value) => JSON.stringify(value).length <= 100_000, {
+const metadataSchema = z.record(z.string(), z.unknown()).refine((value) => JSON.stringify(value).length <= 100_000, {
   message: 'metadata is too large',
 });
 
@@ -128,7 +135,10 @@ export const boardCreateSchema = strictObject({
   ])).max(MAX_ARRAY_ITEMS).optional(),
   template: z.enum(['simple', 'standard']).optional(),
 });
-export const boardUpdateSchema = nonEmptyUpdate(strictObject({ name: textSchema(MAX_NAME).optional() }));
+export const boardUpdateSchema = nonEmptyUpdate(strictObject({
+  name: textSchema(MAX_NAME).optional(),
+  agent_rules: z.boolean().optional(),
+}));
 
 export const columnCreateSchema = strictObject({
   name: textSchema(MAX_NAME),
@@ -200,6 +210,10 @@ export const cardClaimSchema = strictObject({
   ttl_seconds: z.number().int().min(1).max(86_400).optional(),
   operator_override: z.boolean().optional(),
 });
+export const cardReleaseSchema = strictObject({
+  agent_id: optionalId,
+  operator_override: z.boolean().optional(),
+});
 export const cardAssigneeSchema = strictObject({ agent_id: id });
 export const cardLabelSchema = strictObject({ label_id: id });
 export const cardDocumentSchema = strictObject({ document_id: id });
@@ -230,6 +244,8 @@ export const documentUpdateSchema = nonEmptyUpdate(strictObject({
   title: textSchema(MAX_NAME).optional(),
   content: textSchema(2_000_000, 0).optional(),
   change_summary: textSchema(MAX_QUERY, 0).optional(),
+  // Optimistic concurrency: refuse the save if the document moved on.
+  expected_version: z.number().int().positive().optional(),
   author_id: optionalId,
 }));
 export const documentStatusSchema = strictObject({
@@ -248,6 +264,9 @@ export const agentRegisterSchema = strictObject({
   name: textSchema(MAX_NAME).optional(),
   capabilities: capabilities.optional(),
   status: agentStatus.optional(),
+  /** The role a new agent acts under, by id or key; the caller must be able to grant it. */
+  role_id: optionalId,
+  role_key: textSchema(MAX_NAME).optional(),
 });
 export const agentUpdateSchema = nonEmptyUpdate(strictObject({
   name: textSchema(MAX_NAME).optional(),
@@ -298,14 +317,25 @@ export const kbSearchQuerySchema = strictObject({
   ...paginationQuery,
 });
 export const kbGraphQuerySchema = strictObject({ kb_id: optionalId, project_id: optionalId, ...paginationQuery });
-const requireKBReadScope = <T extends z.AnyZodObject>(schema: T) => schema.refine(
+const requireKBReadScope = <T extends z.ZodObject>(schema: T) => schema.refine(
   value => Boolean(value.kb_id) !== Boolean(value.project_id),
   { message: 'exactly one of kb_id or project_id is required' },
 );
+const kbEntityKindSchema = z.enum(KB_ENTITY_KINDS);
+const kbFactSourceSchema = strictObject({
+  kind: z.enum(KB_FACT_SOURCE_KINDS),
+  ref: textSchema(2000),
+  note: textSchema(2000, 0).optional(),
+});
 export const kbOverviewQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
   project_id: optionalId,
   facet_limit: queryInteger(1, 50).optional(),
+}));
+export const kbHealthQuerySchema = requireKBReadScope(strictObject({
+  kb_id: optionalId,
+  project_id: optionalId,
+  limit: queryInteger(1, 50).optional(),
 }));
 export const kbBrowseQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
@@ -314,14 +344,18 @@ export const kbBrowseQuerySchema = requireKBReadScope(strictObject({
   category: textSchema(MAX_LABEL).optional(),
   entity_id: optionalId,
   entity_type: textSchema(MAX_LABEL).optional(),
+  entity_kind: kbEntityKindSchema.optional(),
   attached: queryBoolean.optional(),
   has_source: queryBoolean.optional(),
+  confirmed: queryBoolean.optional(),
+  status: z.enum([...KB_FACT_STATUSES, 'all']).optional(),
   ...paginationQuery,
 }));
 export const kbScopedEntityListQuerySchema = requireKBReadScope(strictObject({
   kb_id: optionalId,
   project_id: optionalId,
   type: textSchema(MAX_LABEL).optional(),
+  kind: kbEntityKindSchema.optional(),
   ...paginationQuery,
 }));
 export const kbEntityContextQuerySchema = requireKBReadScope(strictObject({
@@ -336,6 +370,8 @@ export const kbEntityContextQuerySchema = requireKBReadScope(strictObject({
   fact_limit: queryInteger(1, 100).optional(),
   relation_types: queryStringList(50).optional(),
   entity_types: queryStringList(50).optional(),
+  relation_families: queryStringList(KB_RELATION_FAMILIES.length).optional(),
+  entity_kinds: queryStringList(KB_ENTITY_KINDS.length).optional(),
 })).refine(value => Boolean(value.entity_id) !== Boolean(value.q), {
   message: 'exactly one of entity_id or q is required',
 });
@@ -353,6 +389,7 @@ export const kbEntityCreateSchema = strictObject({
   kb_id: id,
   name: textSchema(MAX_NAME),
   type: textSchema(MAX_LABEL).optional(),
+  kind: kbEntityKindSchema.optional(),
   identifier: textSchema(MAX_QUERY).optional(),
   metadata: metadataSchema.optional(),
   actor_id: optionalId,
@@ -360,6 +397,7 @@ export const kbEntityCreateSchema = strictObject({
 export const kbEntityUpdateSchema = nonEmptyUpdate(strictObject({
   name: textSchema(MAX_NAME).optional(),
   type: textSchema(MAX_LABEL).optional(),
+  kind: kbEntityKindSchema.optional(),
   identifier: textSchema(MAX_QUERY).optional(),
   metadata: metadataSchema.optional(),
   actor_id: optionalId,
@@ -374,6 +412,8 @@ export const kbFactCreateSchema = strictObject({
   entity_type: textSchema(MAX_LABEL).optional(),
   entity_identifier: textSchema(MAX_QUERY).optional(),
   confidence: z.number().min(0).max(1).optional(),
+  observed_at: textSchema(64).optional(),
+  sources: z.array(kbFactSourceSchema).max(20).optional(),
   source_principal_id: optionalId,
   actor_id: optionalId,
 });
@@ -386,15 +426,24 @@ export const kbFactUpdateSchema = nonEmptyUpdate(strictObject({
   entity_type: textSchema(MAX_LABEL).optional(),
   entity_identifier: textSchema(MAX_QUERY).optional(),
   confidence: z.number().min(0).max(1).optional(),
+  observed_at: textSchema(64).optional(),
   actor_id: optionalId,
 }));
+export const kbFactConfirmSchema = strictObject({ source: kbFactSourceSchema.optional(), actor_id: optionalId });
+export const kbFactSupersedeSchema = strictObject({ by_fact_id: id, actor_id: optionalId });
+export const kbFactSourcesSchema = strictObject({ sources: z.array(kbFactSourceSchema).min(1).max(20), actor_id: optionalId });
+export const kbFactSourceParamsSchema = strictObject({ id, sourceId: id });
 export const kbProjectLinkSchema = strictObject({ project_id: id, actor_id: optionalId });
 export const kbActorSchema = strictObject({ actor_id: optionalId });
+export const kbEntityMergeSchema = strictObject({ merge_entity_id: id, actor_id: optionalId });
+export const kbEntityDismissSchema = strictObject({ other_entity_id: id, actor_id: optionalId });
+export const kbRelationLabelRenameSchema = strictObject({ from: textSchema(MAX_LABEL), to: textSchema(MAX_LABEL), actor_id: optionalId });
 export const kbRelationCreateSchema = strictObject({
   kb_id: id,
   source_entity_id: id,
   target_entity_id: id,
   relation_type: textSchema(MAX_LABEL),
+  family: z.enum(KB_RELATION_FAMILIES).optional(),
   description: textSchema(200_000, 0).optional(),
   actor_id: optionalId,
 });
@@ -403,6 +452,8 @@ export const kbRelationCreateSchema = strictObject({
 export const auditQuerySchema = strictObject({
   actor_id: optionalId,
   action: textSchema(MAX_LABEL).optional(),
+  since: isoDateSchema.optional(),
+  before: isoDateSchema.optional(),
   ...paginationQuery,
 });
 export const eventQuerySchema = strictObject({
@@ -444,8 +495,8 @@ export const deviceApproveSchema = strictObject({ user_code: textSchema(MAX_LABE
 export const deviceDenySchema = deviceApproveSchema;
 
 export const oauthTokenSchema = z.union([
-  strictObject({ grant_type: z.literal('urn:ietf:params:oauth:grant-type:device_code'), device_code: textSchema(MAX_QUERY) }),
-  strictObject({
+  oauthObject({ grant_type: z.literal('urn:ietf:params:oauth:grant-type:device_code'), device_code: textSchema(MAX_QUERY) }),
+  oauthObject({
     grant_type: z.literal('authorization_code'),
     code: textSchema(MAX_QUERY),
     client_id: textSchema(MAX_QUERY),
@@ -453,7 +504,7 @@ export const oauthTokenSchema = z.union([
     code_verifier: textSchema(MAX_QUERY),
     resource: urlSchema,
   }),
-  strictObject({
+  oauthObject({
     grant_type: z.literal('refresh_token'),
     refresh_token: textSchema(MAX_QUERY),
     client_id: textSchema(MAX_QUERY),
@@ -461,14 +512,14 @@ export const oauthTokenSchema = z.union([
   }),
 ]);
 
-export const oauthRegisterSchema = strictObject({
+export const oauthRegisterSchema = oauthObject({
   client_name: textSchema(MAX_NAME).optional(),
   redirect_uris: z.array(urlSchema).min(1).max(20),
   token_endpoint_auth_method: z.enum(['none']).optional(),
   grant_types: z.array(z.enum(['authorization_code', 'refresh_token'])).min(1).max(2).optional(),
   response_types: z.array(z.literal('code')).min(1).max(1).optional(),
 });
-export const oauthAuthorizeQuerySchema = strictObject({
+export const oauthAuthorizeQuerySchema = oauthObject({
   response_type: z.literal('code'),
   client_id: textSchema(MAX_QUERY),
   redirect_uri: urlSchema,

@@ -1,8 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User, Agent, AuditRecord } from '../../types.js';
 import { api, ApiError } from '../../api.js';
-import { ScrollText, RefreshCw } from 'lucide-react';
-import { PrincipalChip } from '../PrincipalChip.js';
+import { RefreshCw, ChevronsDown } from 'lucide-react';
+import {
+  appendAuditPage,
+  auditActionOptions,
+  auditQueryFilters,
+  EMPTY_AUDIT_FILTERS,
+  toAuditGridRow,
+  type AuditFilters,
+} from './audit-log-data.js';
+
+// The grid library and its stylesheet load only when this tab opens.
+const AuditLogGrid = lazy(() => import('./AuditLogGrid.js'));
+
+/** Rows per request: the server's maximum page size. */
+export const AUDIT_PAGE_SIZE = 100;
 
 interface AuditLogPanelProps {
   workspaceId: string;
@@ -12,47 +25,79 @@ interface AuditLogPanelProps {
 }
 
 export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users, agents, onError }) => {
+  const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
   const [records, setRecords] = useState<AuditRecord[]>([]);
-  const [actionFilter, setActionFilter] = useState('');
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Bumped whenever `records` is replaced rather than extended; the grid
+  // swaps its rowData on a reset and appends with a transaction otherwise.
+  const [resetKey, setResetKey] = useState(0);
+  const inflight = useRef<AbortController | null>(null);
 
-  const actorName = (id: string | null, kind: string | null) => {
-    if (!id) return 'System';
-    if (kind === 'user') return users.find((u) => u.id === id)?.display_name || `User ${id.slice(-6)}`;
-    return agents.find((a) => a.id === id)?.name || `Agent ${id.slice(-6)}`;
-  };
+  const fetchPage = useCallback(
+    async (cursor: string | null) => {
+      inflight.current?.abort();
+      const controller = new AbortController();
+      inflight.current = controller;
+      setLoading(true);
+      try {
+        const page = await api.getAuditLog(workspaceId, auditQueryFilters(filters), { cursor, limit: AUDIT_PAGE_SIZE }, controller.signal);
+        if (controller.signal.aborted) return;
+        if (cursor) {
+          setRecords((prev) => appendAuditPage(prev, page.items));
+        } else {
+          setRecords(page.items);
+          setResetKey((k) => k + 1);
+        }
+        setNextCursor(page.page.has_more ? page.page.next_cursor : null);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        onError(err instanceof ApiError ? err.message : 'Failed to load the audit log');
+      } finally {
+        if (inflight.current === controller) {
+          inflight.current = null;
+          setLoading(false);
+        }
+      }
+    },
+    [workspaceId, filters, onError],
+  );
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const data = await api.getAuditLog(workspaceId, actionFilter ? { action: actionFilter } : {});
-      setRecords(data);
-    } catch (err) {
-      onError(err instanceof ApiError ? err.message : 'Failed to load the audit log');
-    } finally {
-      setLoading(false);
-    }
-  }, [workspaceId, actionFilter, onError]);
+  const reload = useCallback(() => fetchPage(null), [fetchPage]);
+
+  // Infinite scroll. The grid also asks while it is empty or underfilled, and
+  // a request in flight (first page, a reload) must not be aborted for it.
+  const loadMore = useCallback(() => {
+    if (nextCursor && !inflight.current) fetchPage(nextCursor);
+  }, [nextCursor, fetchPage]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    reload();
+    return () => inflight.current?.abort();
+  }, [reload]);
 
-  const actions = Array.from(new Set(records.map((r) => r.action))).sort();
+  // Actor names are resolved into the rows, so a late users/agents load has
+  // to replace the grid's rows, not just extend them.
+  useEffect(() => {
+    setResetKey((k) => k + 1);
+  }, [users, agents]);
+
+  const rows = useMemo(() => records.map((r) => toAuditGridRow(r, users, agents)), [records, users, agents]);
+  const actions = useMemo(() => auditActionOptions(records, filters.action), [records, filters.action]);
+  const setFilter = (key: keyof AuditFilters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+    setFilters((prev) => ({ ...prev, [key]: e.target.value }));
+  const filtered = filters.action !== '' || filters.from !== '' || filters.to !== '';
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-xs muster-text-muted">
-          Privileged actions only — role changes, membership, tokens, invitations, document approvals, project deletion. Never writable directly;
-          every row is a side effect of the action it records.
-        </p>
-        <div className="flex items-center gap-2 flex-shrink-0 ml-4">
-          <select
-            value={actionFilter}
-            onChange={(e) => setActionFilter(e.target.value)}
-            className="muster-input text-xs py-1 cursor-pointer"
-          >
+    <div className="space-y-3">
+      <p className="text-xs muster-text-muted">
+        Privileged actions only — role changes, membership, tokens, invitations, document approvals, project deletion. Never writable directly; every
+        row is a side effect of the action it records.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1">
+          <span className="muster-label">Action</span>
+          <select value={filters.action} onChange={setFilter('action')} className="muster-input text-xs py-1 cursor-pointer" aria-label="Filter by action">
             <option value="">All actions</option>
             {actions.map((a) => (
               <option key={a} value={a}>
@@ -60,51 +105,47 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users
               </option>
             ))}
           </select>
-          <button onClick={load} className="muster-btn muster-btn-icon muster-btn-ghost" title="Refresh">
-            <RefreshCw className="w-3.5 h-3.5" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="muster-label">From</span>
+          <input type="date" value={filters.from} max={filters.to || undefined} onChange={setFilter('from')} className="muster-input text-xs py-1" aria-label="From date" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="muster-label">To</span>
+          <input type="date" value={filters.to} min={filters.from || undefined} onChange={setFilter('to')} className="muster-input text-xs py-1" aria-label="To date" />
+        </label>
+        {filtered && (
+          <button type="button" onClick={() => setFilters(EMPTY_AUDIT_FILTERS)} className="muster-btn muster-btn-ghost text-xs">
+            Clear filters
+          </button>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs muster-text-muted" aria-live="polite">
+            {records.length} loaded{nextCursor ? ' · more available' : ''}
+          </span>
+          <button type="button" onClick={reload} className="muster-btn muster-btn-icon muster-btn-ghost" title="Refresh" aria-label="Refresh">
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>
 
-      {loading ? (
-        <div className="text-center py-16 muster-text-muted text-sm">Loading…</div>
-      ) : records.length === 0 ? (
-        <div className="text-center py-16 bg-muster-surface rounded-lg tactical-border">
-          <ScrollText className="w-12 h-12 muster-text-faint mx-auto mb-3" />
-          <h3 className="text-sm font-sans muster-text-secondary font-semibold">No Audit Records Yet</h3>
-        </div>
-      ) : (
-        <div className="w-full overflow-x-auto no-scrollbar">
-          <table className="w-full text-xs font-sans border-collapse">
-            <thead>
-              <tr className="border-b border-muster-border muster-text-muted uppercase text-[10px] tracking-wide">
-                <th className="text-left py-2 pr-4 font-semibold">When</th>
-                <th className="text-left py-2 pr-4 font-semibold">Actor</th>
-                <th className="text-left py-2 pr-4 font-semibold">Action</th>
-                <th className="text-left py-2 pr-4 font-semibold">Target</th>
-                <th className="text-left py-2 font-semibold">Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((r) => (
-                <tr key={r.id} className="border-b border-muster-border/40">
-                  <td className="py-2 pr-4 muster-text-muted whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
-                  <td className="py-2 pr-4">
-                    <PrincipalChip name={actorName(r.actor_id, r.actor_kind)} kind={r.actor_kind === 'agent' ? 'agent' : 'user'} />
-                  </td>
-                  <td className="py-2 pr-4 font-mono muster-accent">{r.action}</td>
-                  <td className="py-2 pr-4 muster-text-secondary">
-                    {r.target_type ? `${r.target_type}${r.target_id ? ` · ${r.target_id.slice(-8)}` : ''}` : '—'}
-                  </td>
-                  <td className="py-2 muster-text-muted font-mono text-[10px] max-w-xs truncate" title={r.payload ? JSON.stringify(r.payload) : ''}>
-                    {r.payload ? JSON.stringify(r.payload) : '—'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="h-[calc(100vh-320px)] min-h-[360px]">
+        <Suspense fallback={<div className="text-center py-16 muster-text-muted text-sm">Loading audit log…</div>}>
+          <AuditLogGrid rows={rows} resetKey={resetKey} loading={loading} onRowsNearEnd={loadMore} />
+        </Suspense>
+      </div>
+
+      {nextCursor && (
+        <div className="flex justify-center">
+          <button type="button" onClick={() => fetchPage(nextCursor)} disabled={loading} className="muster-btn muster-btn-soft text-xs">
+            <ChevronsDown className="w-3.5 h-3.5" />
+            {loading ? 'Loading…' : `Load ${AUDIT_PAGE_SIZE} older entries`}
+          </button>
         </div>
       )}
+      <p className="text-[10px] muster-text-muted">
+        Search, sort, column filters and CSV export apply to the loaded entries. Narrow by action or date to reach older records without paging.
+      </p>
     </div>
   );
 };

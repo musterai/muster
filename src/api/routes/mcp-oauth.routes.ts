@@ -19,6 +19,7 @@ import { McpOAuthService, redirectUriMatches } from '../../services/mcp-oauth.se
 import { AgentService } from '../../services/agent.service.js';
 import { RoleService } from '../../services/role.service.js';
 import { AuthContext } from '../../shared/auth-context.js';
+import { assertPermissionsGrantable, PermissionDeniedError } from '../../shared/permission-enforcer.js';
 import { config } from '../../config/index.js';
 import { createRateLimiter } from '../middleware/generic-rate-limiter.js';
 import { validateRequest } from '../middleware/validate.js';
@@ -33,6 +34,16 @@ import {
 // Registration is cheap but unauthenticated — a flat per-IP cap keeps it
 // from being used to fill the oauth_client table.
 const registerRateLimiter = createRateLimiter({ windowMs: 60_000, max: 20, message: 'Too many client registrations. Try again later.' });
+
+function canGrant(auth: AuthContext, permissions: string[]): boolean {
+  try {
+    assertPermissionsGrantable(auth, permissions);
+    return true;
+  } catch (err) {
+    if (err instanceof PermissionDeniedError) return false;
+    throw err;
+  }
+}
 
 export function canonicalMcpResource(): string {
   return `${config.oidc.publicUrl}/mcp`;
@@ -206,7 +217,9 @@ export function createMcpOAuthRouter(
         client_name: client.client_name || client.client_id,
         resource: canonicalMcpResource(),
         agents: (agentPage?.items || []).map(a => ({ id: a.id, name: a.name, role_id: a.role_id })),
-        roles: (rolePage?.items || []).map(r => ({ id: r.id, name: r.name })),
+        // Only roles the approver may confer (consent refuses the rest), so
+        // the consent screen's default choice is always one that works.
+        roles: (rolePage?.items || []).filter(r => canGrant(auth, r.permissions)).map(r => ({ id: r.id, name: r.name })),
         // A mixed final-agent/first-role page has already consumed role rows;
         // retain that nested role keyset when changing the outer phase.
         page: { limit, has_more: hasMore, next_cursor: hasMore ? encodeCursor(scope, [nextPhase, nextNested]) : null },
@@ -252,6 +265,19 @@ export function createMcpOAuthRouter(
         return;
       }
 
+      // A principal can never grant a permission it does not itself hold —
+      // the same rule member-role changes and invitations enforce.  The
+      // operator intersection in RoleService.getEffectivePermissions caps
+      // the agent's real authority anyway, but that is a second line of
+      // defence, not a reason to pin a credential to a role the approver
+      // could not otherwise confer.  Foreign-workspace roles look unknown.
+      const grantedRole = await roleService.getById(role_id);
+      if (!grantedRole || grantedRole.workspace_id !== auth.workspace_id) {
+        res.status(400).json({ error: 'invalid_request', error_description: 'Unknown role_id' });
+        return;
+      }
+      assertPermissionsGrantable(auth, grantedRole.permissions);
+
       // Resolve the agent identity being granted — reuse one the approver
       // already operates, or register a new one bound to them right now.
       let agentPrincipalId: string;
@@ -263,7 +289,17 @@ export function createMcpOAuthRouter(
         }
         agentPrincipalId = existing.id;
         if (existing.role_id !== role_id) {
-          await agentService.update(existing.id, { role_id }, { workspaceId: auth.workspace_id, auth });
+          // Re-consenting with a different role is an identity change, which
+          // AgentService.update refuses unless explicitly allowed.  It is
+          // allowed here: the approver operates this agent (checked above)
+          // and may grant the role (checked above).  update() also revokes
+          // the agent's existing credentials, so tokens minted under the old
+          // role do not survive the change; the code issued below replaces them.
+          await agentService.update(existing.id, { role_id }, {
+            workspaceId: auth.workspace_id,
+            allowIdentityChanges: true,
+            auth,
+          });
         }
       } else {
         const name = typeof new_agent_name === 'string' && new_agent_name.trim() ? new_agent_name.trim() : (client.client_name || 'MCP Agent');

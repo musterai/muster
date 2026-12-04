@@ -1,5 +1,6 @@
 // File: tests/kb.service.test.ts
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDatabaseAdapter } from '../src/db/factory.js';
@@ -33,7 +34,7 @@ describe('KBService Knowledge Base & Graph Integration Tests', () => {
     );
 
     eventService = new EventService(db);
-    kbService = new KBService(db, eventService, new KBReadScopeResolver(db));
+    kbService = new KBService(db, eventService, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), eventService));
     projectService = new ProjectService(db, eventService);
   });
 

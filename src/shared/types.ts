@@ -1,4 +1,5 @@
 // File: src/shared/types.ts
+import type { KbEntityKind, KbRelationFamily } from './kb-taxonomy.js';
 import type { AuthContext } from './auth-context.js';
 import type { ColumnWorkflowRole, WorkflowConfigState } from './workflow-lane.js';
 
@@ -147,6 +148,8 @@ export interface Board {
   project_id: string;
   name: string;
   slug: string;
+  /** 1 when the agent lane rules apply on this board (the default). */
+  agent_rules?: number;
   created_at: string;
   updated_at: string;
   /** Computed from the board's columns; exposed to management/read clients. */
@@ -173,6 +176,8 @@ export interface CreateBoard {
 
 export interface UpdateBoard {
   name?: string;
+  /** Apply the agent lane rules (design gate, review evidence, no self-review). */
+  agent_rules?: boolean;
 }
 
 export interface Column {
@@ -232,6 +237,8 @@ export interface Card {
   claimed_by: string | null;
   claimed_at: string | null;
   claim_expires_at: string | null;
+  /** Agent that last took the card into an active lane; survives the claim. */
+  worked_by?: string | null;
   is_epic: number;
   assignees?: CardAssignee[];
   parent_epic_id?: string | null;
@@ -242,6 +249,10 @@ export interface Card {
   board_slug?: string;
   project_id?: string;
   project_slug?: string;
+  /** Name of the lane the card is in, so callers need no board fetch. */
+  column_name?: string;
+  /** Workflow role of that lane (e.g. "review", "terminal"); null when unclassified. */
+  column_role?: ColumnWorkflowRole | null;
 }
 
 /** Collection representation: large markdown bodies are detail-only. */
@@ -356,6 +367,11 @@ export interface UpdateDocument {
   content?: string;
   change_summary?: string;
   author_id?: string;
+  /**
+   * Optimistic concurrency: when set, the update is refused with a
+   * ConflictError unless the stored version still equals this value.
+   */
+  expected_version?: number;
 }
 
 export interface DocumentVersion {
@@ -523,17 +539,24 @@ export interface KBEntity {
   id: string;
   kb_id: string;
   name: string;
+  /** Free-text subtype, as written. */
   type: string;
+  /** Canonical kind (src/shared/kb-taxonomy.ts); null only before the backfill. */
+  kind?: KbEntityKind | null;
   identifier: string | null;
   metadata: Record<string, unknown> | string | null;
   created_at: string;
   updated_at: string;
+  /** Write results only: subjects that may be the same thing (section 5). */
+  duplicate_candidates?: KBDuplicateEntityCandidate[];
 }
 
 export interface UpsertKBEntity {
   kb_id: string;
   name: string;
   type?: string;
+  /** Derived from type when omitted. */
+  kind?: KbEntityKind;
   identifier?: string;
   metadata?: Record<string, unknown>;
 }
@@ -541,6 +564,7 @@ export interface UpsertKBEntity {
 export interface UpdateKBEntity {
   name?: string;
   type?: string;
+  kind?: KbEntityKind;
   identifier?: string;
   metadata?: Record<string, unknown>;
 }
@@ -553,11 +577,142 @@ export interface KBFact {
   content: string;
   category: string;
   confidence: number;
+  /** Who recorded the fact ("recorded by"); not what it cites, see sources. */
   source_principal_id: string | null;
   created_at: string;
   updated_at: string;
+  /** When the fact was known to be true. */
+  observed_at?: string | null;
+  /** Last time someone confirmed it is still true; never an expiry. */
+  last_confirmed_at?: string | null;
+  confirmed_count?: number;
+  status?: KBFactStatus;
+  superseded_by?: string | null;
   entity_name?: string;
   entity_identifier?: string;
+  /** Detail reads only. */
+  sources?: KBFactSource[];
+  /** Write results only: this was an exact repeat of the returned fact, so nothing new was stored. */
+  duplicate_of?: string;
+  /** Write results only: active facts in the same knowledge base with a closely matching title. */
+  duplicate_candidates?: KBDuplicateFactCandidate[];
+}
+
+/** A subject that may be the same thing as another one. */
+export interface KBDuplicateEntityCandidate {
+  id: string;
+  name: string;
+  type: string;
+  kind: KbEntityKind;
+  identifier: string | null;
+  knowledge_base: { id: string; name: string };
+  /** What matched: the normalised name, or the identifier. */
+  match: 'name' | 'identifier';
+  /** In the same knowledge base, so a person can merge the two. Across knowledge bases they can only be marked "not a duplicate". */
+  mergeable: boolean;
+}
+
+export interface KBDuplicateFactCandidate {
+  id: string;
+  title: string;
+  /** Share of title words in common, 0 to 1. */
+  similarity: number;
+}
+
+export const KB_HEALTH_FIXES = ['attach_subject', 'add_source', 'choose_kind', 'add_fact_or_remove', 'merge_or_dismiss', 'dismiss', 'rename_label'] as const;
+export type KBHealthFixAction = typeof KB_HEALTH_FIXES[number];
+
+/** The action that fixes a health item, and how to take it. */
+export interface KBHealthFix {
+  action: KBHealthFixAction;
+  hint: string;
+}
+
+export interface KBHealthFactRef {
+  id: string;
+  title: string;
+  knowledge_base: { id: string; name: string };
+}
+
+export interface KBHealthEntityRef {
+  id: string;
+  name: string;
+  type: string;
+  kind: KbEntityKind;
+  identifier: string | null;
+  knowledge_base: { id: string; name: string };
+}
+
+export interface KBHealthList<T> {
+  /** Every item with this problem in scope; `items` is bounded. */
+  count: number;
+  items: T[];
+  has_more: boolean;
+  fix: KBHealthFix;
+}
+
+export interface KBKnowledgeHealthTotals {
+  unattached_facts: number;
+  unsourced_facts: number;
+  unclassified_entities: number;
+  orphan_entities: number;
+  duplicate_entities: number;
+  fragmented_relation_labels: number;
+}
+
+/** Weak spots of the knowledge in scope, each with the fix (docs/design/kb-quality-layer.md section 6). */
+export interface KBKnowledgeHealth {
+  scope: KBReadScopeSummary;
+  totals: KBKnowledgeHealthTotals;
+  unattached_facts: KBHealthList<{ fact: KBHealthFactRef; suggestions: KBHealthEntityRef[] }>;
+  unsourced_facts: KBHealthList<{ fact: KBHealthFactRef }>;
+  unclassified_entities: KBHealthList<{ entity: KBHealthEntityRef }>;
+  orphan_entities: KBHealthList<{ entity: KBHealthEntityRef }>;
+  duplicate_entities: KBHealthList<{ entities: [KBHealthEntityRef, KBHealthEntityRef]; match: 'name' | 'identifier'; mergeable: boolean; fix: KBHealthFix }>;
+  fragmented_relation_labels: KBHealthList<{
+    knowledge_base: { id: string; name: string };
+    family: KbRelationFamily;
+    labels: Array<{ label: string; count: number }>;
+    suggested_label: string;
+  }>;
+}
+
+export interface KBKnowledgeHealthOptions {
+  /** Items per list, 1 to 50; default 10. */
+  limit?: number;
+}
+
+export interface KBEntityMergeResult {
+  entity: KBEntity;
+  merged_entity_id: string;
+  facts_moved: number;
+  relations_moved: number;
+  relations_dropped: number;
+}
+
+export const KB_FACT_STATUSES = ['active', 'superseded'] as const;
+export type KBFactStatus = typeof KB_FACT_STATUSES[number];
+
+export const KB_FACT_SOURCE_KINDS = ['card', 'document', 'work_link', 'commit', 'url', 'observation'] as const;
+export type KBFactSourceKind = typeof KB_FACT_SOURCE_KINDS[number];
+
+/** What a fact cites. `ref` is a card or document id, a URL, a commit, or the observation text. */
+export interface KBFactSource {
+  id: string;
+  fact_id: string;
+  kind: KBFactSourceKind;
+  ref: string;
+  note: string | null;
+  created_by: string | null;
+  created_at: string;
+  /** Card key or document title, when the reference resolves. */
+  label?: string | null;
+}
+
+export interface AddKBFactSource {
+  kind: KBFactSourceKind;
+  ref: string;
+  note?: string;
 }
 
 /** Collection/search representation: potentially large fact content is detail-only. */
@@ -583,7 +738,10 @@ export interface KBIdentitySummary {
 export interface KBEntityIdentitySummary {
   id: string;
   name: string;
+  /** Free-text subtype. */
   type: string;
+  /** Canonical kind; see src/shared/kb-taxonomy.ts. */
+  kind: KbEntityKind;
   identifier: string | null;
 }
 
@@ -602,7 +760,17 @@ export interface KBFactBrowseSummary {
   category: string;
   confidence: number;
   entity: KBEntityIdentitySummary | null;
+  /** Who recorded the fact. Kept under its old name for compatibility; same as recorded_by. */
   source: KBSourceSummary | null;
+  recorded_by: KBSourceSummary | null;
+  source_count: number;
+  observed_at: string | null;
+  last_confirmed_at: string | null;
+  confirmed_count: number;
+  status: KBFactStatus;
+  superseded_by: string | null;
+  /** Ranking trust factor (1.0 to 1.5): confirmation, its recency, and sources. */
+  trust: number;
   created_at: string;
   updated_at: string;
 }
@@ -626,12 +794,21 @@ export interface KBKnowledgeOverview {
     unattached_facts: number;
     entities: number;
     relations: number;
+    /** Active facts confirmed at least once. */
+    confirmed_facts: number;
+    /** Active facts citing at least one source. */
+    sourced_facts: number;
+    superseded_facts: number;
   };
+  /** Counts of each weak spot; get_knowledge_health lists them. */
+  health: KBKnowledgeHealthTotals;
   facets: {
     knowledge_bases: KBBoundedFacet;
     categories: KBBoundedFacet;
     entity_types: KBBoundedFacet;
     relation_types: KBBoundedFacet;
+    entity_kinds: KBBoundedFacet;
+    relation_families: KBBoundedFacet;
   };
 }
 
@@ -644,12 +821,18 @@ export interface KBBrowseFilters {
   category?: string;
   entity_id?: string;
   entity_type?: string;
+  entity_kind?: KbEntityKind;
   attached?: boolean;
+  /** Cites at least one source (not: has a recorded author). */
   has_source?: boolean;
+  /** Default `active`: superseded facts stay out of answers unless asked for. */
+  status?: KBFactStatus | 'all';
+  confirmed?: boolean;
 }
 
 export interface KBEntityListFilters {
   type?: string;
+  kind?: KbEntityKind;
 }
 
 export interface KBEntityReference {
@@ -665,6 +848,8 @@ export interface KBEntityContextOptions {
   fact_limit?: number;
   relation_types?: string[];
   entity_types?: string[];
+  relation_families?: KbRelationFamily[];
+  entity_kinds?: KbEntityKind[];
 }
 
 export interface KBEntitySummary extends KBEntityIdentitySummary {
@@ -686,6 +871,7 @@ export interface KBEntityContextNode extends KBEntitySummary {
 
 export interface KBEntityContextEdge extends KBGraphLink {
   kb_id: string;
+  family: KbRelationFamily;
   created_at: string;
 }
 
@@ -717,9 +903,12 @@ export interface AddGainedKnowledge {
   entity_identifier?: string;
   confidence?: number;
   source_principal_id?: string;
+  observed_at?: string;
+  sources?: AddKBFactSource[];
 }
 
 export interface UpdateKBFact {
+  observed_at?: string;
   title?: string;
   content?: string;
   category?: string;
@@ -736,6 +925,8 @@ export interface KBRelation {
   source_entity_id: string;
   target_entity_id: string;
   relation_type: string;
+  /** Canonical family (src/shared/kb-taxonomy.ts); null only before the backfill. */
+  family?: KbRelationFamily | null;
   description: string | null;
   created_at: string;
   source_entity_name?: string;
@@ -747,6 +938,8 @@ export interface AddKBRelation {
   source_entity_id: string;
   target_entity_id: string;
   relation_type: string;
+  /** Derived from relation_type when omitted. */
+  family?: KbRelationFamily;
   description?: string;
 }
 

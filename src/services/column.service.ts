@@ -294,9 +294,25 @@ export class ColumnService {
     if (!existing) throw new Error(`Column with ID ${id} not found`);
     await this.lockBoard(existing.board_id, db);
 
-    const cards = await db.query<{ count: number }>('SELECT COUNT(*) as count FROM card WHERE column_id = ? AND archived = 0', [id]);
-    if (Number(cards[0]?.count || 0) > 0) {
-      throw new Error(`Cannot delete column ${id} because it contains active cards.`);
+    // card.column_id is ON DELETE CASCADE, so deleting a lane that still
+    // holds archived cards would silently destroy them with their comments,
+    // links and history. Refuse while ANY card (active or archived) remains;
+    // the caller decides whether to move or delete them. Moving archived
+    // cards automatically was rejected: there is no obviously right target
+    // lane and a silent move is almost as surprising as a silent delete.
+    const cards = await db.query<{ archived: number | string; count: number | string }>(
+      'SELECT archived, COUNT(*) as count FROM card WHERE column_id = ? GROUP BY archived',
+      [id],
+    );
+    const activeCount = Number(cards.find(row => Number(row.archived) === 0)?.count || 0);
+    const archivedCount = Number(cards.find(row => Number(row.archived) !== 0)?.count || 0);
+    if (activeCount + archivedCount > 0) {
+      throw new CardRuleError(
+        'COLUMN_NOT_EMPTY',
+        `Cannot delete column "${existing.name}": it still contains ${activeCount} active and ${archivedCount} archived card(s). ` +
+        'Move those cards to another column or delete them first.',
+        { column_id: id, active_cards: activeCount, archived_cards: archivedCount },
+      );
     }
 
     const columns = await this.orderedColumns(existing.board_id, db);

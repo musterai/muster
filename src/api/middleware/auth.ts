@@ -21,9 +21,9 @@ import { AgentService } from '../../services/agent.service.js';
 import { SessionService } from '../../services/session.service.js';
 import { AuthContext, OPEN_AUTH_CONTEXT } from '../../shared/auth-context.js';
 import { config } from '../../config/index.js';
-import { parseCookies } from '../../shared/cookies.js';
+import { clearCookieHeader, parseCookies } from '../../shared/cookies.js';
 import { isPublicRoute } from '../../shared/public-routes.js';
-import { getRetryAfterMs, recordFailedAttempt, recordSuccessfulAttempt } from './rate-limiter.js';
+import { getRetryAfterMs, recordFailedAttempt } from './rate-limiter.js';
 import { bootstrapWorkspaceId } from '../../services/helpers/workspace-scope.helper.js';
 
 export const SESSION_COOKIE_NAME = 'muster_session';
@@ -78,6 +78,13 @@ async function resolveUserPermissions(
  * Agents are workspace members only through an active operator membership.
  * Merely retaining an agent row or nominal role after operator offboarding
  * must not preserve implicit read access.
+ *
+ * agent.status is presence telemetry (active/idle/offline, swept by
+ * AgentService.updateStatus after 5/15 minutes without a heartbeat) and is
+ * deliberately NOT consulted: an agent that paused for six minutes must not
+ * lose every permission.  Lifecycle is carried by the identity binding
+ * instead — unregister() nulls operator_user_id (and role_id, and revokes the
+ * agent's credentials), so a tombstoned agent fails the operator join below.
  */
 async function resolveAgentWorkspaceMembership(
   db: DatabaseAdapter,
@@ -95,7 +102,6 @@ async function resolveAgentWorkspaceMembership(
         AND wm.workspace_id = a.workspace_id
       WHERE a.id = ?
         AND a.workspace_id = ?
-        AND a.status = 'active'
         AND op.status = 'active'
       LIMIT 1`,
     [agentId, workspaceId],
@@ -156,7 +162,9 @@ export function createAuthMiddleware(
         const verification = await tokenService.verify(tokenString);
 
         if (!verification) {
-          recordFailedAttempt(clientIp);
+          // Count guesses only; a revoked or expired token Muster issued is
+          // refused just the same, but is no attempt to find a valid one.
+          if (!(await tokenService.isIssuedToken(tokenString))) recordFailedAttempt(clientIp);
           if (config.auth.mode === 'enforced' && !isPublic) {
             send401(req, _res, { error: 'unauthorized', message: 'Authentication required.' });
             return;
@@ -166,7 +174,7 @@ export function createAuthMiddleware(
           return;
         }
 
-        recordSuccessfulAttempt(clientIp);
+        req.bearerTokenExpiresAt = verification.expires_at;
 
         const principals = await db.query<{ kind: string }>('SELECT kind FROM principal WHERE id = ?', [verification.principal_id]);
         const principalKind = principals.length > 0 ? (principals[0].kind as 'user' | 'agent') : 'user';
@@ -220,11 +228,35 @@ export function createAuthMiddleware(
       const cookies = parseCookies(req.headers.cookie);
       const sessionToken = cookies[SESSION_COOKIE_NAME];
 
-      if (sessionToken) {
+      const cookieLockoutMs = sessionToken ? getRetryAfterMs(clientIp) : 0;
+      const servableWithoutCredential = isPublic || config.auth.mode === 'open';
+
+      if (sessionToken && !(cookieLockoutMs > 0 && servableWithoutCredential)) {
+        // Same lockout as the bearer path: failed cookie guesses count
+        // toward it, so a locked-out client must not be able to keep
+        // guessing through the cookie instead.  Requests that need no
+        // credential at all — public bootstrap routes (/auth/login,
+        // health, ...) and anything in open mode — ignore the cookie while
+        // locked out and are served anonymously, so a browser holding a
+        // stale cookie can always reach the sign-in flow or the open UI.
+        const retryAfterMs = cookieLockoutMs;
+        if (retryAfterMs > 0) {
+          _res.setHeader('Retry-After', Math.ceil(retryAfterMs / 1000).toString());
+          _res.status(429).json({
+            error: 'rate_limited',
+            message: 'Too many failed authentication attempts. Try again later.',
+          });
+          return;
+        }
+
         const verification = await sessionService.verify(sessionToken);
 
         if (!verification) {
           recordFailedAttempt(clientIp);
+          // Tell the browser to drop a dead session cookie so a page load's
+          // burst of requests does not keep presenting it — each of those
+          // would count as a failure toward the lockout above.
+          _res.append('Set-Cookie', clearCookieHeader(SESSION_COOKIE_NAME));
           if (config.auth.mode === 'enforced' && !isPublic) {
             send401(req, _res, { error: 'unauthorized', message: 'Authentication required.' });
             return;
@@ -234,7 +266,6 @@ export function createAuthMiddleware(
           return;
         }
 
-        recordSuccessfulAttempt(clientIp);
 
         const workspaceId = await bootstrapWorkspaceId(db);
         const { permissions, roleName, isWorkspaceMember } = await resolveUserPermissions(

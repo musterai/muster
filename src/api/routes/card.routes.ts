@@ -9,6 +9,7 @@ import {
   cardAgentParamsSchema,
   cardAssigneeSchema,
   cardClaimSchema,
+  cardReleaseSchema,
   cardCreateSchema,
   cardDocumentParamsSchema,
   cardDocumentSchema,
@@ -237,6 +238,22 @@ export function createCardRouter(
         { operatorOverride: mayUseOperatorOverride(req, req.body?.operator_override), auth: req.authContext },
       );
       res.status('success' in result && result.success === false ? 409 : 200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/cards/:id/release', ...validateRequest({ body: cardReleaseSchema, params: cardIdParamsSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const agentId = req.body.agent_id || getActorId(req);
+      if (!agentId) {
+        res.status(400).json({ error: 'agent_id is required to release a claim' });
+        return;
+      }
+      const card = await cardService.releaseClaim(req.params.id, agentId, getActorId(req) || agentId, {
+        operatorOverride: mayUseOperatorOverride(req, req.body?.operator_override), auth: req.authContext,
+      });
+      res.json(card);
     } catch (err) {
       next(err);
     }

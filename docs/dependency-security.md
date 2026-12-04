@@ -23,3 +23,13 @@ The application no longer carries a compatibility override for
 release, whose Node.js floor is below Muster's supported 22.13.0 floor. If a
 future advisory requires an override, document the exact package range, reason,
 compensating controls, and expiry date here before committing it.
+
+## Runtime versus build dependencies
+
+`dependencies` holds only what the Node server imports at runtime. The React
+UI is compiled by Vite into `public/` during `npm run build`, so React, the
+icon, graph, drag-and-drop, markdown and font packages are
+`devDependencies`. The Docker builder installs everything to run the build,
+then `npm prune --omit=dev` leaves the runner image with server packages
+only, and `npm run audit:runtime` covers exactly what ships. A package belongs
+in `dependencies` only if code outside `src/web` imports it.

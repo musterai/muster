@@ -7,7 +7,7 @@ import { assertMaxLength, DOCUMENT_CONTENT_MAX_CHARS } from '../shared/content-l
 import { AuthContext, OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
 import { assertResourceWorkspace } from './helpers/workspace-scope.helper.js';
 import { requirePermission } from '../shared/permission-enforcer.js';
-import { DocumentStateError, ValidationError } from '../shared/errors.js';
+import { ConflictError, DocumentStateError, ValidationError } from '../shared/errors.js';
 import { AuditService } from './audit.service.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
 
@@ -170,6 +170,16 @@ export class DocumentService {
     const existingRows = await db.query<Document>(`SELECT * FROM document WHERE id = ?${lockClause}`, [id]);
     const existing = existingRows[0] || null;
     if (!existing) throw new Error(`Document with ID ${id} not found`);
+    // Checked against the locked row (FOR UPDATE on Postgres, the writer
+    // transaction on SQLite), so two editors holding the same version cannot
+    // both win: the second gets a conflict instead of silently overwriting.
+    if (data.expected_version !== undefined && data.expected_version !== null
+      && Number(data.expected_version) !== Number(existing.version)) {
+      throw new ConflictError(
+        `Document was changed by someone else (now at version ${existing.version}, you edited version ${data.expected_version}). Reload it and reapply your edit.`,
+        { document_id: id, expected_version: data.expected_version, current_version: Number(existing.version) },
+      );
+    }
     if (existing.status === 'approved') {
       throw new DocumentStateError(
         'DOCUMENT_APPROVED_IMMUTABLE',
@@ -283,6 +293,23 @@ export class DocumentService {
           version: existing.version,
         },
       );
+    }
+
+    // Four eyes: an agent never approves a document it wrote or edited. People
+    // may approve their own (they are the authority on their workspace).
+    if (transition.status === 'approved' && auth.principal?.kind === 'agent') {
+      const agentId = auth.principal.id;
+      const wrote = existing.author_id === agentId || (await db.query<{ id: string }>(
+        'SELECT id FROM document_version WHERE document_id = ? AND author_id = ? LIMIT 1',
+        [id, agentId],
+      )).length > 0;
+      if (wrote) {
+        throw new DocumentStateError(
+          'DOCUMENT_SELF_APPROVAL',
+          'You wrote or edited this document, so you cannot approve it. Ask a person or another agent to review it.',
+          { document_id: id, rule: 'self_approval' },
+        );
+      }
     }
 
     const updated_at = new Date().toISOString();

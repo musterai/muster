@@ -42,6 +42,12 @@ function extractCookieValue(setCookieHeader: string, name: string): string | nul
   return match ? match[1] : null;
 }
 
+/** The browser-binding cookie /auth/login sets, as a Cookie request header for the callback. */
+function stateCookieHeader(loginRes: Response): Record<string, string> {
+  const value = extractCookieValue(loginRes.headers.get('set-cookie') || '', 'muster_oidc_state');
+  return value ? { Cookie: `muster_oidc_state=${value}` } : {};
+}
+
 describe('MUS-25: auth routes (end-to-end over HTTP)', () => {
   let provider: FakeOidcProvider;
   let originalOidcConfig: typeof config.oidc;
@@ -131,7 +137,10 @@ describe('MUS-25: auth routes (end-to-end over HTTP)', () => {
 
     const callbackUrl = provider.authorize(authorizeUrl.searchParams);
     if (sessionState) callbackUrl.searchParams.set('session_state', sessionState);
-    const callbackRes = await fetch(callbackUrl.href.replace(callbackUrl.origin, baseUrl), { redirect: 'manual' });
+    const callbackRes = await fetch(callbackUrl.href.replace(callbackUrl.origin, baseUrl), {
+      redirect: 'manual',
+      headers: stateCookieHeader(loginRes),
+    });
 
     const setCookie = parseSetCookie(callbackRes.headers);
     return { setCookie: setCookie || undefined, callbackRes };
@@ -218,8 +227,8 @@ describe('MUS-25: auth routes (end-to-end over HTTP)', () => {
     const authorizeB = provider.authorize(new URL(loginB.headers.get('location')!).searchParams);
 
     const [callbackA, callbackB] = await Promise.all([
-      fetch(authorizeA.href.replace(authorizeA.origin, baseUrl), { redirect: 'manual' }),
-      fetch(authorizeB.href.replace(authorizeB.origin, baseUrl), { redirect: 'manual' }),
+      fetch(authorizeA.href.replace(authorizeA.origin, baseUrl), { redirect: 'manual', headers: stateCookieHeader(loginA) }),
+      fetch(authorizeB.href.replace(authorizeB.origin, baseUrl), { redirect: 'manual', headers: stateCookieHeader(loginB) }),
     ]);
     expect([callbackA.status, callbackB.status].sort()).toEqual([302, 403]);
     const members = await db.query<{ count: number }>(
@@ -426,7 +435,10 @@ describe('MUS-25: auth routes (end-to-end over HTTP)', () => {
       const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, { redirect: 'manual' });
       const authorizeUrl = new URL(loginRes.headers.get('location')!);
       const callbackUrl = provider.authorize(authorizeUrl.searchParams);
-      const callbackRes = await fetch(callbackUrl.href.replace(callbackUrl.origin, baseUrl), { redirect: 'manual' });
+      const callbackRes = await fetch(callbackUrl.href.replace(callbackUrl.origin, baseUrl), {
+        redirect: 'manual',
+        headers: stateCookieHeader(loginRes),
+      });
 
       expect(callbackRes.status).toBe(403);
       expect(extractCookieValue(parseSetCookie(callbackRes.headers)!, 'muster_session')).toBeNull();
@@ -436,6 +448,35 @@ describe('MUS-25: auth routes (end-to-end over HTTP)', () => {
       expect((await invitationService.getById(invite.id))!.accepted_at).toBeNull();
     },
   );
+
+  it('binds the OIDC state to the browser that started the login (login CSRF)', async () => {
+    provider.setNextIdentity('sub-csrf-attacker', 'attacker@example.com');
+    const loginRes = await fetch(`${baseUrl}/api/v1/auth/login`, { redirect: 'manual' });
+    const stateCookie = loginRes.headers.get('set-cookie') || '';
+    expect(stateCookie).toContain('muster_oidc_state=');
+    expect(stateCookie).toContain('HttpOnly');
+    expect(stateCookie).toContain('SameSite=Lax');
+    expect(stateCookie).toContain('Path=/api/v1/auth/callback');
+    expect(stateCookie).not.toContain('Secure'); // plain-http test origin
+
+    // The attacker completes the IdP step and hands the victim the callback
+    // URL. The victim's browser never received the state cookie.
+    const callbackUrl = provider.authorize(new URL(loginRes.headers.get('location')!).searchParams);
+    const victim = await fetch(callbackUrl.href.replace(callbackUrl.origin, baseUrl), { redirect: 'manual' });
+    expect(victim.status).toBeGreaterThanOrEqual(400);
+    expect(extractCookieValue(victim.headers.get('set-cookie') || '', 'muster_session')).toBeNull();
+
+    // A cookie from a different login attempt does not match either.
+    provider.setNextIdentity('sub-csrf-other', 'other@example.com');
+    const otherLogin = await fetch(`${baseUrl}/api/v1/auth/login`, { redirect: 'manual' });
+    const otherCallback = provider.authorize(new URL(otherLogin.headers.get('location')!).searchParams);
+    const mismatched = await fetch(otherCallback.href.replace(otherCallback.origin, baseUrl), {
+      redirect: 'manual',
+      headers: stateCookieHeader(loginRes),
+    });
+    expect(mismatched.status).toBeGreaterThanOrEqual(400);
+    expect(await db.query('SELECT id FROM session')).toHaveLength(0);
+  });
 
   it('session cookie carries httpOnly, Secure, and SameSite attributes', async () => {
     const { setCookie } = await signIn('sub-cookie-check', 'cookie@example.com');

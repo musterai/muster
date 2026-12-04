@@ -39,8 +39,7 @@ export default {
         danger,
         info,
         // `--alt-*` is deliberately not exposed as a utility family: it
-        // feeds the ambient body gradient and is the reservoir the
-        // entity-type scale draws from, but as a call-site colour name
+        // is the reservoir the entity-type scale draws from, but as a call-site colour name
         // "alt" says nothing about intent. Add it back only with a role.
 
         // ── Structural tokens ─────────────────────────────────
@@ -53,7 +52,11 @@ export default {
           'accent-solid': `rgb(var(--brand-600) / <alpha-value>)`,
           'on-accent': `rgb(var(--neutral-950) / <alpha-value>)`,
           surface: `rgb(var(--neutral-900) / <alpha-value>)`,
-          base: `rgb(var(--neutral-950) / <alpha-value>)`,
+          // `surface-hover` / `surface-active` were used ~30 times in the
+          // markup before they existed here, and emitted no CSS at all.
+          'surface-hover': `rgb(var(--neutral-800) / <alpha-value>)`,
+          'surface-active': `rgb(var(--neutral-700) / <alpha-value>)`,
+          base: `rgb(var(--surface-canvas) / <alpha-value>)`,
           hover: `rgb(var(--neutral-800) / <alpha-value>)`,
           active: `rgb(var(--neutral-700) / <alpha-value>)`,
           border: `rgb(var(--neutral-800) / <alpha-value>)`,

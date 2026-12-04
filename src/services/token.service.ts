@@ -70,6 +70,15 @@ export interface TokenVerification {
   id: string;
   principal_id: string;
   workspace_id: string;
+  expires_at: string | null;
+}
+
+export interface TokenIssueOptions {
+  /**
+   * Expiry of the credential the caller authenticated with: null when it
+   * never expires, undefined when the caller did not use a bearer token.
+   */
+  presentedTokenExpiresAt?: string | null;
 }
 
 /**
@@ -111,7 +120,12 @@ export class TokenService {
    * one of the grant helpers) so a caller cannot select another principal or
    * workspace by supplying database identifiers.
    */
-  async authorize(auth: AuthContext, data: TokenIssueInput, adapter: DatabaseAdapter = this.db): Promise<NormalizedTokenIssue> {
+  async authorize(
+    auth: AuthContext,
+    data: TokenIssueInput,
+    adapter: DatabaseAdapter = this.db,
+    options: TokenIssueOptions = {},
+  ): Promise<NormalizedTokenIssue> {
     const normalized = this.normalizeIssueInput(auth, data);
     const actor = await this.resolveActor(auth.principal!.id, auth.principal!.kind, normalized.workspace_id, adapter);
     if (!actor) throw this.denied(auth);
@@ -125,7 +139,10 @@ export class TokenService {
 
     // Self issuance is valid for either principal kind, but only while the
     // principal has an active workspace membership resolved above.
-    if (target.id === actor.id) return normalized;
+    if (target.id === actor.id) {
+      if (actor.kind === 'agent') this.capAgentSelfIssue(normalized, options.presentedTokenExpiresAt);
+      return normalized;
+    }
 
     // A human may issue a token for an agent only when they operate it and
     // their current role still grants the purpose-appropriate, existing
@@ -149,10 +166,32 @@ export class TokenService {
     throw this.denied(auth);
   }
 
+  /**
+   * An agent minting a token for itself may not outlive the token it
+   * authenticated with.  Otherwise a short-lived credential (a leaked one,
+   * or one an operator deliberately issued with an expiry) converts itself
+   * into a permanent one in a single call.  A request with no expiry
+   * inherits the presented token's; one beyond it is refused.  Agents whose
+   * token never expires — every token issued before this rule — keep
+   * today's behaviour, so the rule is backwards compatible.
+   */
+  private capAgentSelfIssue(normalized: NormalizedTokenIssue, presentedExpiresAt: string | null | undefined): void {
+    if (!presentedExpiresAt) return;
+    const cap = Date.parse(presentedExpiresAt);
+    if (!Number.isFinite(cap)) return;
+    if (normalized.expires_at === null) {
+      normalized.expires_at = new Date(cap).toISOString();
+      return;
+    }
+    if (Date.parse(normalized.expires_at) > cap) {
+      throw new ValidationError('An agent cannot issue itself a token that outlives the token it authenticated with');
+    }
+  }
+
   /** Authorize and mint a token for an authenticated request. */
-  async issue(auth: AuthContext, data: TokenIssueInput, adapter?: DatabaseAdapter): Promise<CreatedApiToken> {
-    if (!adapter) return this.db.transaction(tx => this.issue(auth, data, tx));
-    const normalized = await this.authorize(auth, data, adapter);
+  async issue(auth: AuthContext, data: TokenIssueInput, adapter?: DatabaseAdapter, options: TokenIssueOptions = {}): Promise<CreatedApiToken> {
+    if (!adapter) return this.db.transaction(tx => this.issue(auth, data, tx, options));
+    const normalized = await this.authorize(auth, data, adapter, options);
     return this.create(normalized, adapter);
   }
 
@@ -478,7 +517,25 @@ export class TokenService {
       id: row.id,
       principal_id: row.principal_id,
       workspace_id: row.workspace_id,
+      expires_at: row.expires_at || null,
     };
+  }
+
+  /**
+   * Whether a token string that failed verify() is one Muster issued (now
+   * revoked or expired), as opposed to a guess. The bearer lockout counts
+   * only guesses: a client presenting its own dead token (after a role
+   * change revoked it, or past its expiry) learns nothing by retrying, and
+   * counting it would lock out everyone sharing that client's address.
+   */
+  async isIssuedToken(tokenString: string): Promise<boolean> {
+    if (!tokenString.startsWith(`${TOKEN_BRAND}_`)) return false;
+    const hash = hashToken(tokenString);
+    const rows = await this.db.query<{ token_hash: string }>(
+      'SELECT token_hash FROM api_token WHERE token_hash = ?',
+      [hash],
+    );
+    return rows.length > 0 && timingSafeEqual(hash, rows[0].token_hash);
   }
 
   /**

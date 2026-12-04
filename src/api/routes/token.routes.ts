@@ -91,7 +91,7 @@ export function createTokenRouter(
           workspace_id: auth.workspace_id,
           name: body.name,
           expires_at: body.expires_at,
-        }, tx);
+        }, tx, { presentedTokenExpiresAt: req.bearerTokenExpiresAt });
         await auditService.logAs(auth, {
           action: 'token.create',
           target_type: 'api_token',

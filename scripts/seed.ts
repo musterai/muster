@@ -3,6 +3,7 @@ import { createDatabaseAdapter } from '../src/db/factory.js';
 import { Migrator } from '../src/db/migrator.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ulid } from 'ulid';
 import { createApplicationServices } from '../src/application/composition.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,6 +18,17 @@ async function seed() {
   const migrator = new Migrator(db, path.join(__dirname, '../src/db/migrations'));
   await migrator.run();
 
+  // Same bootstrap the server performs on first start: projects belong to a
+  // workspace, so a fresh database needs the default one before seeding.
+  const workspaces = await db.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
+  if (workspaces.length === 0) {
+    const now = new Date().toISOString();
+    await db.execute(
+      'INSERT INTO workspace (id, name, slug, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      [ulid(), 'Default Workspace', 'default', now, now],
+    );
+  }
+
   const {
     projectService,
     boardService,
@@ -24,6 +36,7 @@ async function seed() {
     cardService,
     commentService,
     agentService,
+    documentService,
   } = createApplicationServices(db);
 
   // 1. Create Demo Project
@@ -35,28 +48,19 @@ async function seed() {
 
   // 2. Register Agents
   const agent1 = await agentService.register({
-    project_id: project.id,
     name: 'Claude-Architect',
-    type: 'ai_agent',
-    role: 'owner',
     capabilities: ['architecture', 'typescript', 'system-design'],
     status: 'active',
   });
 
   const agent2 = await agentService.register({
-    project_id: project.id,
     name: 'Gemini-Frontend',
-    type: 'ai_agent',
-    role: 'contributor',
     capabilities: ['react', 'tailwind', 'ui-ux', 'a11y'],
     status: 'active',
   });
 
   const human = await agentService.register({
-    project_id: project.id,
     name: 'Erik (Lead Operator)',
-    type: 'human',
-    role: 'owner',
     capabilities: ['product-management', 'review'],
     status: 'active',
   });
@@ -131,8 +135,8 @@ Muster provides a unified collaboration layer for autonomous AI agents and human
     author_id: agent1.id,
   });
 
-  await documentService.setStatus(doc.id, { status: 'in_review', expected_version: doc.version });
-  await documentService.setStatus(doc.id, { status: 'approved', expected_version: doc.version });
+  const inReview = await documentService.setStatus(doc.id, { status: 'in_review', expected_version: doc.version });
+  await documentService.setStatus(doc.id, { status: 'approved', expected_version: inReview.version });
   console.log('✓ Approved Design Specification Created');
 
   await db.close();

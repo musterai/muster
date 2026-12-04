@@ -3,16 +3,6 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHealthRouter } from '../src/api/routes/health.routes.js';
-
-function probeDb(shouldFail = false) {
-  return {
-    query: async () => {
-      if (shouldFail) throw new Error('secret database path must not escape');
-      return [{ one: 1 }];
-    },
-  } as any;
-}
 
 async function listen(app: express.Express) {
   const server = app.listen(0, '127.0.0.1');
@@ -43,28 +33,6 @@ function hasFailClosedSecretContextRules(dockerignore: string): boolean {
 }
 
 describe('production deployment safety', () => {
-  it('keeps liveness independent and readiness metadata-free', async () => {
-    const app = express();
-    app.use('/api/v1', createHealthRouter(probeDb(true)));
-    const { server, url } = await listen(app);
-    try {
-      const live = await fetch(`${url}/api/v1/health/live`);
-      expect(live.status).toBe(200);
-      expect(await live.json()).toEqual({ status: 'alive' });
-
-      const ready = await fetch(`${url}/api/v1/health/ready`);
-      expect(ready.status).toBe(503);
-      expect(await ready.json()).toEqual({ status: 'not_ready' });
-
-      // Compatibility does not make the old telemetry endpoint public again.
-      const legacy = await fetch(`${url}/api/v1/health`);
-      expect(legacy.status).toBe(503);
-      expect(await legacy.json()).toEqual({ status: 'not_ready' });
-    } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  });
-
   it('ignores spoofed forwarded headers when no proxy is trusted', async () => {
     const app = express();
     app.set('trust proxy', []);

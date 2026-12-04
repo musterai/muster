@@ -1,5 +1,5 @@
 // File: src/web/api.ts
-import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions } from './types.js';
+import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions, AddKBFactSource, KBKnowledgeHealth, KBEntityMergeResult } from './types.js';
 
 const API_BASE = '/api/v1';
 
@@ -190,7 +190,14 @@ export const api = {
   // Documents
   getDocuments: async (projectId: string) => {
     const summaries = await fetchAllPages<DocumentSummary>(`/projects/${projectId}/documents`);
-    return Promise.all(summaries.map(summary => api.getDocumentDetails(summary.id)));
+    // A document deleted between the list and its detail fetch is simply
+    // gone; it must not fail (and blank) the whole project load.
+    const details = await Promise.all(summaries.map(summary =>
+      api.getDocumentDetails(summary.id).catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 404) return null;
+        throw err;
+      })));
+    return details.filter((doc): doc is Document => doc !== null);
   },
   createDocument: (projectId: string, data: { title: string; content: string; parent_id?: string; author_id?: string }) =>
     fetchJSON<Document>(`/projects/${projectId}/documents`, { method: 'POST', body: JSON.stringify(data) }),
@@ -209,6 +216,7 @@ export const api = {
 
   // Auth
   getMe: () => fetchJSON<AuthMe>('/auth/me'),
+  logout: () => fetchJSON<{ message: string }>('/auth/logout', { method: 'POST' }),
   setLocalIdentity: (identity: string | { displayName?: string; userId?: string }) => {
     const body: Record<string, string> = {};
     if (typeof identity === 'string') {
@@ -267,12 +275,18 @@ export const api = {
     fetchJSON<{ redirect_uri: string }>(`/oauth/authorize/consent`, { method: 'POST', body: JSON.stringify(payload) }),
 
   // Audit log (MUS-30)
-  getAuditLog: (workspaceId: string, filters: { actor_id?: string; action?: string } = {}) => {
+  // One cursor page, not the whole log: the admin grid appends pages on demand.
+  getAuditLog: (
+    workspaceId: string,
+    filters: { actor_id?: string; action?: string; since?: string; before?: string } = {},
+    page: { cursor?: string | null; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => {
     const qs = new URLSearchParams();
-    if (filters.actor_id) qs.set('actor_id', filters.actor_id);
-    if (filters.action) qs.set('action', filters.action);
-    const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return fetchAllPages<AuditRecord>(`/workspaces/${workspaceId}/audit-log${suffix}`);
+    for (const [key, value] of Object.entries(filters)) if (value) qs.set(key, value);
+    qs.set('limit', String(page.limit ?? 100));
+    if (page.cursor) qs.set('cursor', page.cursor);
+    return fetchJSON<Page<AuditRecord>>(`/workspaces/${encodeURIComponent(workspaceId)}/audit-log?${qs.toString()}`, { signal });
   },
 
   // Agents & Settings
@@ -287,6 +301,18 @@ export const api = {
 
 
   // Events
+  getEventsPage: (
+    projectId: string,
+    filters: { entity_type?: string } = {},
+    page: { cursor?: string | null; limit?: number } = {},
+    signal?: AbortSignal,
+  ) => {
+    const qs = new URLSearchParams();
+    if (filters.entity_type) qs.set('entity_type', filters.entity_type);
+    qs.set('limit', String(page.limit ?? 100));
+    if (page.cursor) qs.set('cursor', page.cursor);
+    return fetchJSON<Page<Event>>(`/projects/${encodeURIComponent(projectId)}/events?${qs.toString()}`, { signal });
+  },
   getEvents: async (projectId: string, limit: number = 30) => {
     const page = await fetchJSON<Page<Event>>(`/projects/${projectId}/events?limit=${Math.min(Math.max(limit, 1), 100)}`);
     return page.items;
@@ -369,15 +395,32 @@ export const api = {
     return Promise.all(summaries.map(summary => api.getKBFact(summary.id, signal)));
   },
   getKBFact: (id: string, signal?: AbortSignal) => fetchJSON<KBFact>(`/kbs/facts/${id}`, { signal }),
+  confirmKBFact: (id: string, source?: AddKBFactSource) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/confirm`, { method: 'POST', body: JSON.stringify(source ? { source } : {}) }),
+  supersedeKBFact: (id: string, byFactId: string) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/supersede`, { method: 'POST', body: JSON.stringify({ by_fact_id: byFactId }) }),
+  addKBFactSources: (id: string, sources: AddKBFactSource[]) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/sources`, { method: 'POST', body: JSON.stringify({ sources }) }),
+  removeKBFactSource: (id: string, sourceId: string) =>
+    fetchJSON<KBFact>(`/kbs/facts/${id}/sources/${sourceId}`, { method: 'DELETE', body: JSON.stringify({}) }),
   addFact: (data: { kb_id: string; title: string; content: string; category?: string; entity_name?: string; entity_identifier?: string; entity_type?: string }) =>
     fetchJSON<KBFact>('/kbs/facts', { method: 'POST', body: JSON.stringify(data) }),
-  updateFact: (id: string, data: Partial<{ title: string; content: string; category: string; entity_name: string; entity_identifier: string; entity_type: string }>) =>
+  updateFact: (id: string, data: Partial<{ title: string; content: string; category: string; entity_id: string; entity_name: string; entity_identifier: string; entity_type: string }>) =>
     fetchJSON<KBFact>(`/kbs/facts/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFact: (id: string) => fetchJSON<void>(`/kbs/facts/${id}`, { method: 'DELETE' }),
   upsertEntity: (data: { kb_id: string; name: string; type?: string; identifier?: string }) =>
     fetchJSON<KBEntity>('/kbs/entities', { method: 'POST', body: JSON.stringify(data) }),
-  updateEntity: (id: string, data: Partial<{ name: string; type: string; identifier: string }>) =>
+  updateEntity: (id: string, data: Partial<{ name: string; type: string; kind: string; identifier: string }>) =>
     fetchJSON<KBEntity>(`/kbs/entities/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteEntity: (id: string) => fetchJSON<void>(`/kbs/entities/${id}`, { method: 'DELETE' }),
+  getKnowledgeHealth: (scope: KBReadScopeInput, options: { limit?: number } = {}, signal?: AbortSignal) =>
+    fetchJSON<KBKnowledgeHealth>(`/kbs/health${knowledgeQuery(scope, options)}`, { signal }),
+  mergeEntities: (keepId: string, mergeId: string) =>
+    fetchJSON<KBEntityMergeResult>(`/kbs/entities/${keepId}/merge`, { method: 'POST', body: JSON.stringify({ merge_entity_id: mergeId }) }),
+  dismissDuplicate: (entityId: string, otherEntityId: string) =>
+    fetchJSON<{ entity_ids: [string, string]; dismissed: true }>(`/kbs/entities/${entityId}/not-duplicate`, { method: 'POST', body: JSON.stringify({ other_entity_id: otherEntityId }) }),
+  renameRelationLabel: (kbId: string, from: string, to: string) =>
+    fetchJSON<{ kb_id: string; from: string; to: string; renamed: number }>(`/kbs/${kbId}/relation-labels/rename`, { method: 'POST', body: JSON.stringify({ from, to }) }),
   addRelation: (data: { kb_id: string; source_entity_id: string; target_entity_id: string; relation_type: string; description?: string }) =>
     fetchJSON<KBRelation>('/kbs/relations', { method: 'POST', body: JSON.stringify(data) }),
 

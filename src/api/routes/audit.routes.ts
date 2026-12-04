@@ -17,6 +17,8 @@ export function createAuditRouter(auditService: AuditService): Router {
       const records = await auditService.listPage(req.params.workspaceId, {
         actor_id: req.query.actor_id as string | undefined,
         action: req.query.action as string | undefined,
+        since: req.query.since as string | undefined,
+        before: req.query.before as string | undefined,
       }, {
         cursor: req.query.cursor as string | undefined,
         limit: req.query.limit as number | undefined,

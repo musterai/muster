@@ -112,6 +112,7 @@ describe('MUS-26: member/role guard rails', () => {
       const seniorEngineer: AuthContext = {
         principal: { kind: 'user', id: 'u1' },
         workspace_id: wsId,
+        is_workspace_member: true,
         permissions: ['card.create', 'card.update'],
         is_operator_override: false,
         role_name: 'senior_engineer',
@@ -130,6 +131,7 @@ describe('MUS-26: member/role guard rails', () => {
       const owner: AuthContext = {
         principal: { kind: 'user', id: 'u2' },
         workspace_id: wsId,
+        is_workspace_member: true,
         permissions: ['workspace.admin'],
         is_operator_override: true,
         role_name: 'owner',

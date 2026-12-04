@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import express from 'express';
 import type { Server } from 'node:http';
 import fs from 'node:fs';
@@ -129,7 +130,7 @@ describe('bounded KB read contracts', () => {
 
   it('normalizes PostgreSQL-style aggregate strings at the shared service boundary', async () => {
     const { selectedProject } = await fixture();
-    const countFields = /(?:^count$|_count$|^facts$|^attached_facts$|^unattached_facts$|^entities$|^relations$)/;
+    const countFields = /(?:^count$|_count$|^facts$|^attached_facts$|^unattached_facts$|^confirmed_facts$|^sourced_facts$|^superseded_facts$|^entities$|^relations$)/;
     const postgresLike: DatabaseAdapter = {
       dialect: 'postgres',
       query: async <T>(sql: string, params?: unknown[]) => {
@@ -144,7 +145,7 @@ describe('bounded KB read contracts', () => {
       migrate: sql => db.migrate(sql),
       close: () => Promise.resolve(),
     };
-    const service = new KBService(postgresLike, undefined, new KBReadScopeResolver(postgresLike));
+    const service = new KBService(postgresLike, undefined, new KBReadScopeResolver(postgresLike), new KBQualityService(postgresLike, new KBReadScopeResolver(postgresLike), undefined));
 
     const overview = await service.getKnowledgeOverview({ project_id: selectedProject.id });
     const entities = await service.listScopedEntitiesPage(
@@ -156,6 +157,9 @@ describe('bounded KB read contracts', () => {
       unattached_facts: 2,
       entities: 4,
       relations: 2,
+      confirmed_facts: 0,
+      sourced_facts: 0,
+      superseded_facts: 0,
     });
     expect(entities.items.every(entity =>
       typeof entity.fact_count === 'number'

@@ -9,6 +9,8 @@ The production image is pinned to Node.js **24.18.1** on Alpine 3.23. CI runs
 the complete build, test, and dependency-audit gate on Node.js **22** (the
 oldest supported major) and Node.js **24** (the production major). A local
 installation must satisfy the `engines.node` declaration in `package.json`.
+`@types/node` tracks the production major (24); the Node 22 CI leg is what
+proves nothing depends on an API the supported floor lacks.
 
 ## Support window
 

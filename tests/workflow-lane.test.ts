@@ -214,6 +214,12 @@ describe('MUS-77 explicit workflow-lane semantics', () => {
     expect(roleEvents.filter(event => event.action === 'workflow_role_changed')).toHaveLength(1);
     expect(roleEvents.filter(event => event.action === 'updated')).toHaveLength(0);
     await db.execute('UPDATE card SET archived = 1 WHERE column_id = ?', [activeA.id]);
+    // Archived cards still block deletion (they would otherwise cascade away).
+    await expect(columnService.delete(activeA.id)).rejects.toMatchObject({
+      code: 'COLUMN_NOT_EMPTY',
+      details: { active_cards: 0, archived_cards: 1 },
+    });
+    await db.execute('DELETE FROM card WHERE column_id = ?', [activeA.id]);
     await columnService.delete(activeA.id);
     await expect(columnService.delete(terminal.id)).rejects.toMatchObject({ code: 'WORKFLOW_CONFIGURATION_INVALID' });
   });

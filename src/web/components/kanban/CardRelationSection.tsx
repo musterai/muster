@@ -8,8 +8,8 @@ interface CardRelationModalProps {
   cardDetails: CardDetails;
   allCards: Card[];
   onOpenCard: (cardId: string) => void;
-  onLinkCard: (targetCardId: string, relationType: CardLinkRelationType) => Promise<void>;
-  onUnlinkCard: (linkId: string, targetTitle: string) => Promise<void>;
+  onLinkCard: (targetCardId: string, relationType: CardLinkRelationType) => Promise<unknown>;
+  onUnlinkCard: (linkId: string, targetTitle: string) => Promise<unknown>;
 }
 
 export const CardRelationSection: React.FC<CardRelationModalProps> = ({

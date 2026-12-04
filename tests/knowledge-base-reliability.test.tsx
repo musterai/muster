@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/web/api.js';
 import { KnowledgeBaseView } from '../src/web/components/KnowledgeBase.js';
 import type { KBEntityContext, KBEntitySummary, KBFact, KBFactBrowseSummary, KBGraphTree, KBKnowledgeOverview, KnowledgeBase, Project } from '../src/web/types.js';
@@ -35,7 +35,8 @@ const fact = (id: string, kb_id: string, title: string): KBFact => ({
   confidence: 1, source_principal_id: null, created_at: '', updated_at: '',
 });
 
-const graph = (kb_id: string, id: string): KBGraphTree => ({
+// Typed as the API client's own return type, which is narrower than KBGraphTree.
+const graph = (kb_id: string, id: string): Awaited<ReturnType<typeof api.getGraphTree>> => ({
   nodes: [{ id, kb_id, name: id, type: 'server', identifier: null, fact_count: 1 }],
   links: [], page: { limit: 100, has_more: false, next_cursor: null },
 });
@@ -47,6 +48,14 @@ const browseSummary = (id: string, title: string): KBFactBrowseSummary => ({
   knowledge_base: { id: kbA.id, name: kbA.name },
   category: 'general',
   confidence: 1,
+  recorded_by: null,
+  source_count: 0,
+  observed_at: null,
+  last_confirmed_at: null,
+  confirmed_count: 0,
+  status: 'active',
+  superseded_by: null,
+  trust: 1,
   entity: null,
   source: null,
   created_at: '',
@@ -55,12 +64,15 @@ const browseSummary = (id: string, title: string): KBFactBrowseSummary => ({
 
 const overview = (): KBKnowledgeOverview => ({
   scope: { kind: 'project', id: project.id, name: project.name, knowledge_base_count: 2 },
-  totals: { facts: 48, attached_facts: 21, unattached_facts: 27, entities: 18, relations: 22 },
+  totals: { facts: 48, attached_facts: 21, unattached_facts: 27, entities: 18, relations: 22, confirmed_facts: 0, sourced_facts: 0, superseded_facts: 0 },
+  health: { unattached_facts: 27, unsourced_facts: 48, unclassified_entities: 0, orphan_entities: 0, duplicate_entities: 0, fragmented_relation_labels: 0 },
   facets: {
     knowledge_bases: { items: [], has_more: false },
     categories: { items: [], has_more: false },
     entity_types: { items: [], has_more: false },
     relation_types: { items: [], has_more: false },
+    entity_kinds: { items: [], has_more: false },
+    relation_families: { items: [], has_more: false },
   },
 });
 
@@ -83,7 +95,14 @@ async function settle() {
 let container: HTMLDivElement;
 let root: Root;
 
+// Browse renders lazily loaded grids; load the module up front so React.lazy
+// resolves within a test's settle rounds.
+beforeAll(async () => {
+  await import('../src/web/components/KnowledgeGrids.js');
+});
+
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -93,10 +112,15 @@ afterEach(async () => {
   if (root) await act(async () => root.unmount());
   container?.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
+/** A Browse table row's first cell with this text; rows open their detail on click. */
+const gridCell = (container: HTMLElement, text: string) =>
+  Array.from(container.querySelectorAll<HTMLElement>('[role="gridcell"]')).find((cell) => cell.textContent?.includes(text));
+
 describe('KnowledgeBaseView reliability', () => {
-  it('renders the bounded read model as a stream and caches overview while searching', async () => {
+  it('opens on a table of every answer and caches the overview while searching', async () => {
     vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
     const getKnowledgeOverview = vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
     const listKnowledge = vi.spyOn(api, 'listKnowledge').mockResolvedValue({
@@ -113,16 +137,9 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
 
     expect(getKnowledgeOverview).toHaveBeenCalledTimes(1);
-    expect(listKnowledge).toHaveBeenCalledWith(
-      { project_id: project.id },
-      expect.objectContaining({ q: undefined }),
-      { limit: 24 },
-      expect.any(AbortSignal),
-    );
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { limit: 100 });
     expect(getGraphTree).not.toHaveBeenCalled();
-    expect(container.querySelector('ul[aria-label="Shared knowledge answers"]')).not.toBeNull();
-    expect(container.querySelector('ul[aria-label="Shared knowledge answers"] li')).not.toBeNull();
-    expect(container.textContent).toContain('Fast stream fact');
+    expect(gridCell(container, 'Fast stream fact')).toBeDefined();
     expect(container.textContent).toContain('48 answers in scope');
     expect(container.textContent).toContain('18 subjects');
     expect(container.textContent).toContain('22 connections');
@@ -139,12 +156,50 @@ describe('KnowledgeBaseView reliability', () => {
 
     expect(searchKnowledge).not.toHaveBeenCalled();
     expect(getKnowledgeOverview).toHaveBeenCalledTimes(1);
-    expect(listKnowledge).toHaveBeenLastCalledWith(
-      { project_id: project.id },
-      expect.objectContaining({ q: 'stream' }),
-      { limit: 24 },
-      expect.any(AbortSignal),
-    );
+    // The question fills the same table with the server's ranked answers.
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, { q: 'stream' }, { limit: 100 });
+    expect(container.textContent).toContain('Answers for “stream”');
+  });
+
+  it('reloads the answers table after knowledge is added', async () => {
+    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(api, 'listKnowledge')
+      .mockResolvedValueOnce({ items: [], page: { limit: 100, has_more: false, next_cursor: null } })
+      .mockResolvedValue({
+        items: [browseSummary('summary-new', 'Freshly added fact')],
+        page: { limit: 100, has_more: false, next_cursor: null },
+      });
+    const addFact = vi.spyOn(api, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(listKnowledge).toHaveBeenCalledTimes(1);
+    expect(gridCell(container, 'Freshly added fact')).toBeUndefined();
+
+    const addButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Add knowledge')!;
+    await act(async () => addButton.click());
+    const fill = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
+      const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    await act(async () => {
+      fill('add-knowledge-name', 'Freshly added fact');
+      fill('add-knowledge-content', 'Recorded from the UI.');
+    });
+    const form = document.getElementById('add-knowledge-name')!.closest('form')!;
+    await act(async () => form.requestSubmit());
+    await settle();
+    await settle();
+
+    expect(addFact).toHaveBeenCalledTimes(1);
+    expect(listKnowledge).toHaveBeenCalledTimes(2);
+    expect(gridCell(container, 'Freshly added fact')).toBeDefined();
   });
 
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {
@@ -279,7 +334,7 @@ describe('KnowledgeBaseView reliability', () => {
     expect(getGraphTree).not.toHaveBeenCalled();
   });
 
-  it('opens subjects from Browse & filters and loads optional connections on demand', async () => {
+  it('opens subjects from the table and loads optional connections on demand', async () => {
     vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
     vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
     vi.spyOn(api, 'listKnowledge').mockResolvedValue({
@@ -290,6 +345,7 @@ describe('KnowledgeBaseView reliability', () => {
       id: 'entity-alpha',
       name: 'Alpha server',
       type: 'server',
+      kind: 'host',
       identifier: 'alpha.local',
       knowledge_base: { id: kbA.id, name: kbA.name },
       fact_count: 1,
@@ -327,10 +383,7 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
 
     expect(getEntityContext).not.toHaveBeenCalled();
-    const browseButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((button) => button.textContent?.includes('Browse & filters'))!;
-    await act(async () => browseButton.click());
-    expect(container.querySelector('[role="group"][aria-label="Browse mode"]')).not.toBeNull();
+    expect(container.querySelector('[role="group"][aria-label="Knowledge table"]')).not.toBeNull();
     const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
       .find((button) => button.textContent?.startsWith('Subjects'))!;
     await act(async () => subjectsButton.click());
@@ -339,9 +392,8 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).toContain('Alpha server');
     expect(container.textContent).not.toContain('Connections for Alpha server');
 
-    const subjectButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
-      .find((button) => button.textContent?.includes('Alpha server'))!;
-    await act(async () => subjectButton.click());
+    const subjectRow = gridCell(container, 'Alpha server')!;
+    await act(async () => subjectRow.click());
     await settle();
     expect(getEntityContext).toHaveBeenCalledWith(
       { kb_id: kbA.id },
@@ -366,5 +418,77 @@ describe('KnowledgeBaseView reliability', () => {
     await act(async () => closeSubject.click());
     expect(Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
       .some((button) => button.textContent?.includes('Show connections'))).toBe(false);
+  });
+
+  it('clears the subjects spinner even when an entity context load starts meanwhile', async () => {
+    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+      items: [], page: { limit: 24, has_more: false, next_cursor: null },
+    });
+    const subject: KBEntitySummary = {
+      id: 'entity-alpha', name: 'Alpha server', type: 'server', kind: 'host', identifier: null,
+      knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1,
+      incoming_relation_count: 0, outgoing_relation_count: 0, created_at: '', updated_at: '',
+    };
+    const entities = deferred<Awaited<ReturnType<typeof api.listKnowledgeEntities>>>();
+    vi.spyOn(api, 'listKnowledgeEntities').mockReturnValue(entities.promise);
+    const getEntityContext = vi.spyOn(api, 'getEntityContext').mockReturnValue(new Promise(() => {}));
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.startsWith('Subjects'))!;
+    await act(async () => subjectsButton.click());
+    await settle();
+    // The subjects grid shows its own loading overlay.
+    expect(container.textContent).toContain('Loading…');
+
+    // A context load (here via back/forward navigation) starts while the
+    // subjects request is still in flight.
+    const previousUrl = window.location.href;
+    window.history.pushState({}, '', `${window.location.pathname}?kb_view=entities&kb_entity=${subject.id}`);
+    await act(async () => window.dispatchEvent(new PopStateEvent('popstate')));
+    expect(getEntityContext).toHaveBeenCalled();
+
+    await act(async () => entities.resolve({
+      items: [subject], page: { limit: 100, has_more: false, next_cursor: null },
+    }));
+    await settle();
+    window.history.replaceState({}, '', previousUrl);
+
+    expect(container.textContent).not.toContain('Loading…');
+    expect(container.textContent).toContain('Alpha server');
+  });
+
+  it('shows one table with the ask box: no ledger, no Browse toggle, no second set of filters', async () => {
+    window.history.replaceState({}, '', window.location.pathname);
+    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(api, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
+      options.cursor === 'page-2'
+        ? { items: [browseSummary('f-2', 'Second page answer')], page: { limit: 100, has_more: false, next_cursor: null } }
+        : { items: [browseSummary('f-1', 'First page answer')], page: { limit: 100, has_more: true, next_cursor: 'page-2' } }
+    ));
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    await settle();
+
+    // Unfiltered, page by page, until the scope is exhausted.
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { limit: 100 });
+    expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { cursor: 'page-2', limit: 100 });
+    expect(gridCell(container, 'First page answer')).toBeDefined();
+    expect(gridCell(container, 'Second page answer')).toBeDefined();
+    expect(container.textContent).toContain('Ask the knowledge base');
+    expect(container.textContent).not.toContain('Answer ledger');
+    expect(container.textContent).not.toContain('Browse & filters');
+    expect(container.textContent).not.toContain('Refine results');
   });
 });

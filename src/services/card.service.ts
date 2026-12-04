@@ -12,12 +12,20 @@ import { assertResourceWorkspace, assertResourcesShareWorkspace, assertResources
 import { CardAccessPolicy } from './card-access.policy.js';
 import { CardLanePolicy, type ColumnCapacity } from './card-lane.policy.js';
 import { PermissionDeniedError, WORKSPACE_READ } from '../shared/permission-enforcer.js';
-import { assertActiveWorkspacePrincipal } from './agent-scope.authorization.js';
+import { assertActiveWorkspacePrincipal, assertAgentSelectorScope } from './agent-scope.authorization.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
 import type { CardRecordQueries } from './card-record.queries.js';
 import type { CardMoveOperations } from './card-move.operations.js';
 import type { CardAssignmentOperations } from './card-assignment.operations.js';
 import type { CardRelationOperations } from './card-relation.operations.js';
+import { assertClaimPermitsMutation, CLAIM_RELEASE_SQL } from './card-claim.guard.js';
+
+/** Event payloads stay small: long text is summarized, never copied. */
+const EVENT_TEXT_EXCERPT_CHARS = 120;
+function excerpt(text: string | null | undefined): string | null {
+  if (text === null || text === undefined) return null;
+  return text.length > EVENT_TEXT_EXCERPT_CHARS ? `${text.slice(0, EVENT_TEXT_EXCERPT_CHARS)}…` : text;
+}
 
 const DEFAULT_CLAIM_TTL_SECONDS = 600;
 export interface CardServiceDependencies {
@@ -221,6 +229,8 @@ export class CardService {
           claimed_at: null,
           claim_expires_at: null,
           is_epic,
+          column_name: capacity.name,
+          column_role: capacity.workflow_role,
         } satisfies Card,
         wipViolation,
       };
@@ -259,7 +269,7 @@ export class CardService {
    */
   async getById(idOrKey: string, db: DatabaseAdapter = this.db, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<CardDetails> {
     const cardRows = await db.query<Card>(
-      `SELECT c.*, col.board_id AS board_id, b.name AS board_name, b.slug AS board_slug,
+      `SELECT c.*, col.board_id AS board_id, col.name AS column_name, col.workflow_role AS column_role, b.name AS board_name, b.slug AS board_slug,
               b.project_id AS project_id, p.slug AS project_slug
        FROM card c
        JOIN "column" col ON col.id = c.column_id
@@ -269,7 +279,7 @@ export class CardService {
       [idOrKey, idOrKey],
     );
     const card = cardRows[0];
-    if (!card) throw new NotFoundError('Resource not found');
+    if (!card) throw new NotFoundError(`Card ${idOrKey} not found`);
     await assertResourceWorkspace(db, auth, 'card', card.id);
 
     const id = card.id;
@@ -319,9 +329,21 @@ export class CardService {
     const epic_progress = card.is_epic
       ? await this.getEpicProgress(linked_cards, db)
       : null;
+    // The same parent-epic projection the board's card list carries, so a
+    // client can replace one card in its list from this response alone.
+    const parentRows = await db.query<{ parent_id: string; parent_key: string; parent_title: string }>(
+      `SELECT parent.id AS parent_id, parent.key AS parent_key, parent.title AS parent_title
+       FROM card_link cl JOIN card parent ON parent.id = cl.source_card_id
+       WHERE cl.relation_type = 'parent_of' AND cl.target_card_id = ?`,
+      [id],
+    );
+    const parentEpic = parentRows[0];
 
     return {
       ...card,
+      parent_epic_id: parentEpic?.parent_id ?? null,
+      parent_epic_key: parentEpic?.parent_key ?? null,
+      parent_epic_title: parentEpic?.parent_title ?? null,
       assignees: assignees.map(a => ({
         id: a.id,
         name: a.name,
@@ -417,7 +439,7 @@ export class CardService {
     if (filters.column_id) scopedSelectors.push(['column', filters.column_id]);
     if (filters.assignee_id) scopedSelectors.push(['agent', filters.assignee_id]);
     await assertResourcesWorkspace(this.db, auth, scopedSelectors);
-    let sql = 'SELECT DISTINCT c.*, col.board_id AS board_id, b.name AS board_name, b.slug AS board_slug FROM card c JOIN "column" col ON c.column_id = col.id JOIN board b ON col.board_id = b.id JOIN project p ON p.id = b.project_id';
+    let sql = 'SELECT DISTINCT c.*, col.board_id AS board_id, col.name AS column_name, col.workflow_role AS column_role, b.name AS board_name, b.slug AS board_slug FROM card c JOIN "column" col ON c.column_id = col.id JOIN board b ON col.board_id = b.id JOIN project p ON p.id = b.project_id';
     const joins: string[] = [];
     const conditions: string[] = [];
     const params: unknown[] = [];
@@ -557,7 +579,7 @@ export class CardService {
     let sql = `SELECT DISTINCT c.id, c.key, c.column_id, c.title, c.position,
       c.priority, c.due_date, c.created_at, c.updated_at, c.archived,
       c.claimed_by, c.claimed_at, c.claim_expires_at, c.is_epic,
-      col.board_id AS board_id, b.name AS board_name, b.slug AS board_slug
+      col.board_id AS board_id, col.name AS column_name, col.workflow_role AS column_role, b.name AS board_name, b.slug AS board_slug
       FROM card c JOIN "column" col ON c.column_id = col.id JOIN board b ON col.board_id = b.id JOIN project p ON p.id=b.project_id`;
     const joins: string[] = [];
     const conditions: string[] = [];
@@ -632,6 +654,9 @@ export class CardService {
     return this.db.transaction(async tx => {
       const cardId = await this.assertCardMutationScope(id, options.auth, tx);
       const existing = await this.getById(cardId, tx, options.auth || OPEN_AUTH_CONTEXT);
+      // Lock the row so the claim check and the write see the same lease.
+      const lockedRow = await this.records.requireCard(cardId, tx, true);
+      const claimOverride = await assertClaimPermitsMutation(tx, lockedRow, actorId, options, 'update');
       const title = data.title !== undefined ? data.title : existing.title;
       const description = data.description !== undefined ? data.description : existing.description;
       const priority = data.priority !== undefined ? data.priority : existing.priority;
@@ -647,14 +672,26 @@ export class CardService {
       if (this.eventService) {
         const projectId = await this.getProjectIdForColumn(existing.column_id, tx);
         if (projectId) {
+          // Only the changed fields, and never the full description: a card
+          // body can be tens of KB and every activity-feed read would ship it.
+          const payload: Record<string, unknown> = {};
+          if (data.title !== undefined) payload.title = data.title;
+          if (data.priority !== undefined) payload.priority = data.priority;
+          if (data.due_date !== undefined) payload.due_date = data.due_date;
+          if (data.is_epic !== undefined) payload.is_epic = data.is_epic;
+          if (data.description !== undefined) {
+            payload.description_changed = data.description !== existing.description;
+            payload.description_excerpt = excerpt(data.description);
+          }
           await this.eventService.create({
             project_id: projectId,
             entity_type: 'card',
             entity_id: cardId,
             action: 'updated',
             actor_id: actorId,
-            payload: data as Record<string, unknown>,
+            payload,
           }, tx);
+          if (claimOverride) await this.recordOverride(projectId, cardId, actorId, 'update', { rules: [claimOverride] }, tx);
         }
       }
 
@@ -671,8 +708,8 @@ export class CardService {
     return this.assignmentOperations.assign(idOrKey, agentId, actorId, auth);
   }
 
-  async unassign(idOrKey: string, agentId: string, _actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    return this.assignmentOperations.unassign(idOrKey, agentId, auth);
+  async unassign(idOrKey: string, agentId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
+    return this.assignmentOperations.unassign(idOrKey, agentId, auth, actorId);
   }
 
   async claim(
@@ -695,6 +732,45 @@ export class CardService {
     return { ...details, next_active_lane: await this.lanePolicy.nextActiveLane(capacity.board_id, this.db) };
   }
 
+  /**
+   * End a claim before its lease runs out: the holder hands the card back (to
+   * review, or to ready after a failed run) without leaving it locked for the
+   * rest of the lease. Only the holder, or a caller with operator override,
+   * may release it. Releasing an unclaimed card is a no-op. Assignees stay.
+   */
+  async releaseClaim(
+    idOrKey: string,
+    agentId: string,
+    actorId?: string,
+    options: CardOperationOptions = {},
+  ): Promise<CardDetails> {
+    const auth = options.auth || OPEN_AUTH_CONTEXT;
+    const cardId = await this.db.transaction(async tx => {
+      const canonicalCardId = await resolveCardId(tx, idOrKey);
+      await assertResourceWorkspace(tx, auth, 'card', canonicalCardId);
+      await assertAgentSelectorScope(tx, agentId, options.auth, 'card.assign_others');
+      const card = await this.records.requireCard(canonicalCardId, tx, true);
+      if (!card.claimed_by) return canonicalCardId;
+      if (card.claimed_by !== agentId && !options.operatorOverride) {
+        throw new CardRuleError(
+          'CARD_CLAIMED',
+          'Only the agent holding the claim can release it.',
+          { operation: 'release_claim', claimed_by: card.claimed_by },
+        );
+      }
+      await tx.execute(
+        `UPDATE card SET ${CLAIM_RELEASE_SQL}, updated_at = ? WHERE id = ?`,
+        [new Date().toISOString(), canonicalCardId],
+      );
+      await this.emitCardEvent(tx, canonicalCardId, 'claim_released', actorId || agentId, {
+        previously_claimed_by: card.claimed_by,
+        reason: 'released',
+      });
+      return canonicalCardId;
+    });
+    return this.getById(cardId, this.db, auth);
+  }
+
   async renewClaims(agentId: string, ttlSeconds: number = DEFAULT_CLAIM_TTL_SECONDS): Promise<void> {
     return this.assignmentOperations.renewClaims(agentId, ttlSeconds);
   }
@@ -704,38 +780,44 @@ export class CardService {
   }
 
   async addLabel(idOrKey: string, labelId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    const cardId = await resolveCardId(this.db, idOrKey);
-    await assertResourcesWorkspace(this.db, auth, [['card', cardId], ['label', labelId]]);
-    await assertResourcesShareWorkspace(this.db, [['card', cardId], ['label', labelId]]);
-    await this.db.execute(
-      `INSERT OR IGNORE INTO card_label (card_id, label_id) VALUES (?, ?)`,
-      [cardId, labelId]
-    );
+    await this.db.transaction(async tx => {
+      const cardId = await resolveCardId(tx, idOrKey);
+      await assertResourcesWorkspace(tx, auth, [['card', cardId], ['label', labelId]]);
+      await assertResourcesShareWorkspace(tx, [['card', cardId], ['label', labelId]]);
+      const result = await tx.execute(
+        `INSERT OR IGNORE INTO card_label (card_id, label_id) VALUES (?, ?)`,
+        [cardId, labelId]
+      );
+      if (result.changes > 0) await this.emitCardEvent(tx, cardId, 'label_added', actorId, { label_id: labelId });
+    });
   }
 
   async removeLabel(idOrKey: string, labelId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    const cardId = await resolveCardId(this.db, idOrKey);
-    await assertResourcesWorkspace(this.db, auth, [['card', cardId], ['label', labelId]]);
-    await this.db.execute(
-      `DELETE FROM card_label WHERE card_id = ? AND label_id = ?`,
-      [cardId, labelId]
-    );
+    await this.db.transaction(async tx => {
+      const cardId = await resolveCardId(tx, idOrKey);
+      await assertResourcesWorkspace(tx, auth, [['card', cardId], ['label', labelId]]);
+      const result = await tx.execute(
+        `DELETE FROM card_label WHERE card_id = ? AND label_id = ?`,
+        [cardId, labelId]
+      );
+      if (result.changes > 0) await this.emitCardEvent(tx, cardId, 'label_removed', actorId, { label_id: labelId });
+    });
   }
 
   async linkDocument(idOrKey: string, documentId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
     return this.relationOperations.linkDocument(idOrKey, documentId, actorId, auth);
   }
 
-  async unlinkDocument(idOrKey: string, documentId: string, _actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    return this.relationOperations.unlinkDocument(idOrKey, documentId, auth);
+  async unlinkDocument(idOrKey: string, documentId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
+    return this.relationOperations.unlinkDocument(idOrKey, documentId, auth, actorId);
   }
 
   async linkCard(idOrKey: string, targetIdOrKey: string, relationType: CardLinkRelationType, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
     return this.relationOperations.linkCard(idOrKey, targetIdOrKey, relationType, actorId, auth);
   }
 
-  async unlinkCard(idOrKey: string, linkId: string, _actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    return this.relationOperations.unlinkCard(idOrKey, linkId, auth);
+  async unlinkCard(idOrKey: string, linkId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
+    return this.relationOperations.unlinkCard(idOrKey, linkId, auth, actorId);
   }
 
   async addWorkLink(idOrKey: string, data: CreateCardWorkLink, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<CardWorkLink> {
@@ -762,7 +844,7 @@ export class CardService {
       ? await resolveCardId(this.db, opts.excludeCardId)
       : undefined;
 
-    let sql = `SELECT c.* FROM card c
+    let sql = `SELECT c.*, col.name AS column_name, col.workflow_role AS column_role FROM card c
       JOIN "column" col ON c.column_id = col.id
       JOIN board b ON col.board_id = b.id
       WHERE b.project_id = ? AND c.archived = 0`;
@@ -799,7 +881,7 @@ export class CardService {
     const params: unknown[] = [projectId];
     let sql = `SELECT c.id, c.key, c.column_id, c.title, c.position, c.priority,
       c.due_date, c.created_at, c.updated_at, c.archived, c.claimed_by,
-      c.claimed_at, c.claim_expires_at, c.is_epic, col.board_id AS board_id,
+      c.claimed_at, c.claim_expires_at, c.is_epic, col.board_id AS board_id, col.name AS column_name, col.workflow_role AS column_role,
       b.name AS board_name, b.slug AS board_slug
       FROM card c JOIN "column" col ON c.column_id = col.id JOIN board b ON col.board_id = b.id
       WHERE b.project_id = ? AND c.archived = 0`;
@@ -823,10 +905,47 @@ export class CardService {
   }
 
   async archive(idOrKey: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {
-    const cardId = await resolveCardId(this.db, idOrKey);
-    await assertResourceWorkspace(this.db, auth, 'card', cardId);
-    const updated_at = new Date().toISOString();
-    await this.db.execute(`UPDATE card SET archived = 1, updated_at = ? WHERE id = ?`, [updated_at, cardId]);
+    await this.db.transaction(async tx => {
+      const cardId = await resolveCardId(tx, idOrKey);
+      await assertResourceWorkspace(tx, auth, 'card', cardId);
+      const existing = await this.records.requireCard(cardId, tx, true);
+      if (existing.archived) return;
+      const updated_at = new Date().toISOString();
+      // An archived card is out of play, so its lease ends with it. Assignees
+      // stay as the historical record of who owned the work.
+      await tx.execute(
+        `UPDATE card SET archived = 1, updated_at = ?, ${CLAIM_RELEASE_SQL} WHERE id = ?`,
+        [updated_at, cardId],
+      );
+      await this.emitCardEvent(tx, cardId, 'archived', actorId, { title: existing.title });
+      if (existing.claimed_by) {
+        await this.emitCardEvent(tx, cardId, 'claim_released', actorId, {
+          previously_claimed_by: existing.claimed_by,
+          reason: 'archived',
+        });
+      }
+    });
+  }
+
+  private async emitCardEvent(
+    db: DatabaseAdapter,
+    cardId: string,
+    action: string,
+    actorId: string | undefined,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (!this.eventService) return;
+    const card = await this.records.requireCard(cardId, db);
+    const projectId = await this.getProjectIdForColumn(card.column_id, db);
+    if (!projectId) return;
+    await this.eventService.create({
+      project_id: projectId,
+      entity_type: 'card',
+      entity_id: cardId,
+      action,
+      actor_id: actorId,
+      payload,
+    }, db);
   }
 
   async delete(cardId: string, actorId?: string, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<void> {

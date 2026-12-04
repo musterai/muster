@@ -12,27 +12,37 @@ export interface McpToolContext {
   auth: AuthContext;
 }
 
-export const cardReferenceSchema = z.string().describe(
-  'The card ULID or its human-readable key (e.g. "MUS-49"); writes resolve it to the immutable card ID.',
-);
+// Descriptions here repeat in tools/list for every tool that uses them, so
+// they are kept to what an agent cannot infer from the parameter name.
+export const cardReferenceSchema = z.string().describe('Card id or key, e.g. "MUS-49"');
+
+export function operatorOverrideSchema() {
+  return z.boolean().optional().describe('Bypass WIP and blocker rules; operators only');
+}
 
 export const moveCardInputSchema = z.object({
   card_id: cardReferenceSchema,
-  target_column_id: z.string().min(1).optional(),
+  target_column_id: z.string().min(1).optional().describe('Destination column id (from get_board)'),
   position: z.string().max(256).regex(/^(?:[a-z]+|0[a-z]+)$/).optional(),
-  operator_override: z.boolean().optional().describe('Explicitly bypass card WIP and blocker rules when the authenticated caller has operator override authority'),
-}).strict().refine((value) => value.target_column_id !== undefined || value.position !== undefined, {
-  message: 'target_column_id or position is required',
-});
+  operator_override: operatorOverrideSchema(),
+}).strict();
 
 export function attributedAgentIdSchema() {
   return config.auth.mode === 'open'
-    ? z.string().min(1).describe(
-      'REQUIRED in open mode. Use the exact id returned by register_agent; registration does not bind later MCP requests to that identity. Never invent an ID.',
-    )
-    : z.string().optional().describe(
-      'Optional in authenticated mode. The bearer/session principal is authoritative; any supplied value is ignored for attribution.',
-    );
+    ? z.string().min(1).describe('Your agent id, exactly as register_agent returned it')
+    : z.string().optional().describe('Ignored: your token identifies you');
+}
+
+/**
+ * Optional acting-agent id on card writes. In open mode it is the only way
+ * the service learns who acts, which it needs to attribute the change and to
+ * refuse moves of cards another agent has claimed. Authenticated callers are
+ * identified by their token; resolveActor ignores this value for them.
+ */
+export function actingAgentIdSchema() {
+  return config.auth.mode === 'open'
+    ? z.string().min(1).describe('REQUIRED in open mode: your agent id from register_agent. Attributes the change and applies other agents\' claims and the lane rules')
+    : z.string().optional().describe('Ignored: your token identifies you');
 }
 
 export async function withMutationAudit<T>(

@@ -60,7 +60,7 @@ describe('MCP linked card references', () => {
     config.oidc.publicUrl = 'https://muster.example.test';
     const server = createMcpServer({
       cardService: { getById: async () => card },
-    } as Services) as any;
+    } as unknown as Services) as any;
 
     const result = await server._registeredTools.get_card.handler({ card_id: card.key }, {});
     expect(JSON.parse(result.content[0].text)).toMatchObject({
@@ -80,7 +80,7 @@ describe('MCP linked card references', () => {
           page: { limit: 50, has_more: false, next_cursor: null },
         }),
       },
-    } as Services) as any;
+    } as unknown as Services) as any;
 
     const result = await server._registeredTools.get_board.handler({ board_id: 'board-id' }, {});
     expect(JSON.parse(result.content[0].text).cards[0]).toMatchObject({

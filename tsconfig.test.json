@@ -1,0 +1,13 @@
+{
+  // Type-checks code that the production tsconfig.json does not compile:
+  // the vitest suite, maintenance scripts and the Vite/Vitest configs.
+  // Never emits; run with `npm run typecheck`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "outDir": null
+  },
+  "include": ["src/**/*", "tests/**/*", "scripts/**/*.ts", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "dist", "public"]
+}

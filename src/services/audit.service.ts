@@ -7,7 +7,9 @@
 import { ulid } from 'ulid';
 import { DatabaseAdapter } from '../db/adapter.js';
 import { AuthContext } from '../shared/auth-context.js';
+import { ValidationError } from '../shared/errors.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
+import { bootstrapWorkspaceId } from './helpers/workspace-scope.helper.js';
 
 export interface AuditRecord {
   id: string;
@@ -44,8 +46,7 @@ export class AuditService {
     // privileged action the audit call is a side effect of.
     let workspaceId = entry.workspace_id;
     if (!workspaceId) {
-      const rows = await adapter.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-      workspaceId = rows[0]?.id || null;
+      workspaceId = await bootstrapWorkspaceId(adapter);
     }
     if (!workspaceId) return; // no workspace exists yet (first boot) — nothing to scope this to
 
@@ -104,18 +105,35 @@ export class AuditService {
     return rows.map(r => ({ ...r, payload: r.payload ? JSON.parse(r.payload) : null }));
   }
 
+  /**
+   * One cursor page of the audit log, newest first. Every filter is served by
+   * idx_audit_workspace_created_id (workspace_id, created_at DESC, id DESC):
+   * the date bounds are a range on its second column, and actor/action only
+   * narrow rows the index already walks in order.
+   *
+   * `since` is inclusive and `before` exclusive, so adjacent windows
+   * (`before=X` then `since=X`) never show a row twice. Both accept a date or
+   * a datetime and are normalised to the ISO-8601 UTC form `created_at` is
+   * stored in, so the TEXT comparison orders like the instants it names.
+   */
   async listPage(
     workspaceId: string,
-    filters: { actor_id?: string; action?: string } = {},
+    filters: AuditPageFilters = {},
     options: PageOptions = {},
   ): Promise<Page<AuditRecord>> {
     const limit = normalizePageLimit(options.limit);
-    const scope = `audit:${JSON.stringify({ workspaceId, actor_id: filters.actor_id || null, action: filters.action || null })}`;
+    const since = filters.since ? toStoredTimestamp(filters.since) : null;
+    const before = filters.before ? toStoredTimestamp(filters.before) : null;
+    // The filters are part of the cursor scope: a cursor minted for one
+    // filter set is rejected under another instead of silently skipping rows.
+    const scope = `audit:${JSON.stringify({ workspaceId, actor_id: filters.actor_id || null, action: filters.action || null, since, before })}`;
     const cursor = decodeCursor(options.cursor, scope, 2);
     let sql = 'SELECT * FROM audit_log WHERE workspace_id = ?';
     const params: unknown[] = [workspaceId];
     if (filters.actor_id) { sql += ' AND actor_id = ?'; params.push(filters.actor_id); }
     if (filters.action) { sql += ' AND action = ?'; params.push(filters.action); }
+    if (since) { sql += ' AND created_at >= ?'; params.push(since); }
+    if (before) { sql += ' AND created_at < ?'; params.push(before); }
     if (cursor) {
       sql += ' AND (created_at < ? OR (created_at = ? AND id < ?))';
       params.push(cursor[0], cursor[0], cursor[1]);
@@ -125,4 +143,20 @@ export class AuditService {
     const rows = (await this.db.query<any>(sql, params)).map(row => ({ ...row, payload: row.payload ? JSON.parse(row.payload) : null }));
     return toPage(rows, limit, row => encodeCursor(scope, [row.created_at, row.id]));
   }
+}
+
+export interface AuditPageFilters {
+  actor_id?: string;
+  action?: string;
+  /** Inclusive lower bound (ISO date or datetime). */
+  since?: string;
+  /** Exclusive upper bound (ISO date or datetime). */
+  before?: string;
+}
+
+/** `2026-11-30` / `2026-11-30T12:00:00+01:00` -> `2026-11-30T11:00:00.000Z`, the shape log() writes. */
+function toStoredTimestamp(value: string): string {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) throw new ValidationError('must be a valid ISO date or datetime', { field: 'since/before' });
+  return new Date(time).toISOString();
 }

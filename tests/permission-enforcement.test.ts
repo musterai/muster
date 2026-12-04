@@ -9,6 +9,7 @@
 // 6. With MUSTER_AUTH_MODE=open, the existing test suite passes unchanged.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { KBQualityService } from '../src/services/kb-quality.service.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDatabaseAdapter } from '../src/db/factory.js';
@@ -125,7 +126,7 @@ describe('MUS-22: Permission enforcement', () => {
     commentService = new CommentService(db, eventService);
     documentService = createDocumentServiceForTest(db, eventService);
     agentService = new AgentService(db, eventService);
-    kbService = new KBService(db, eventService, new KBReadScopeResolver(db));
+    kbService = new KBService(db, eventService, new KBReadScopeResolver(db), new KBQualityService(db, new KBReadScopeResolver(db), eventService));
 
     await roleService.seedPreset(wsId);
   });
@@ -141,7 +142,7 @@ describe('MUS-22: Permission enforcement', () => {
   // Acceptance criterion 1: every registered MCP tool is mapped
   // ================================================================
   it('AC1: the complete MCP permission inventory also rejects an empty move before service execution', async () => {
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -152,7 +153,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT);
 
     // This reads the SDK's actual registry. There is intentionally no copied
@@ -166,6 +167,7 @@ describe('MUS-22: Permission enforcement', () => {
     const moveSpy = vi.spyOn(cardService, 'move');
     await expect((server as any)._registeredTools.move_card.handler({
       card_id: 'MUS-59',
+      agent_id: 'agent-without-db-check',
     }, {})).rejects.toThrow(/target_column_id or position is required/);
     expect(moveSpy).not.toHaveBeenCalled();
     expect(() => assertMcpToolPermissionInventory(server)).not.toThrow();
@@ -332,10 +334,10 @@ describe('MUS-22: Permission enforcement', () => {
     expect(replacementHandlerRan).toBe(false);
   });
 
-  it('MUS-59: legacy and modern MCP schemas redact unknown keys and run transforms exactly once over the wire', async () => {
+  it('MCP schemas refuse unknown keys without naming them, run transforms exactly once over the wire, and must be objects', async () => {
     (config.auth as any).mode = 'enforced';
     const auth = makeAuth([], 'observer', 'observer-01');
-    const unknownKeyCanary = 'mcp_modern_unknown_key_canary';
+    const unknownKey = 'colum_id';
 
     const legacyServer = new McpServer({ name: 'legacy-zod-boundary-test', version: '1.0.0' });
     installMcpPermissionBoundary(legacyServer, auth);
@@ -357,39 +359,69 @@ describe('MUS-22: Permission enforcement', () => {
       })(),
       invalid: await client.callTool({
         name: 'list_projects',
-        arguments: { value: 'updated', [unknownKeyCanary]: true },
+        arguments: { value: 'updated', [unknownKey]: true },
       }),
     }));
     expect(legacyResults.initial.isError).not.toBe(true);
     expect(legacyResults.updated.isError).not.toBe(true);
     expect(legacyInputs).toEqual([{ value: 'legacy!' }, { value: 'updated?' }]);
     expect(legacyResults.invalid.isError).toBe(true);
-    expect(JSON.stringify(legacyResults.invalid)).not.toContain(unknownKeyCanary);
+    // Key names are caller-controlled text; the refusal must not repeat them.
+    expect(JSON.stringify(legacyResults.invalid)).toContain('Invalid request input: unknown parameter');
+    expect(JSON.stringify(legacyResults.invalid)).not.toContain(unknownKey);
 
     const modernServer = new McpServer({ name: 'modern-zod-boundary-test', version: '1.0.0' });
     installMcpPermissionBoundary(modernServer, auth);
-    const modernInputs: unknown[] = [];
-    modernServer.registerTool('list_projects', {
-      inputSchema: z.object({ value: z.string() }).strict().transform(({ value }) => ({ value: `${value}!` })),
-    }, async (args) => {
-      modernInputs.push(args);
-      return { content: [{ type: 'text', text: 'ok' }] };
+    expect(() => modernServer.registerTool('list_projects', {
+      inputSchema: z.object({ value: z.string() }).transform(({ value }) => ({ value: `${value}!` })),
+    }, async () => ({ content: [{ type: 'text', text: 'ok' }] }))).toThrow(/must declare its input as a Zod object/);
+  });
+
+  it('over the wire, a permission refusal is a structured tool error and the handler never runs', async () => {
+    (config.auth as any).mode = 'enforced';
+    const server = new McpServer({ name: 'refusal-test', version: '1.0.0' });
+    installMcpPermissionBoundary(server, makeAuth([], 'observer', 'observer-01'));
+    let ran = false;
+    server.tool('create_project', { name: z.string() }, async () => {
+      ran = true;
+      return { content: [{ type: 'text', text: 'created' }] };
     });
-    const modernResults = await withInMemoryMcpClient(modernServer, async (client) => ({
-      valid: await client.callTool({ name: 'list_projects', arguments: { value: 'modern' } }),
-      invalid: await client.callTool({
-        name: 'list_projects',
-        arguments: { value: 'modern', [unknownKeyCanary]: true },
-      }),
+    const result = await withInMemoryMcpClient(server, (client) => client.callTool({
+      name: 'create_project', arguments: { name: 'Nope' },
     }));
-    expect(modernResults.valid.isError).not.toBe(true);
-    expect(modernInputs).toEqual([{ value: 'modern!' }]);
-    expect(modernResults.invalid.isError).toBe(true);
-    expect(JSON.stringify(modernResults.invalid)).not.toContain(unknownKeyCanary);
+    expect(ran).toBe(false);
+    expect(result.isError).toBe(true);
+    const refusal = JSON.parse((result.content as Array<{ text: string }>)[0].text);
+    expect(refusal).toMatchObject({ error: 'forbidden', your_role: 'observer' });
+    expect(refusal.required_permission).toBeTruthy();
+  });
+
+  it('tools/list advertises a description, behaviour hints and the real parameters of every tool', async () => {
+    const services = {
+      projectService, boardService, columnService, cardService, commentService,
+      documentService, agentService, eventService, kbService, roleService,
+    } as Services;
+    const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT);
+    const { tools } = await withInMemoryMcpClient(server, (client) => client.listTools());
+
+    expect(tools.map((tool) => tool.name).sort()).toEqual(Object.keys(TOOL_PERMISSIONS).sort());
+    for (const tool of tools) {
+      expect(tool.description, tool.name).toBeTruthy();
+      expect(tool.annotations?.readOnlyHint, tool.name).toBeTypeOf('boolean');
+    }
+    const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+    expect(Object.keys(byName.move_card.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(['card_id', 'target_column_id', 'position']),
+    );
+    expect(byName.create_card.inputSchema.required).toEqual(expect.arrayContaining(['column_id', 'title']));
+    expect(byName.get_card.annotations?.readOnlyHint).toBe(true);
+    expect(byName.delete_card.annotations?.destructiveHint).toBe(true);
+    const withoutParameters = tools.filter((tool) => Object.keys(tool.inputSchema.properties ?? {}).length === 0);
+    expect(withoutParameters.map((tool) => tool.name)).toEqual([]);
   });
 
   it('MUS-59: MCP create_card enforces the shared strict REST constraints before CardService', async () => {
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -400,7 +432,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT) as any;
     const tool = server._registeredTools.create_card;
     const createSpy = vi.spyOn(cardService, 'create');
@@ -424,15 +456,14 @@ describe('MUS-22: Permission enforcement', () => {
     });
     expect(unknownOnly.success).toBe(false);
     if (!unknownOnly.success) {
-      expect(unknownOnly.error.message).not.toContain(unknownKeyCanary);
       expect(unknownOnly.error.issues).toEqual(expect.arrayContaining([
-        expect.objectContaining({ code: 'custom', path: [] }),
+        expect.objectContaining({ code: 'unrecognized_keys', keys: [unknownKeyCanary] }),
       ]));
     }
   });
 
   it('MUS-59: documented register_agent compatibility fields are accepted but never select authority', async () => {
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -443,7 +474,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT) as any;
     const registerSpy = vi.spyOn(agentService, 'register');
     const result = await server._registeredTools.register_agent.handler({
@@ -510,7 +541,7 @@ describe('MUS-22: Permission enforcement', () => {
     const first = await cardService.create({ column_id: columns[0].id, title: 'Investigate login timeout' });
     const second = await cardService.create({ column_id: columns[0].id, title: 'Fix login redirect' });
 
-    const services: Services = {
+    const services = {
       projectService,
       boardService,
       columnService,
@@ -521,7 +552,7 @@ describe('MUS-22: Permission enforcement', () => {
       eventService,
       kbService,
       roleService,
-    };
+    } as Services;
     const server = createMcpServer(services, undefined, OPEN_AUTH_CONTEXT) as any;
     const tool = server._registeredTools.search_cards;
 
@@ -730,10 +761,10 @@ describe('MUS-22: Permission enforcement', () => {
 
     const comment = await commentService.create({ card_id: card.id, author_id: 'tool-author-01', content: 'Owned comment' });
 
-    const services: Services = {
+    const services = {
       projectService, boardService, columnService, cardService, commentService,
       documentService, agentService, eventService, kbService, roleService,
-    };
+    } as Services;
 
     const originalMode = config.auth.mode;
     (config.auth as any).mode = 'enforced';

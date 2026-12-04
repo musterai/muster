@@ -19,9 +19,10 @@ import { OPEN_AUTH_CONTEXT } from './shared/auth-context.js';
 import { ulid } from 'ulid';
 import { createAuthMiddleware } from './api/middleware/auth.js';
 import { createWellKnownRouter, canonicalMcpResource } from './api/routes/mcp-oauth.routes.js';
-import { corsMiddleware, securityHeadersMiddleware } from './api/middleware/security.js';
+import { corsMiddleware, openModeRequestGuard, securityHeadersMiddleware } from './api/middleware/security.js';
 import { createRateLimiter } from './api/middleware/generic-rate-limiter.js';
 import { createTransportRuntime } from './application/transport-runtime.js';
+import { bootstrapWorkspaceId as resolveBootstrapWorkspaceId } from './services/helpers/workspace-scope.helper.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,8 +72,7 @@ export async function startServer(options?: { db?: string }): Promise<void> {
   } = services;
 
   // Bootstrap: create default workspace and project if empty
-  const workspaces = await db.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-  if (workspaces.length === 0) {
+  if (!(await resolveBootstrapWorkspaceId(db))) {
     const wsId = ulid();
     const now = new Date().toISOString();
     await db.execute(
@@ -83,15 +83,17 @@ export async function startServer(options?: { db?: string }): Promise<void> {
   }
 
   // Seed preset roles into the default workspace and backfill agent roles
-  const wsRows = await db.query<{ id: string }>('SELECT id FROM workspace LIMIT 1');
-  if (wsRows.length > 0) {
-    const wsId = wsRows[0].id;
+  // Same deterministic choice (oldest, then id) the auth middleware and
+  // every other single-workspace lookup make — an unordered LIMIT 1 could
+  // seed roles into a different workspace than the one users are admitted to.
+  const bootstrapWorkspaceId = await resolveBootstrapWorkspaceId(db);
+  if (bootstrapWorkspaceId) {
+    const wsId = bootstrapWorkspaceId;
     const seeded = await roleService.seedPreset(wsId);
     const backfilled = await roleService.backfillAgentRoles(wsId);
     console.log(`Seeded ${seeded.length} preset roles; backfilled ${backfilled} agents`);
   }
 
-  const bootstrapWorkspaceId = wsRows[0]?.id;
   const bootstrapAuth = bootstrapWorkspaceId
     ? { ...OPEN_AUTH_CONTEXT, workspace_id: bootstrapWorkspaceId, is_workspace_member: true }
     : OPEN_AUTH_CONTEXT;
@@ -111,6 +113,7 @@ export async function startServer(options?: { db?: string }): Promise<void> {
   // the proxy IP/CIDR(s) that can reach this process; this keeps direct-client
   // X-Forwarded-* spoofing from changing protocol, host, or client IP.
   app.set('trust proxy', config.trustedProxies);
+  app.use(openModeRequestGuard);
   app.use(corsMiddleware);
   app.use(securityHeadersMiddleware);
   // Explicit, not the body-parser default — large enough for a real design

@@ -84,6 +84,7 @@ export const OPERATION_PERMISSIONS = {
   delete_card: 'card.delete',
   archive_card: 'card.archive',
   claim_card: 'card.claim',
+  release_claim: 'card.claim',
   assign_card: (args) => {
     // If the card_id is present and user is assigning themselves, allow assign_self
     // The row-level check in Layer 2 handles the "own cards only" rule for junior_engineer.
@@ -125,6 +126,7 @@ export const OPERATION_PERMISSIONS = {
   update_agent: 'agent.register',
   unregister_agent: 'agent.manage_others',
   heartbeat: WORKSPACE_READ,
+  my_work: WORKSPACE_READ,
   list_agents: WORKSPACE_READ,
 
   // ── KB Tools ──
@@ -142,8 +144,16 @@ export const OPERATION_PERMISSIONS = {
   add_gained_knowledge: 'kb.write',
   upsert_kb_entity: 'kb.write',
   update_gained_knowledge: 'kb.write',
+  confirm_knowledge: 'kb.write',
+  supersede_knowledge: 'kb.write',
+  add_knowledge_source: 'kb.write',
+  remove_knowledge_source: 'kb.write',
   update_kb_entity: 'kb.write',
   add_kb_relation: 'kb.write',
+  get_knowledge_health: 'kb.read',
+  merge_kb_entities: 'kb.write',
+  dismiss_duplicate: 'kb.write',
+  rename_kb_relation_label: 'kb.write',
 
   // ── Role Management Tools ──
   list_roles: WORKSPACE_READ,
@@ -270,6 +280,7 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   { method: 'PATCH', pattern: /^\/api\/v1\/cards\/[^/]+\/move$/, operation: 'move_card' },
   { method: 'DELETE', pattern: /^\/api\/v1\/cards\/[^/]+$/, operation: 'delete_card' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/claim$/, operation: 'claim_card' },
+  { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/release$/, operation: 'release_claim' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/assignees$/, operation: 'assign_card' },
   { method: 'DELETE', pattern: /^\/api\/v1\/cards\/[^/]+\/assignees\/[^/]+$/, operation: 'unassign_card' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/labels$/, operation: 'add_label' },
@@ -322,6 +333,7 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   // ── KB ──
   { method: 'GET', pattern: /^\/api\/v1\/kbs$/, operation: 'list_knowledge_bases' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/overview$/, operation: 'get_knowledge_overview' },
+  { method: 'GET', pattern: /^\/api\/v1\/kbs\/health$/, operation: 'get_knowledge_health' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/facts$/, operation: 'list_knowledge' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/entities$/, operation: 'list_kb_entities' },
   { method: 'GET', pattern: /^\/api\/v1\/kbs\/entity-context$/, operation: 'get_entity_context' },
@@ -334,8 +346,15 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/[^/]+\/unlink$/, operation: 'link_knowledge_base' },
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/entities$/, operation: 'upsert_kb_entity' },
   { method: 'PUT', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+$/, operation: 'update_kb_entity' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+\/merge$/, operation: 'merge_kb_entities' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+\/not-duplicate$/, operation: 'dismiss_duplicate' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/[^/]+\/relation-labels\/rename$/, operation: 'rename_kb_relation_label' },
   { method: 'DELETE', pattern: /^\/api\/v1\/kbs\/entities\/[^/]+$/, operation: 'update_kb_entity' },
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/facts$/, operation: 'add_gained_knowledge' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+\/confirm$/, operation: 'confirm_knowledge' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+\/supersede$/, operation: 'supersede_knowledge' },
+  { method: 'POST', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+\/sources$/, operation: 'add_knowledge_source' },
+  { method: 'DELETE', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+\/sources\/[^/]+$/, operation: 'remove_knowledge_source' },
   { method: 'PUT', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+$/, operation: 'update_gained_knowledge' },
   { method: 'DELETE', pattern: /^\/api\/v1\/kbs\/facts\/[^/]+$/, operation: 'update_gained_knowledge' },
   { method: 'POST', pattern: /^\/api\/v1\/kbs\/relations$/, operation: 'add_kb_relation' },
@@ -438,6 +457,20 @@ export function requirePermission(
   if (!auth.permissions.includes(required)) {
     throw new PermissionDeniedError(required, auth.role_name || null);
   }
+}
+
+/**
+ * Whether a caller could ever be allowed this tool, used to leave tools out
+ * of tools/list. Argument-dependent requirements stay listed: only a call
+ * can tell. Open mode lists everything.
+ */
+export function mayEverUseTool(toolName: string, auth: AuthContext): boolean {
+  if (config.auth.mode === 'open') return true;
+  const spec = TOOL_PERMISSIONS[toolName];
+  if (!spec || !auth.is_workspace_member) return false;
+  if (typeof spec === 'function') return true;
+  if (spec === WORKSPACE_READ || auth.permissions.includes('workspace.admin')) return true;
+  return auth.permissions.includes(spec);
 }
 
 /**

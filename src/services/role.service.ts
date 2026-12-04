@@ -6,9 +6,16 @@ import { Role, CreateRole, UpdateRole } from '../shared/types.js';
 import { PRESET_ROLES, validatePermissions } from '../shared/permissions.js';
 import { EventService } from './event.service.js';
 import { ValidationError } from '../shared/errors.js';
+import { assertPermissionsGrantable } from '../shared/permission-enforcer.js';
 import type { AuthContext } from '../shared/auth-context.js';
 import { OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
 import { assertResourceWorkspace, assertWorkspace } from './helpers/workspace-scope.helper.js';
+
+function samePermissionSet(a: string[], b: string[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every(permission => right.has(permission));
+}
 
 export class RoleService {
   constructor(
@@ -64,6 +71,8 @@ export class RoleService {
     const db = adapter;
     assertWorkspace(auth, data.workspace_id);
     validatePermissions(data.permissions);
+    // Nobody can create (or clone) a role with permissions they lack themselves.
+    assertPermissionsGrantable(auth, data.permissions);
     const id = ulid();
     const created_at = new Date().toISOString();
     await db.execute(
@@ -149,12 +158,33 @@ export class RoleService {
     const rank = data.rank ?? existing.rank;
     const permissions = data.permissions ?? existing.permissions;
 
-    if (data.permissions) validatePermissions(data.permissions);
+    if (data.permissions) {
+      validatePermissions(data.permissions);
+      assertPermissionsGrantable(auth, data.permissions);
+      // System (preset) roles have fixed permission sets, like they have a
+      // fixed existence (delete() refuses them).  The UI already renders
+      // their matrix read-only; without this check the API let anyone with
+      // role.manage empty the Owner role — and with it every owner's
+      // authority — in one call.  Customise a preset by cloning it.
+      if (existing.is_system && !samePermissionSet(existing.permissions, data.permissions)) {
+        throw new ValidationError(`System role "${existing.key}" has fixed permissions — clone it to customise`);
+      }
+    }
+
+    const adminsBefore = data.permissions ? await this.countActiveAdmins(existing.workspace_id, db) : 0;
 
     await db.execute(
       `UPDATE role SET name = ?, description = ?, permissions_json = ?, rank = ? WHERE id = ?`,
       [name, description, JSON.stringify(permissions), rank, id],
     );
+
+    // A custom role that grants workspace.admin can be edited, but never in
+    // a way that leaves the workspace with nobody who holds it.  Counted
+    // after the write, inside the same transaction, so the check sees the
+    // edited role exactly as it will be committed.
+    if (adminsBefore > 0 && await this.countActiveAdmins(existing.workspace_id, db) === 0) {
+      throw new ValidationError('This change would leave the workspace without any administrator — grant workspace.admin to another member first');
+    }
     return { ...existing, name, description, permissions, rank };
   }
 
@@ -229,6 +259,25 @@ export class RoleService {
     // Intersection
     const opSet = new Set(opRole.permissions);
     return agentRole.permissions.filter(p => opSet.has(p));
+  }
+
+  /** Active members whose role grants workspace.admin. */
+  private async countActiveAdmins(workspaceId: string, adapter: DatabaseAdapter): Promise<number> {
+    if (adapter.dialect === 'postgres') {
+      await adapter.query('SELECT user_id FROM workspace_member WHERE workspace_id = ? FOR UPDATE', [workspaceId]);
+    }
+    const rows = await adapter.query<{ permissions_json: string | string[] }>(
+      `SELECT r.permissions_json
+         FROM workspace_member wm
+         JOIN role r ON r.id = wm.role_id AND r.workspace_id = wm.workspace_id
+         JOIN app_user u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ? AND u.status = 'active'`,
+      [workspaceId],
+    );
+    return rows.filter(row => {
+      const permissions = typeof row.permissions_json === 'string' ? JSON.parse(row.permissions_json) : (row.permissions_json || []);
+      return Array.isArray(permissions) && permissions.includes('workspace.admin');
+    }).length;
   }
 
   private mapRow(row: any): Role {
