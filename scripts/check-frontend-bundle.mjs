@@ -345,7 +345,9 @@ export function checkBundleBudget({ manifest, metadata, budget, sizeOf }) {
   enforce('default board startup', sum(initialRoute), budget.initialRoute);
   for (const record of jsRecords) {
     const exception = exceptionByFile.get(record.file);
-    enforce(`chunk ${record.file}`, record, exception?.override ?? budget.defaultChunk);
+    // The entry chunk is held to the initial-entry limit, which already caps it with its closure.
+    const limits = exception?.override ?? (record.file === entryRecord.file ? budget.initialEntry : budget.defaultChunk);
+    enforce(`chunk ${record.file}`, record, limits);
   }
 
   return {

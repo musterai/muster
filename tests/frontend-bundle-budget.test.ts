@@ -137,6 +137,17 @@ describe('frontend bundle budget', () => {
     expect(checkBundleBudget(data).failures.join('\n')).toMatch(/exceeds/);
   });
 
+  it('holds the entry chunk to the initial-entry limit, and lazy chunks to the default', () => {
+    const data = fixture();
+    data.budget.initialEntry = { maxBytes: 200, maxGzipBytes: 200 };
+    const sizeOf = data.sizeOf;
+    data.sizeOf = (file: string) => (file === files.entry || file === files.agents ? { bytes: 150, gzipBytes: 150 } : sizeOf(file));
+    expect(checkBundleBudget(data).failures).toEqual([
+      expect.stringContaining(`chunk ${files.agents}: `),
+      expect.stringContaining(`chunk ${files.agents}: `),
+    ]);
+  });
+
   it('accepts fonts emitted as asset files from node_modules', () => {
     const data = fixture();
     const source = '../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';

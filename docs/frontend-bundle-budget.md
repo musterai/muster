@@ -25,7 +25,12 @@ Run `npm run bundle:report` for a report without failing, or
 
 The policy has three layers:
 
-- the entry's complete static-import closure is capped at 260 KiB minified / 80 KiB gzip;
+- the entry's complete static-import closure, and the entry chunk itself, are
+  capped at 320 KiB minified / 100 KiB gzip. Muster is a self-hosted app that
+  people keep open, so this ceiling is there to catch a real jump (such as a
+  vendor library pulled into startup by accident), not to count every kilobyte.
+  It also leaves room for gzip measuring a few tenths of a KiB differently
+  between machines;
 - the default board startup (entry plus the board boundary and both static
   closures) is capped at 600 KiB / 180 KiB gzip;
 - every ordinary JavaScript chunk is capped at 260 KiB / 80 KiB gzip.

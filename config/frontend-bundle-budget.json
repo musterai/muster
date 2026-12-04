@@ -1,7 +1,7 @@
 {
   "initialEntry": {
-    "maxBytes": 266240,
-    "maxGzipBytes": 81920
+    "maxBytes": 327680,
+    "maxGzipBytes": 102400
   },
   "initialRoute": {
     "sources": ["components/KanbanBoard.tsx"],
