@@ -161,6 +161,47 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).toContain('Answers for “stream”');
   });
 
+  it('reloads the answers table after knowledge is added', async () => {
+    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(api, 'listKnowledge')
+      .mockResolvedValueOnce({ items: [], page: { limit: 100, has_more: false, next_cursor: null } })
+      .mockResolvedValue({
+        items: [browseSummary('summary-new', 'Freshly added fact')],
+        page: { limit: 100, has_more: false, next_cursor: null },
+      });
+    const addFact = vi.spyOn(api, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(listKnowledge).toHaveBeenCalledTimes(1);
+    expect(gridCell(container, 'Freshly added fact')).toBeUndefined();
+
+    const addButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Add knowledge')!;
+    await act(async () => addButton.click());
+    const fill = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement;
+      const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    await act(async () => {
+      fill('add-knowledge-name', 'Freshly added fact');
+      fill('add-knowledge-content', 'Recorded from the UI.');
+    });
+    const form = document.getElementById('add-knowledge-name')!.closest('form')!;
+    await act(async () => form.requestSubmit());
+    await settle();
+    await settle();
+
+    expect(addFact).toHaveBeenCalledTimes(1);
+    expect(listKnowledge).toHaveBeenCalledTimes(2);
+    expect(gridCell(container, 'Freshly added fact')).toBeDefined();
+  });
+
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {
     const getKBs = vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
     const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockRejectedValue(new Error('empty search should not run'));

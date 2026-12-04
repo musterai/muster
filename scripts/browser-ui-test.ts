@@ -857,9 +857,10 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.keyboard.press('Escape');
     await editFactDialog.waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Close evidence' }).click();
-    await page.getByTitle('Open subject browser-node').click();
-    await page.getByRole('heading', { name: 'browser-node' }).waitFor();
-    await page.getByRole('button', { name: 'Show connections' }).click();
+    // Subjects live in their own table; a row opens that subject's connections.
+    await page.getByRole('group', { name: 'Knowledge table' }).getByRole('button', { name: /^Subjects/ }).click();
+    await page.getByRole('gridcell', { name: 'browser-node', exact: true }).click();
+    await page.getByRole('heading', { name: 'Connections for browser-node' }).waitFor();
     const graphCanvas = page.locator('.vis-network canvas').first();
     await graphCanvas.waitFor();
     await page.getByRole('heading', { name: 'Context entities and relations' }).waitFor();
@@ -983,7 +984,8 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       throw new Error(`Removed lazy-dialog trigger left stale focus/isolation: ${JSON.stringify(removedTriggerState)}`);
     }
     releaseCancelledChunk();
-    await cancelPage.unroute(shortcutsChunkPattern);
+    // Let the released handler finish its route.continue() before teardown.
+    await cancelPage.unrouteAll({ behavior: 'wait' });
     await cancelContext.close();
 
     // Invocation order, not chunk completion order, defines modal ownership.
@@ -1073,7 +1075,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       throw new Error('Pending dialog Escape leaked through to its resolved underlying dialog');
     }
     releaseOverlayShortcut();
-    await pendingOverResolvedPage.unroute(shortcutsChunkPattern);
+    await pendingOverResolvedPage.unrouteAll({ behavior: 'wait' });
     await pendingOverResolvedPage.keyboard.press('Escape');
     await resolvedAccount.waitFor({ state: 'detached' });
     const overlayCleanupState = await pendingOverResolvedPage.evaluate(() => {

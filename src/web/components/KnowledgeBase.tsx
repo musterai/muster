@@ -212,6 +212,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const [browseFactsTruncated, setBrowseFactsTruncated] = useState(false);
   const [browseFactsKey, setBrowseFactsKey] = useState(0);
   const browseFactsRequestRef = useRef(0);
+  // Bumped after a change (add, edit, delete) so the Answers table reloads
+  // along with the overview counts.
+  const [browseReloadKey, setBrowseReloadKey] = useState(0);
   const [factSummaries, setFactSummaries] = useState<KBFactBrowseSummary[]>([]);
   const [overview, setOverview] = useState<KBKnowledgeOverview | null>(null);
   const [entities, setEntities] = useState<KBEntitySummary[]>([]);
@@ -489,7 +492,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   // Explore snapshot, while entities/context/graph remain independent resources.
   /** `fresh` after a change: the cached overview's counts are out of date. */
   const refreshData = async ({ fresh = false }: { fresh?: boolean } = {}) => {
-    if (fresh) overviewCacheRef.current.clear();
+    if (fresh) {
+      overviewCacheRef.current.clear();
+      setBrowseReloadKey((key) => key + 1);
+    }
     const projectId = currentProject?.id;
     const projectScope = projectId || NO_PROJECT_SCOPE;
     if (selectedKbId === 'all' && loadedKbsForProject !== projectScope) return;
@@ -666,7 +672,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     if (showConnections || tableView !== 'facts' || readModelAvailableRef.current === false) return;
     const scope = selectedScope();
     if (scope) void loadBrowseFacts(scope, question);
-  }, [showConnections, tableView, question, selectedKbId, currentProject?.id, includeReplaced]);
+  }, [showConnections, tableView, question, selectedKbId, currentProject?.id, includeReplaced, browseReloadKey]);
 
   // Legacy servers do not expose a bounded overview/context read model. Keep
   // their graph request on-demand so opening Explore never pays for the
