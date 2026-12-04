@@ -41,6 +41,8 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
   {
     field: 'title',
     headerName: 'Title',
+    // The title heads each card in the narrow-screen card layout.
+    cardRole: 'title',
     width: 380,
     minWidth: 200,
     filter: 'text',
@@ -127,6 +129,8 @@ export default function CardListGrid({ cards, columns, agents, showBoard, boardI
         csvExport={CSV_EXPORT}
         columnChooser
         fitColumns
+        // Below 600px of grid width, rows become cards: no sideways scrolling on a phone.
+        cardLayout
         ariaLabel="Cards"
         noRowsMessage="No cards on this board yet."
       />

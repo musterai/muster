@@ -54,6 +54,9 @@ beforeEach(() => {
 
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
+  // @hello-pangea/dnd removes its live-region announcer in a setTimeout on
+  // unmount; let it run while the jsdom document still exists.
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   container?.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -278,6 +281,49 @@ describe('Kanban chrome controller', () => {
     expect(updateBoard).toHaveBeenCalledWith(board.id, 'Renamed board');
     expect(refresh).toHaveBeenCalledOnce();
     expect(latest!.state.isBoardSettingsOpen).toBe(false);
+  });
+
+  it('reorders lanes from board settings, and only on a real board', async () => {
+    const lanes: Column[] = [
+      columns[0],
+      { ...columns[0], id: 'doing', name: 'Doing', position: 'm' },
+      columns[1],
+    ];
+    const moveColumn = vi.fn();
+    let selectedBoardId = board.id;
+    const Harness = () => {
+      const chrome = useKanbanChromeController({
+        boards: [board], board, selectedBoardId, columns: lanes, cards,
+        onSelectBoard: vi.fn(), onOpenNewColumn: vi.fn(), onDeleteBoard: vi.fn(), onRefresh: vi.fn(), onEditColumn: vi.fn(),
+        canReorderColumns: selectedBoardId !== 'all', onMoveColumn: moveColumn,
+      });
+      return <>
+        <KanbanToolbar controller={{ ...chrome.toolbar, actions: { ...chrome.toolbar.actions, openCard: vi.fn() } }} />
+        {chrome.state.isBoardSettingsOpen && chrome.settings ? <BoardSettingsDialog controller={chrome.settings} /> : null}
+      </>;
+    };
+
+    await act(async () => root.render(<Harness />));
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Board settings"]')!.click());
+    const button = (label: string) => document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+    expect(button('Move To Do earlier').disabled).toBe(true);
+    expect(button('Move Done later').disabled).toBe(true);
+
+    await act(async () => button('Move Doing later').click());
+    // Between Done ('z') and the end of the board.
+    expect(moveColumn).toHaveBeenLastCalledWith('doing', expect.any(String));
+    expect(moveColumn.mock.lastCall![1] > 'z').toBe(true);
+    // Doing is now last, so focus moves from its disabled "later" arrow to "earlier".
+    expect(document.activeElement).toBe(button('Move Doing earlier'));
+
+    await act(async () => button('Move Doing earlier').click());
+    expect(moveColumn).toHaveBeenLastCalledWith('doing', expect.any(String));
+    expect(moveColumn.mock.lastCall![1] < 'a').toBe(true);
+
+    // The aggregate view's lanes merge several boards: no reorder controls.
+    selectedBoardId = 'all';
+    await act(async () => root.render(<Harness />));
+    expect(document.querySelector('[aria-label="Move Doing earlier"]')).toBeNull();
   });
 });
 

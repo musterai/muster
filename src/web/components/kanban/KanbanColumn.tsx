@@ -1,7 +1,7 @@
 import React from 'react';
-import { DraggableProvided, Droppable } from '@hello-pangea/dnd';
+import { Droppable } from '@hello-pangea/dnd';
 import { Card, Column } from '../../types.js';
-import { GripVertical, Plus, Edit2 } from 'lucide-react';
+import { Plus, Edit2 } from 'lucide-react';
 import { CardItem } from './CardItem.js';
 
 const DONE_LANE_PAGE_SIZE = 10;
@@ -16,7 +16,6 @@ interface KanbanColumnProps {
   focusedCardId: string | null;
   copiedKeyCardId: string | null;
   doneVisibleLimit?: number;
-  columnDragProvided?: DraggableProvided;
   droppableId?: string;
   highlightEpicId?: string | null;
   showBoardName?: boolean;
@@ -43,7 +42,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   focusedCardId,
   copiedKeyCardId,
   doneVisibleLimit = DONE_LANE_PAGE_SIZE,
-  columnDragProvided,
   droppableId,
   highlightEpicId,
   showBoardName = false,
@@ -67,8 +65,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
     <section
       id={`kanban-column-${column.id}`}
       aria-labelledby={`kanban-column-heading-${column.id}`}
-      ref={columnDragProvided?.innerRef}
-      {...columnDragProvided?.draggableProps}
       className={`w-72 sm:w-80 flex-shrink-0 flex flex-col ${maxHeightClass || 'max-h-full'} rounded-xl muster-well font-sans ${
         isExceededWip
           ? 'border-danger-500/50'
@@ -79,7 +75,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
     >
       {/* Column Header */}
       <div
-        className={`p-3.5 border-b flex items-center justify-between rounded-t-xl ${
+        className={`px-3 py-0.5 border-b flex items-center justify-between rounded-t-xl ${
           focusedColumnIdx === columnIndex
             ? 'bg-brand-950/40 border-brand-500/40'
             : isExceededWip
@@ -89,28 +85,18 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
             : 'border-muster-border muster-text-primary'
         }`}
       >
-        <div className="flex items-center space-x-2">
-          {columnDragProvided?.dragHandleProps && (
-            <span
-              {...columnDragProvided.dragHandleProps}
-              className="cursor-grab active:cursor-grabbing muster-text-muted hover:muster-text-primary -ml-1 flex-shrink-0"
-              title="Drag to reorder column"
-              aria-label={`Drag to reorder ${column.name} column`}
-            >
-              <GripVertical className="w-3.5 h-3.5" />
-            </span>
-          )}
-          <h3 id={`kanban-column-heading-${column.id}`} className="font-sans text-xs font-bold tracking-wide uppercase">{column.name}</h3>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-muster-surface-hover muster-text-secondary border border-muster-border">
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 id={`kanban-column-heading-${column.id}`} className="font-sans text-xs font-bold tracking-wide uppercase truncate">{column.name}</h3>
+          <span className="px-1.5 rounded-full text-[10px] leading-4 font-mono bg-muster-surface-hover muster-text-secondary border border-muster-border shrink-0">
             {columnCards.length}
           </span>
         </div>
 
-        <div className="flex items-center space-x-1.5">
+        <div className="flex items-center gap-0.5 shrink-0">
           {column.wip_limit !== null && (
             <span
               title="WIP limit"
-              className={`text-[10px] font-mono font-semibold ${
+              className={`mr-1 text-[10px] font-mono font-semibold ${
                 isExceededWip ? 'muster-text-danger' : isAtWipLimit ? 'muster-text-warning' : 'muster-text-muted'
               }`}
             >
@@ -121,18 +107,18 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
           {onOpenNewCardForm && (
             <button
               onClick={() => onOpenNewCardForm(column.id)}
-              className="muster-touch-target p-1 hover:bg-neutral-800 muster-text-muted hover:text-brand-400 rounded transition-colors cursor-pointer"
+              className="muster-btn muster-btn-icon muster-btn-ghost p-1"
               title="Add card to column"
               aria-label={`Add card to ${column.name}`}
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           )}
 
           {onEditColumnSettings && (
             <button
               onClick={() => onEditColumnSettings(column)}
-              className="muster-touch-target p-1 hover:bg-neutral-800 muster-text-muted hover:text-brand-400 rounded transition-colors cursor-pointer"
+              className="muster-btn muster-btn-icon muster-btn-ghost p-1"
               title="Edit column settings"
               aria-label={`Edit ${column.name} column settings`}
             >

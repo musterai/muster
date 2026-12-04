@@ -4,7 +4,9 @@
     "maxGzipBytes": 81920
   },
   "initialRoute": {
-    "sources": ["components/KanbanBoard.tsx"],
+    "sources": [
+      "components/KanbanBoard.tsx"
+    ],
     "maxBytes": 614400,
     "maxGzipBytes": 184320
   },
@@ -30,7 +32,30 @@
         "node_modules/vis-network/",
         "node_modules/vis-data/"
       ],
-      "allowedImporterFacades": ["components/KnowledgeConnections.tsx"]
+      "allowedImporterFacades": [
+        "components/KnowledgeConnections.tsx"
+      ]
+    },
+    "gridVendor": {
+      "chunkName": "vendor-grid",
+      "maxBytes": 307200,
+      "maxGzipBytes": 81920,
+      "reason": "The @stramien data grid (master-detail, card layout, filter panel, column menus) is loaded only with the table views: Knowledge answers and subjects, the board List view, the Activity log and the Audit log. Gzip stays inside the default chunk limit; only the minified size needs headroom.",
+      "allowedModulePrefixes": [
+        "node_modules/@stramien/core/",
+        "node_modules/@stramien/react/",
+        "components/grid/"
+      ],
+      "requiredModulePrefixes": [
+        "node_modules/@stramien/core/",
+        "node_modules/@stramien/react/"
+      ],
+      "allowedImporterFacades": [
+        "components/ActivityLogGrid.tsx",
+        "components/KnowledgeGrids.tsx",
+        "components/admin/AuditLogGrid.tsx",
+        "components/kanban/CardListGrid.tsx"
+      ]
     }
   }
 }

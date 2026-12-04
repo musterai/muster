@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertCircle, Plus, Settings, Trash2, X } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, Plus, Settings, Trash2, X } from 'lucide-react';
 import type { BoardSettingsController } from '../../hooks/useKanbanChromeController.js';
 import { AccessibleDialog } from '../AccessibleDialog.js';
 
@@ -8,8 +8,19 @@ interface BoardSettingsDialogProps {
 }
 
 export const BoardSettingsDialog: React.FC<BoardSettingsDialogProps> = ({ controller }) => {
-  const { board, boardNameInput, columns } = controller.model;
-  const { setBoardNameInput, rename, close, openNewColumn, editColumn, deleteBoard } = controller.actions;
+  const { board, boardNameInput, columns, canReorderColumns } = controller.model;
+  const { setBoardNameInput, rename, close, openNewColumn, editColumn, moveColumn, deleteBoard } = controller.actions;
+  const moveLane = (event: React.MouseEvent<HTMLButtonElement>, columnId: string, direction: -1 | 1) => {
+    const index = columns.findIndex((column) => column.id === columnId);
+    // At the new end of the list this button disables itself; keep keyboard
+    // focus in the row by moving it to the row's other arrow.
+    const reachesEnd = direction === -1 ? index - 1 === 0 : index + 1 === columns.length - 1;
+    const sibling = reachesEnd
+      ? event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-lane-move="${-direction}"]`)
+      : null;
+    moveColumn(columnId, direction);
+    sibling?.focus();
+  };
   const unclassifiedCount = board.unclassified_column_ids?.length ?? columns.filter((column) => !column.workflow_role).length;
   return (
   <AccessibleDialog onClose={close} titleId="board-settings-title" className="w-full max-w-md p-5 space-y-4 font-sans">
@@ -50,22 +61,50 @@ export const BoardSettingsDialog: React.FC<BoardSettingsDialogProps> = ({ contro
     <div className="border-t border-muster-border/60 pt-3 space-y-2">
       <div className="flex items-center justify-between gap-3">
         <label className="muster-label !mb-0">Workflow lanes</label>
-        <span className="text-[10px] muster-text-muted">Roles drive card automation</span>
+        <span className="text-[10px] muster-text-muted">{canReorderColumns ? 'Order is left to right on the board' : 'Roles drive card automation'}</span>
       </div>
       <div className="space-y-1.5" role="list" aria-label="Workflow lanes">
-        {columns.map((column) => (
+        {columns.map((column, index) => (
           <div key={column.id} role="listitem" className="muster-panel flex items-center justify-between gap-3 px-3 py-2">
             <div className="min-w-0">
               <p className="text-xs font-semibold muster-text-primary truncate">{column.name}</p>
               <p className="text-[10px] muster-text-muted">{column.workflow_role ? column.workflow_role : 'Needs a role'}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => { close(); editColumn(column); }}
-              className="muster-btn muster-btn-ghost text-[10px] px-2 py-1"
-            >
-              Edit role
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              {canReorderColumns && (
+                <>
+                  <button
+                    type="button"
+                    data-lane-move="-1"
+                    onClick={(event) => moveLane(event, column.id, -1)}
+                    disabled={index === 0}
+                    className="muster-btn muster-btn-icon muster-btn-ghost p-1"
+                    aria-label={`Move ${column.name} earlier`}
+                    title="Move earlier (left on the board)"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    data-lane-move="1"
+                    onClick={(event) => moveLane(event, column.id, 1)}
+                    disabled={index === columns.length - 1}
+                    className="muster-btn muster-btn-icon muster-btn-ghost p-1"
+                    aria-label={`Move ${column.name} later`}
+                    title="Move later (right on the board)"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => { close(); editColumn(column); }}
+                className="muster-btn muster-btn-ghost text-[10px] px-2 py-1"
+              >
+                Edit role
+              </button>
+            </div>
           </div>
         ))}
       </div>
