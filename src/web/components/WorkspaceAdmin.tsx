@@ -69,7 +69,7 @@ export const WorkspaceAdmin: React.FC<WorkspaceAdminProps> = ({ workspaceId, cur
         <div>
           <h2 className="text-lg font-sans font-bold muster-text-primary flex items-center">
             <ShieldCheck className="w-5 h-5 mr-2 muster-accent" />
-            Workspace Admin
+            Workspace settings
           </h2>
           <p className="text-xs font-sans muster-text-muted mt-0.5">
             Who is on this team, what they may do, and who is waiting to join

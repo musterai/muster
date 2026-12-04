@@ -103,7 +103,7 @@ export function AuditPayloadDetail({ data }: Pick<DetailCellRendererParams<Audit
 const getRowId = ({ data }: { data: AuditGridRow }) => data.id;
 
 export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }: AuditLogGridProps) {
-  const { theme } = useTheme();
+  const { resolvedMode } = useTheme();
   const apiRef = useRef<GridApi<AuditGridRow> | null>(null);
   // The array handed to the grid as rowData. It only changes on a reset;
   // appended pages go through applyTransaction instead (see resetKey).
@@ -138,7 +138,7 @@ export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }:
           apiRef.current = e.api;
         }}
         initialSortModel={INITIAL_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}

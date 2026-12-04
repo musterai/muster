@@ -302,15 +302,15 @@ async function assertRenderedAppearanceContrast(page: Page, accountDialog: Locat
   await page.evaluate('globalThis.__name = function (target) { return target; };');
   const modes: AppearanceMode[] = ['dark', 'light'];
   const matrix: Array<{ style: string; profile: string; mode: AppearanceMode; samples: Awaited<ReturnType<typeof measureRenderedContrast>>[] }> = [];
-  const appearanceTab = accountDialog.getByRole('tab', { name: 'Appearance & Theme' });
+  const appearanceTab = accountDialog.getByRole('tab', { name: 'Appearance' });
   const tokensTab = accountDialog.getByRole('tab', { name: 'API Tokens' });
   for (const style of THEME_STYLES) {
   for (const profile of COLOR_PROFILES) {
     for (const mode of modes) {
       await appearanceTab.click();
-      await accountDialog.getByRole('radio', { name: mode === 'dark' ? 'Dark Mode' : 'Light Mode', exact: true }).click();
+      await accountDialog.getByRole('radiogroup', { name: 'Appearance mode' }).getByRole('radio', { name: mode === 'dark' ? 'Dark' : 'Light', exact: true }).click();
       await accountDialog.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: new RegExp(`^${style.name}`) }).click();
-      const profileControl = accountDialog.getByRole('radio', { name: new RegExp(profile.name) });
+      const profileControl = accountDialog.getByRole('radiogroup', { name: 'Color profile' }).getByRole('radio', { name: profile.name, exact: true });
       await profileControl.click();
       await page.waitForFunction(({ style, profile, mode }) => {
         const root = document.documentElement;
@@ -445,7 +445,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
         await nameInput.fill('Browser UI Tester');
         const [identityResponse] = await Promise.all([
           page.waitForResponse((response) => response.url().endsWith('/api/v1/auth/local')),
-          page.getByRole('button', { name: 'Save / Switch Name', exact: true }).click(),
+          page.getByRole('button', { name: 'Use this name', exact: true }).click(),
         ]);
         if (!identityResponse.ok()) {
           throw new Error(`Local identity request failed (${identityResponse.status()}): ${await identityResponse.text()}`);
@@ -762,7 +762,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     if (initialTabStops.filter(({ tabIndex }: { tabIndex: number }) => tabIndex === 0).length !== 1) {
       throw new Error(`Account tablist does not have exactly one tab stop: ${JSON.stringify(initialTabStops)}`);
     }
-    const appearanceTab = accountDialog.getByRole('tab', { name: 'Appearance & Theme' });
+    const appearanceTab = accountDialog.getByRole('tab', { name: 'Appearance' });
     await appearanceTab.focus();
     await page.keyboard.press('ArrowRight');
     const arrowState = await accountDialog.getByRole('tab', { name: 'API Tokens' }).evaluate((tab: HTMLElement) => ({
@@ -805,28 +805,30 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await tokenCreatedDialog.waitFor({ state: 'detached' });
     await assertRenderedAppearanceContrast(page, accountDialog);
 
-    await accountDialog.getByRole('tab', { name: 'Workspace Admin' }).click();
-    await accountDialog.getByRole('button', { name: /^Roles \(/ }).click();
-    await accountDialog.getByRole('button', { name: 'New Role' }).click();
+    // Workspace administration is a page of its own, reached from the account dialog's footer.
+    await accountDialog.getByRole('button', { name: 'Workspace settings' }).click();
+    await accountDialog.waitFor({ state: 'detached' });
+    const adminView = page.locator('[data-lazy-view="workspace-admin"]');
+    await adminView.waitFor();
+    await adminView.getByRole('button', { name: /^Roles \(/ }).click();
+    await adminView.getByRole('button', { name: 'New Role' }).click();
     const roleDialog = await assertAccessibleDialog(page, 'New Role');
-    await assertNestedDialogIsolation(page, roleDialog);
-    await assertNoSeriousAxeViolations(page, 'nested role dialog');
+    await assertNoSeriousAxeViolations(page, 'role dialog');
     await page.keyboard.press('Escape');
     await roleDialog.waitFor({ state: 'detached' });
 
-    await accountDialog.getByRole('button', { name: /^Invitations \(/ }).click();
-    const invitationForm = accountDialog.locator('input[type="email"]').locator('xpath=ancestor::form');
+    await adminView.getByRole('button', { name: /^Invitations \(/ }).click();
+    const invitationForm = adminView.locator('input[type="email"]').locator('xpath=ancestor::form');
     await invitationForm.locator('input[type="email"]').fill('browser-invite@example.com');
     await invitationForm.locator('select').selectOption({ index: 1 });
     await invitationForm.getByRole('button', { name: 'Invite' }).click();
     const invitationDialog = await assertAccessibleDialog(page, 'Invitation Created');
-    await assertNestedDialogIsolation(page, invitationDialog);
-    await assertNoSeriousAxeViolations(page, 'nested invitation dialog');
+    await assertNoSeriousAxeViolations(page, 'invitation dialog');
     await page.keyboard.press('Escape');
     await invitationDialog.waitFor({ state: 'detached' });
-    if (!await accountDialog.isVisible()) throw new Error('Invitation Escape closed the parent account dialog');
-    await page.keyboard.press('Escape');
-    await accountDialog.waitFor({ state: 'detached' });
+    if (!await adminView.isVisible()) throw new Error('Invitation Escape left the workspace settings page');
+    await page.getByRole('button', { name: /Kanban Board/ }).first().click();
+    await page.locator('[data-lazy-view="kanban-board"]').waitFor();
 
     await page.getByRole('button', { name: /Knowledge Base/ }).click();
     await page.getByRole('button', { name: 'Manage' }).click();

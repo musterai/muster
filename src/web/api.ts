@@ -1,5 +1,6 @@
 // File: src/web/api.ts
 import { Project, Board, Column, Card, CardSummary, CardDetails, Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Agent, User, AuthMe, Role, Invitation, CreatedInvitation, DeviceGrantInfo, McpAuthorizeDetails, AuditRecord, Event, ProjectSummary, Label, KnowledgeBase, KBEntity, KBFact, KBFactSummary, KBRelation, EntityKnowledgeResult, KBGraphTree, CardLinkRelationType, CreateCardWorkLink, ApiToken, CreatedApiToken, Page, ColumnWorkflowRole, KBReadScopeInput, KBKnowledgeOverview, KBFactBrowseSummary, KBBrowseFilters, KBEntityListFilters, KBEntitySummary, KBEntityContext, KBEntityReference, KBEntityContextOptions, AddKBFactSource, KBKnowledgeHealth, KBEntityMergeResult } from './types.js';
+import type { UserPreferences } from '../shared/theme-preference.js';
 
 const API_BASE = '/api/v1';
 
@@ -217,6 +218,9 @@ export const api = {
   // Auth
   getMe: () => fetchJSON<AuthMe>('/auth/me'),
   logout: () => fetchJSON<{ message: string }>('/auth/logout', { method: 'POST' }),
+  /** The signed-in user's own name and/or UI preferences. */
+  updateMe: (changes: { display_name?: string; preferences?: UserPreferences }) =>
+    fetchJSON<{ user: AuthMe['user']; preferences: UserPreferences }>('/auth/me', { method: 'PATCH', body: JSON.stringify(changes) }),
   setLocalIdentity: (identity: string | { displayName?: string; userId?: string }) => {
     const body: Record<string, string> = {};
     if (typeof identity === 'string') {
@@ -225,7 +229,7 @@ export const api = {
       if (identity.displayName) body.display_name = identity.displayName;
       if (identity.userId) body.user_id = identity.userId;
     }
-    return fetchJSON<{ user: AuthMe['user'] }>('/auth/local', { method: 'POST', body: JSON.stringify(body) });
+    return fetchJSON<{ user: AuthMe['user']; preferences?: UserPreferences }>('/auth/local', { method: 'POST', body: JSON.stringify(body) });
   },
 
   // Users (workspace members — humans only)

@@ -34,48 +34,17 @@ export const THEME_STYLES: ThemeStyleMeta[] = [
 
 export interface ColorProfileMeta {
   id: ColorProfile;
+  /** Plain colour name: the swatch shows the colour, the name says it. */
   name: string;
   /** Literal hue for the swatch: it previews a profile rather than being themed by one. */
   accent: string;
-  description: string;
 }
 
 export const COLOR_PROFILES: ColorProfileMeta[] = [
-  {
-    id: 'blue',
-    name: 'Signal Blue',
-    accent: '#3b82f6',
-    description: 'Clear, familiar blue that stands apart from status colours',
-  },
-  {
-    id: 'slate',
-    name: 'Modern Slate',
-    accent: '#64748b',
-    description: 'Sleek neutral modern workplace',
-  },
-  {
-    id: 'cyber',
-    name: 'Tactical Cyber',
-    accent: '#06b6d4',
-    description: 'High-tech tactical mission control',
-  },
-  {
-    id: 'amber',
-    name: 'Amber Command',
-    accent: '#f59e0b',
-    description: 'Command console & priority alerts',
-  },
-  {
-    id: 'emerald',
-    name: 'Emerald Matrix',
-    accent: '#10b981',
-    description: 'System health & code execution',
-  },
-  {
-    id: 'violet',
-    name: 'Deep Space',
-    accent: '#8b5cf6',
-    description: 'Agent coordination suite',
-  },
+  { id: 'blue', name: 'Blue', accent: '#3b82f6' },
+  { id: 'slate', name: 'Slate', accent: '#64748b' },
+  { id: 'cyber', name: 'Cyan', accent: '#06b6d4' },
+  { id: 'amber', name: 'Amber', accent: '#f59e0b' },
+  { id: 'emerald', name: 'Emerald', accent: '#10b981' },
+  { id: 'violet', name: 'Violet', accent: '#8b5cf6' },
 ];
-

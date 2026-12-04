@@ -99,7 +99,7 @@ const rowId = (row: CardListRow) => row.id;
 const gridStyle = { height: '100%' };
 
 export default function CardListGrid({ cards, columns, agents, showBoard, boardId, onOpenCard }: CardListGridProps) {
-  const { theme } = useTheme();
+  const { resolvedMode } = useTheme();
   const rows = useMemo(
     () => cards.filter((card) => !card.archived).map((card) => toCardListRow(card, columns, agents)),
     [cards, columns, agents],
@@ -121,7 +121,7 @@ export default function CardListGrid({ cards, columns, agents, showBoard, boardI
         onGridReady={onGridReady}
         onRowClicked={({ data }) => onOpenCard(data.id)}
         initialSortModel={INITIAL_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}

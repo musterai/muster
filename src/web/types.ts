@@ -3,6 +3,7 @@
 // Types whose shape is identical on server and client come from the shared
 // definitions so they cannot drift. Everything below is either web-only or
 // a client view that intentionally differs from the server row type.
+import type { UserPreferences } from '../shared/theme-preference.js';
 import type {
   Card, CardAssignee, Label, DocumentSummary, CardWorkLink, LinkedCardSummary, KBFact, KBRelation, KBGraphNode, KBReadScopeSummary, KBFactBrowseSummary, KBEntityCandidate, KBEntityContextNode,
 } from '../shared/types.js';
@@ -242,6 +243,8 @@ export interface AuthMe {
   role: string | null;
   workspace: { id: string; name: string } | null;
   auth_mode: 'open' | 'enforced';
+  /** Saved UI preferences; absent from anonymous responses. */
+  preferences?: UserPreferences;
 }
 
 export interface Role {

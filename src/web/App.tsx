@@ -7,6 +7,7 @@ import { AppWorkspaceView } from './components/AppWorkspaceView.js';
 import { MobileBottomNav } from './components/MobileBottomNav.js';
 import { LazyBoundary } from './components/LazyBoundary.js';
 import { ThemeProvider } from './ThemeContext.js';
+import type { ThemePreference } from './theme.js';
 import {
   shouldAlertOnCompletion,
   completionAlert,
@@ -45,8 +46,7 @@ const ACTIVE_VIEW_TITLE: Record<TabType, string> = {
   docs: 'Design documents',
   activity: 'Activity log',
   kb: 'Knowledge base',
-  tokens: 'API tokens',
-  admin: 'Workspace administration',
+  admin: 'Workspace settings',
 };
 
 function updateLocation(
@@ -95,6 +95,8 @@ export const App: React.FC = () => {
   const [documents, setDocuments] = useState<Document[]>([]);
   const [events, setEvents] = useState<Event[]>([]);
   const [currentUser, setCurrentUser] = useState<AuthMe['user'] | null>(null);
+  // The theme saved on the account; ThemeProvider prefers it over local caches.
+  const [savedTheme, setSavedTheme] = useState<unknown>(null);
   const [authMode, setAuthMode] = useState<AuthMe['auth_mode'] | null>(null);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -557,6 +559,7 @@ export const App: React.FC = () => {
     api.getMe()
       .then((me) => {
         setCurrentUser(me.user);
+        setSavedTheme(me.preferences?.theme ?? null);
         setAuthMode(me.auth_mode);
         setWorkspaceId(me.workspace?.id || null);
       })
@@ -567,8 +570,26 @@ export const App: React.FC = () => {
   // involved. Every request already carries full trust in open mode, so this
   // just gives that trust a name (see POST /auth/local).
   const handleSetLocalIdentity = useCallback(async (identity: string | { displayName?: string; userId?: string }) => {
-    const { user } = await api.setLocalIdentity(identity);
+    const { user, preferences } = await api.setLocalIdentity(identity);
+    setSavedTheme(preferences?.theme ?? null);
     setCurrentUser(user);
+  }, []);
+
+  const handleRenameSelf = useCallback(async (displayName: string) => {
+    const { user } = await api.updateMe({ display_name: displayName });
+    setCurrentUser(user);
+  }, []);
+
+  // Not reflected back into savedTheme: a slow reply to an earlier click
+  // must not overwrite a newer choice already on screen.
+  const handleSaveTheme = useCallback((theme: ThemePreference) => api.updateMe({ preferences: { theme } }), []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await api.logout();
+    } finally {
+      window.location.assign('/');
+    }
   }, []);
 
   useEffect(() => {
@@ -822,7 +843,7 @@ export const App: React.FC = () => {
   } satisfies WorkspaceViewControllers);
 
   return (
-    <ThemeProvider userId={currentUser?.id ?? null}>
+    <ThemeProvider userId={currentUser?.id ?? null} savedTheme={savedTheme} onSaveTheme={handleSaveTheme}>
     <div className="h-screen flex flex-col muster-text-primary font-sans w-full overflow-hidden">
 
       {/* Platform Header */}
@@ -973,6 +994,12 @@ export const App: React.FC = () => {
             workspaceId={workspaceId}
             authMode={authMode}
             onSetLocalIdentity={handleSetLocalIdentity}
+            onRename={handleRenameSelf}
+            onSignOut={handleSignOut}
+            onOpenWorkspaceSettings={() => {
+              setShowUserAccountModal(false);
+              handleSelectTab('admin');
+            }}
             initialTab={userAccountInitialTab}
             onClose={() => setShowUserAccountModal(false)}
           />

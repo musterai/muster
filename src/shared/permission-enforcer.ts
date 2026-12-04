@@ -178,6 +178,8 @@ export const OPERATION_PERMISSIONS = {
   list_tokens: WORKSPACE_READ,
   create_token: WORKSPACE_READ,
   revoke_token: WORKSPACE_READ,
+  // Self-service: the route only ever changes the caller's own user row.
+  update_own_profile: WORKSPACE_READ,
   lookup_device_authorization: WORKSPACE_READ,
   // Device approval/denial is self-consent: the route derives the user and
   // workspace from the authenticated context and accepts no caller-selected
@@ -211,6 +213,7 @@ const REST_ONLY_OPERATIONS = new Set<OperationName>([
   'list_tokens',
   'create_token',
   'revoke_token',
+  'update_own_profile',
   'lookup_device_authorization',
   'approve_device_authorization',
   'deny_device_authorization',
@@ -368,6 +371,9 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   { method: 'GET', pattern: /^\/api\/v1\/tokens$/, operation: 'list_tokens' },
   { method: 'POST', pattern: /^\/api\/v1\/tokens$/, operation: 'create_token' },
   { method: 'DELETE', pattern: /^\/api\/v1\/tokens\/[^/]+$/, operation: 'revoke_token' },
+
+  // ── Own profile ──
+  { method: 'PATCH', pattern: /^\/api\/v1\/auth\/me$/, operation: 'update_own_profile' },
 
   // ── Device Authorization Grant (MUS-28) — device/code and token are exempted in permissionGuard; these three run as the signed-in approver ──
   { method: 'GET', pattern: /^\/api\/v1\/oauth\/device\/lookup$/, operation: 'lookup_device_authorization' },

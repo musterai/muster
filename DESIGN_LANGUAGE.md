@@ -89,9 +89,16 @@ that theme in the current mode.
 | `emerald` | Emerald | System health & code execution |
 | `violet` | Violet | Agent coordination |
 
-Preference is per human operator, persisted at `muster_user_theme_<user_id>` as
-`{ profile, mode, style }`, each chosen independently. Older `{ profile, mode }`
-saves load with the default style.
+Preference is per human operator, stored on their account
+(`app_user.preferences.theme`, read from `GET /auth/me`, saved with
+`PATCH /auth/me`) as `{ profile, mode, style }`, each chosen independently, so
+it follows them to every browser. `mode` is `system`, `dark` or `light`;
+`system` follows the OS and switches live. Dark stays the default.
+`muster_user_theme_<user_id>` caches it per browser (and seeds an account that
+has none yet, once); `muster_theme_device` holds what this browser last applied
+and is read by `public/theme-boot.js` before first paint, so there is no dark
+flash for light-mode users. Older `{ profile, mode }` saves load with the
+default style.
 
 `slate` used to be the default. Its accent is grey, so primary actions,
 selection and focus were indistinguishable from neutral chrome; that was a

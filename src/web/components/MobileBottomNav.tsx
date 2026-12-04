@@ -1,7 +1,7 @@
 import React from 'react';
 import { Bot, Layout, FileText, Database, Activity } from 'lucide-react';
 
-type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'tokens' | 'admin';
+type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'admin';
 
 interface MobileBottomNavProps {
   activeTab: TabId;

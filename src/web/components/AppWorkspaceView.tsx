@@ -15,7 +15,6 @@ const KanbanBoard = lazy(() => import('./KanbanBoard.js').then((module) => ({ de
 const DocumentVault = lazy(() => import('./DocumentVault.js').then((module) => ({ default: module.DocumentVault })));
 const TacticalTerminal = lazy(() => import('./TacticalTerminal.js').then((module) => ({ default: module.TacticalTerminal })));
 const KnowledgeBaseView = lazy(() => import('./KnowledgeBase.js').then((module) => ({ default: module.KnowledgeBaseView })));
-const TokensView = lazy(() => import('./TokensView.js').then((module) => ({ default: module.TokensView })));
 const WorkspaceAdmin = lazy(() => import('./WorkspaceAdmin.js').then((module) => ({ default: module.WorkspaceAdmin })));
 
 const BoardWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion }) => {
@@ -133,16 +132,6 @@ export const AppWorkspaceView: React.FC = React.memo(() => {
       {activeTab === 'docs' && <DocumentWorkspaceView focusVersion={viewFocusVersion} />}
       {activeTab === 'kb' && <KnowledgeWorkspaceView focusVersion={viewFocusVersion} />}
       {activeTab === 'activity' && <ActivityWorkspaceView focusVersion={viewFocusVersion} />}
-      {activeTab === 'tokens' && (
-        <LazyBoundary label="API Tokens" resetKey="tokens">
-          <LazyViewRegion label="API Tokens" focusVersion={viewFocusVersion}>
-            <div className="muster-panel p-6 max-w-4xl mx-auto my-8 space-y-4">
-              <h2 className="text-sm font-bold muster-text-primary">API Tokens Management</h2>
-              <TokensView />
-            </div>
-          </LazyViewRegion>
-        </LazyBoundary>
-      )}
       {activeTab === 'admin' && <AdminWorkspaceView focusVersion={viewFocusVersion} />}
     </main>
   );

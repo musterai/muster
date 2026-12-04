@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Project, ProjectSummary, AuthMe } from '../types.js';
 import { Bot, Layout, FileText, Activity, Plus, FolderPlus, Layers, Database, UserPlus, Trash2, Edit2, KeyRound, ShieldCheck, UserCircle, HelpCircle, Bell, BellRing, BellOff } from 'lucide-react';
-import { PrincipalChip } from './PrincipalChip.js';
+import { UserAvatar } from './UserAvatar.js';
 
-type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'tokens' | 'admin';
+type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'admin';
 
 interface HeaderProps {
   projects: Project[];
@@ -23,7 +23,7 @@ interface HeaderProps {
   currentUser?: AuthMe['user'] | null;
   authMode?: AuthMe['auth_mode'] | null;
   onSetLocalIdentity?: (identity: string | { displayName?: string; userId?: string }) => Promise<void>;
-  onOpenUserAccount?: (tab?: 'appearance' | 'tokens' | 'admin' | 'profile') => void;
+  onOpenUserAccount?: (tab?: 'appearance' | 'tokens' | 'profile') => void;
   onOpenShortcutsHelp?: () => void;
   /** MUS-45: browser-notification permission for card-completion alerts. */
   notificationState?: 'granted' | 'denied' | 'default' | 'unsupported';
@@ -236,10 +236,15 @@ export const Header: React.FC<HeaderProps> = ({
             {currentUser ? (
               <button
                 onClick={() => onOpenUserAccount?.('appearance')}
-                className="muster-touch-target inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-muster-surface-hover border border-muster-border/60 text-xs font-sans font-semibold cursor-pointer transition-colors"
-                title="Account Settings & Appearance"
+                className="muster-touch-target inline-flex items-center justify-center gap-2 md:justify-start md:pl-1.5 md:pr-2.5 rounded-md hover:bg-muster-surface-hover border border-muster-border/60 cursor-pointer transition-colors"
+                title={`Account settings — ${currentUser.display_name}`}
+                aria-label={`Account settings for ${currentUser.display_name}`}
               >
-                <PrincipalChip name={currentUser.display_name} kind="user" />
+                <UserAvatar name={currentUser.display_name} />
+                {/* Phones get the avatar alone; the header is too narrow for a name. */}
+                <span className="hidden md:inline max-w-[10rem] truncate text-xs font-semibold muster-text-primary">
+                  {currentUser.display_name}
+                </span>
               </button>
             ) : authMode === 'open' && onSetLocalIdentity ? (
               <button

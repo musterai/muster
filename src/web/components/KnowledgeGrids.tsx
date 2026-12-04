@@ -140,7 +140,7 @@ export interface KnowledgeFactsGridProps {
 }
 
 export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, onOpenFact, onRowsNearEnd }: KnowledgeFactsGridProps) {
-  const { theme } = useTheme();
+  const { resolvedMode } = useTheme();
   const rows = useCachedRows(facts, toFactRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts]);
@@ -155,7 +155,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, o
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const fact = byIdMap.get(data.id); if (fact) onOpenFact(fact); }}
         initialSortModel={ranked ? NO_SORT : FACT_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
         globalSearch={{ placeholder: 'Search answers…', showResultCount: true }}
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
@@ -178,7 +178,7 @@ export interface KnowledgeEntitiesGridProps {
 }
 
 export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntity }: KnowledgeEntitiesGridProps) {
-  const { theme } = useTheme();
+  const { resolvedMode } = useTheme();
   const rows = useCachedRows(entities, toEntityRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(entities.map((entity) => [entity.id, entity])), [entities]);
@@ -193,7 +193,7 @@ export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntit
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const entity = byIdMap.get(data.id); if (entity) onOpenEntity(entity); }}
         initialSortModel={ENTITY_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
         globalSearch={{ placeholder: 'Search subjects…', showResultCount: true }}
         csvExport={{ fileName: 'muster-subjects.csv' }}

@@ -118,7 +118,7 @@ export function ActivityPayloadDetail({ data }: Pick<DetailCellRendererParams<Ac
 }
 
 export default function ActivityLogGrid({ rows, resetKey, loading, onRowsNearEnd }: ActivityLogGridProps) {
-  const { theme } = useTheme();
+  const { resolvedMode } = useTheme();
   const { rowData, onGridReady } = useSyncedRowData(rows, rowId, resetKey);
   return (
     <div className="muster-grid flex-1 min-h-0">
@@ -130,7 +130,7 @@ export default function ActivityLogGrid({ rows, resetKey, loading, onRowsNearEnd
         getRowId={getRowId}
         onGridReady={onGridReady}
         initialSortModel={INITIAL_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
