@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Document, DocumentVersion } from '../types.js';
 import { FileText, Edit3, History, CheckCircle, Clock, Save, Plus, X, ArrowLeft, User, Trash2 } from 'lucide-react';
 import { renderMarkdown } from '../markdown.js';
+import { MarkdownEditor } from './markdown-editor/MarkdownEditor.js';
 import { api } from '../api.js';
 
 interface DocumentVaultProps {
@@ -395,12 +396,14 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="muster-label">Markdown Body</label>
-                      <textarea
-                        rows={16}
+                      <span id="document-body-label" className="muster-label">Body</span>
+                      <MarkdownEditor
                         value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
-                        className="muster-input font-sans p-3 leading-relaxed"
+                        onChange={setEditContent}
+                        label="Body"
+                        labelledBy="document-body-label"
+                        minHeight="20rem"
+                        maxHeight="65vh"
                       />
                     </div>
                   </div>

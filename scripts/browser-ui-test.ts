@@ -582,7 +582,8 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     const cardForm = page.locator('form').filter({ hasText: 'Task Title' });
     await cardForm.locator('input[type="text"]').fill('Implement Playwright E2E UI Tests');
     await cardForm.locator('select').nth(1).selectOption('high');
-    await cardForm.locator('textarea').fill('Verify DOM interaction and full feature parity.');
+    // The markdown editor (CodeMirror, or its textarea stand-in while loading) is found by name.
+    await cardForm.getByRole('textbox', { name: 'Description', exact: true }).fill('Verify DOM interaction and full feature parity.');
     await cardForm.locator('button[type="submit"]').click();
     await page.waitForSelector('h4:has-text("Implement Playwright E2E UI Tests")');
     console.log('  ✓ Card rendered on board with HIGH priority badge.');
@@ -620,7 +621,8 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     }
 
     // Add comment
-    const authorSelect = page.locator('form:has(textarea[placeholder*="Add comment"]) select');
+    const commentEditor = page.getByRole('textbox', { name: 'Comment', exact: true });
+    const authorSelect = page.locator('form').filter({ has: commentEditor }).locator('select');
     if (await authorSelect.isVisible()) {
       const firstValidOption = authorSelect.locator('option:not([value=""])').first();
       if (await firstValidOption.count() > 0) {
@@ -628,13 +630,13 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
         if (val) await authorSelect.selectOption(val);
       }
     }
-    await page.fill('textarea[placeholder*="Add comment"]', 'Verified browser UI functionality.');
+    await commentEditor.fill('Verified browser UI functionality.');
     await page.click('button[type="submit"]:has-text("Comment")');
     await page.waitForSelector('text=Verified browser UI functionality.');
     console.log('  ✓ Comment posted and rendered in modal.');
 
     await page.getByRole('button', { name: 'Edit comment' }).click();
-    await page.locator('textarea:not([placeholder])').fill('Edited browser UI functionality.');
+    await page.getByRole('textbox', { name: 'Edit your comment', exact: true }).fill('Edited browser UI functionality.');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForSelector('text=Edited browser UI functionality.');
     await page.waitForSelector('text=Verified browser UI functionality.', { state: 'detached' });
@@ -694,7 +696,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await assertNoSeriousAxeViolations(page, 'create document dialog');
 
     await page.fill('input[placeholder*="Architecture Overview"]', 'Frontend UI Architecture & E2E Verification');
-    await page.fill('textarea', '# Frontend Specification\n\n- React 19 SPA\n- Lucide Icons\n- Tailwind CSS');
+    await page.getByRole('dialog').getByRole('textbox', { name: 'Content', exact: true }).fill('# Frontend Specification\n\n- React 19 SPA\n- Lucide Icons\n- Tailwind CSS');
     await page.click('button[type="submit"]:has-text("Create Document")');
     await page.waitForSelector('h2:has-text("Frontend UI Architecture & E2E Verification")');
     const documentDeepLink = page.url();
@@ -1245,6 +1247,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
         'header button:visible', 'header select:visible', 'nav[aria-label="Mobile navigation bar"] button:visible',
         '.muster-card-action:visible', '.muster-card-move:visible', '.muster-touch-target:visible',
         '.muster-account-tab:visible', '.muster-card-detail-target:visible',
+        '.muster-md-tool:visible', '.muster-md-mode:visible',
       ].join(',')).evaluateAll((elements: HTMLElement[]) => elements
         .map((element) => ({
           label: element.getAttribute('aria-label') || element.title || element.textContent?.trim(),

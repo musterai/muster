@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Card,
   CardDetails,
@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { PrincipalChip } from '../PrincipalChip.js';
 import { renderMarkdown } from '../../markdown.js';
+import { MarkdownEditor, preloadMarkdownEditor } from '../markdown-editor/MarkdownEditor.js';
 import { CardRelationSection } from './CardRelationSection.js';
 import { WorkLinkSection } from './WorkLinkSection.js';
 import { PRIORITY_BADGE_CLASSES } from '../../utils/card-helpers.js';
@@ -162,6 +163,11 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
     if (!linkDocumentId) return;
     if (await onLinkDocument(linkDocumentId)) setLinkDocumentId('');
   };
+
+  const commentFormRef = useRef<HTMLFormElement>(null);
+  const editCommentFormRef = useRef<HTMLFormElement>(null);
+  // Fetch the editor while the drawer opens, so it is there before anyone types.
+  useEffect(() => { preloadMarkdownEditor(); }, []);
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -360,13 +366,15 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
               </label>
 
               <div>
-                <label className="muster-label">Description (Markdown)</label>
-                <textarea
-                  rows={5}
+                <span id="card-description-label" className="muster-label">Description</span>
+                <MarkdownEditor
                   value={editCardDescription}
-                  onChange={(e) => setEditCardDescription(e.target.value)}
+                  onChange={setEditCardDescription}
+                  label="Description"
+                  labelledBy="card-description-label"
                   placeholder="Task description (markdown supported)..."
-                  className="w-full bg-muster-base border border-muster-border muster-text-primary font-sans text-xs rounded p-2.5 focus:border-brand-500 focus:outline-none resize-y"
+                  minHeight="7rem"
+                  maxHeight="20rem"
                 />
               </div>
 
@@ -628,19 +636,24 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                         <form
                           onSubmit={async (e) => {
                             e.preventDefault();
+                            // Ctrl/Cmd+Enter submits without the Save button's disabled check.
+                            if (!editingCommentText.trim() || savingCommentId === c.id) return;
                             setSavingCommentId(c.id);
                             const saved = await onUpdateComment(c.id, editingCommentText);
                             if (saved) setEditingCommentId(null);
                             setSavingCommentId(null);
                           }}
                           className="space-y-2"
+                          ref={editCommentFormRef}
                         >
-                          <textarea
+                          <MarkdownEditor
                             autoFocus
-                            rows={3}
+                            compact
                             value={editingCommentText}
-                            onChange={(e) => setEditingCommentText(e.target.value)}
-                            className="muster-input text-xs p-3 leading-relaxed w-full resize-y"
+                            onChange={setEditingCommentText}
+                            label="Edit your comment"
+                            minHeight="4.5rem"
+                            onSubmit={() => editCommentFormRef.current?.requestSubmit()}
                           />
                           <div className="flex justify-end gap-2">
                             <button
@@ -669,7 +682,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                   ))}
                 </div>
 
-                <form onSubmit={handleCommentSubmit} className="flex flex-col space-y-2">
+                <form ref={commentFormRef} onSubmit={handleCommentSubmit} className="flex flex-col space-y-2">
                   {currentUser ? (
                     <div className="flex items-center space-x-1.5 text-[11px] muster-text-muted">
                       <span>Commenting as</span>
@@ -696,14 +709,20 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                       </select>
                     </div>
                   )}
-                  <div className="flex space-x-2 items-start">
-                    <textarea
-                      rows={2}
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Add comment (Markdown supported)..."
-                      className="muster-input text-xs p-3 leading-relaxed flex-1 resize-y"
-                    />
+                  <MarkdownEditor
+                    compact
+                    value={commentText}
+                    onChange={setCommentText}
+                    label="Comment"
+                    placeholder="Add comment (Markdown supported)..."
+                    minHeight="3.5rem"
+                    maxHeight="14rem"
+                    onSubmit={() => commentFormRef.current?.requestSubmit()}
+                  />
+                  <div className="flex items-center justify-end gap-3">
+                    <span className="hidden sm:inline text-[11px] muster-text-muted">
+                      {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter to post
+                    </span>
                     <button
                       type="submit"
                       disabled={!commentText.trim() || (!currentUser && !selectedAuthorId)}

@@ -83,6 +83,19 @@ export default defineConfig({
           if (graphPackages.some((packagePath) => id.includes(packagePath))) {
             return 'vendor-graph';
           }
+          // CodeMirror and the markdown parser: loaded only when a markdown
+          // editor opens (components/markdown-editor/CodeMirrorEditor.tsx).
+          const editorPackages = [
+            '/node_modules/@codemirror/',
+            '/node_modules/@lezer/',
+            '/node_modules/@marijn/',
+            '/node_modules/style-mod/',
+            '/node_modules/w3c-keyname/',
+            '/node_modules/crelt/',
+          ];
+          if (editorPackages.some((packagePath) => id.includes(packagePath))) {
+            return 'vendor-editor';
+          }
         },
       },
     },

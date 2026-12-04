@@ -31,6 +31,25 @@
         "node_modules/vis-data/"
       ],
       "allowedImporterFacades": ["components/KnowledgeConnections.tsx"]
+    },
+    "editorVendor": {
+      "chunkName": "vendor-editor",
+      "maxBytes": 358400,
+      "maxGzipBytes": 122880,
+      "reason": "CodeMirror 6 and the Lezer markdown parser behind the markdown editor. Loaded only when a document, card description or comment editor opens; the field is a plain textarea until then.",
+      "allowedModulePrefixes": [
+        "node_modules/@codemirror/",
+        "node_modules/@lezer/",
+        "node_modules/@marijn/",
+        "node_modules/style-mod/",
+        "node_modules/w3c-keyname/",
+        "node_modules/crelt/"
+      ],
+      "requiredModulePrefixes": [
+        "node_modules/@codemirror/",
+        "node_modules/@lezer/"
+      ],
+      "allowedImporterFacades": ["components/markdown-editor/CodeMirrorEditor.tsx"]
     }
   }
 }
