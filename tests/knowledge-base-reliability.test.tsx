@@ -2,7 +2,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../src/web/api.js';
+import { knowledgeApi } from '../src/web/knowledge-api.js';
 import { KnowledgeBaseView } from '../src/web/components/KnowledgeBase.js';
 import type { KBEntityContext, KBEntitySummary, KBFact, KBFactBrowseSummary, KBGraphTree, KBKnowledgeOverview, KnowledgeBase, Project } from '../src/web/types.js';
 
@@ -36,7 +36,7 @@ const fact = (id: string, kb_id: string, title: string): KBFact => ({
 });
 
 // Typed as the API client's own return type, which is narrower than KBGraphTree.
-const graph = (kb_id: string, id: string): Awaited<ReturnType<typeof api.getGraphTree>> => ({
+const graph = (kb_id: string, id: string): Awaited<ReturnType<typeof knowledgeApi.getGraphTree>> => ({
   nodes: [{ id, kb_id, name: id, type: 'server', identifier: null, fact_count: 1 }],
   links: [], page: { limit: 100, has_more: false, next_cursor: null },
 });
@@ -121,14 +121,14 @@ const gridCell = (container: HTMLElement, text: string) =>
 
 describe('KnowledgeBaseView reliability', () => {
   it('opens on a table of every answer and caches the overview while searching', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const getKnowledgeOverview = vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    const listKnowledge = vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const getKnowledgeOverview = vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [browseSummary('summary-1', 'Fast stream fact')],
       page: { limit: 24, has_more: true, next_cursor: 'next' },
     });
-    const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockRejectedValue(new Error('legacy search should not run'));
-    const getGraphTree = vi.spyOn(api, 'getGraphTree');
+    const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockRejectedValue(new Error('legacy search should not run'));
+    const getGraphTree = vi.spyOn(knowledgeApi, 'getGraphTree');
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -162,15 +162,15 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('reloads the answers table after knowledge is added', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    const listKnowledge = vi.spyOn(api, 'listKnowledge')
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge')
       .mockResolvedValueOnce({ items: [], page: { limit: 100, has_more: false, next_cursor: null } })
       .mockResolvedValue({
         items: [browseSummary('summary-new', 'Freshly added fact')],
         page: { limit: 100, has_more: false, next_cursor: null },
       });
-    const addFact = vi.spyOn(api, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
+    const addFact = vi.spyOn(knowledgeApi, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -203,12 +203,12 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {
-    const getKBs = vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockRejectedValue(new Error('empty search should not run'));
-    const getKBFacts = vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => [
+    const getKBs = vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockRejectedValue(new Error('empty search should not run'));
+    const getKBFacts = vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => [
       kbId === kbA.id ? fact('fact-a', kbA.id, 'Alpha fact') : fact('fact-b', kbB.id, 'Bravo fact'),
     ]);
-    const getGraphTree = vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
+    const getGraphTree = vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -228,13 +228,13 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('ignores a superseded scope response after switching knowledge bases', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
 
     let raceMode = false;
     const alpha = deferred<KBFact[]>();
     const bravo = deferred<KBFact[]>();
-    vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => {
+    vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => {
       if (raceMode && kbId === kbA.id) return alpha.promise;
       if (raceMode && kbId === kbB.id) return bravo.promise;
       return [kbId === kbA.id ? fact('fact-a', kbA.id, 'Alpha fact') : fact('fact-b', kbB.id, 'Bravo fact')];
@@ -269,15 +269,15 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('restores the aggregate browse result when search is cleared', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const getKBFacts = vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => [
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const getKBFacts = vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => [
       fact(`browse-${kbId}`, kbId, 'Unfiltered browse fact'),
     ]);
-    const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockResolvedValue({
+    const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockResolvedValue({
       facts: [fact('searched', kbA.id, 'Search-only fact')],
       entities: [],
     });
-    vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
+    vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -312,12 +312,12 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('keeps successful facts and graph data visible when one scoped request fails', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const getGraphTree = vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const getGraphTree = vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => {
       if (kbId === kbB.id) throw new Error('Bravo graph unavailable');
       return graph(kbA.id, 'node-alpha');
     });
-    vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => {
+    vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => {
       if (kbId === kbB.id) throw new Error('Bravo facts unavailable');
       return [fact('fact-a', kbA.id, 'Alpha fact survives')];
     });
@@ -335,9 +335,9 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('opens subjects from the table and loads optional connections on demand', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [browseSummary('summary-1', 'Answer with a subject')],
       page: { limit: 24, has_more: false, next_cursor: null },
     });
@@ -370,11 +370,11 @@ describe('KnowledgeBaseView reliability', () => {
         expandable_entity_ids: [],
       },
     };
-    const listKnowledgeEntities = vi.spyOn(api, 'listKnowledgeEntities').mockResolvedValue({
+    const listKnowledgeEntities = vi.spyOn(knowledgeApi, 'listKnowledgeEntities').mockResolvedValue({
       items: [subject],
       page: { limit: 100, has_more: false, next_cursor: null },
     });
-    const getEntityContext = vi.spyOn(api, 'getEntityContext').mockResolvedValue(context);
+    const getEntityContext = vi.spyOn(knowledgeApi, 'getEntityContext').mockResolvedValue(context);
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -421,9 +421,9 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('clears the subjects spinner even when an entity context load starts meanwhile', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [], page: { limit: 24, has_more: false, next_cursor: null },
     });
     const subject: KBEntitySummary = {
@@ -431,9 +431,9 @@ describe('KnowledgeBaseView reliability', () => {
       knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1,
       incoming_relation_count: 0, outgoing_relation_count: 0, created_at: '', updated_at: '',
     };
-    const entities = deferred<Awaited<ReturnType<typeof api.listKnowledgeEntities>>>();
-    vi.spyOn(api, 'listKnowledgeEntities').mockReturnValue(entities.promise);
-    const getEntityContext = vi.spyOn(api, 'getEntityContext').mockReturnValue(new Promise(() => {}));
+    const entities = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledgeEntities>>>();
+    vi.spyOn(knowledgeApi, 'listKnowledgeEntities').mockReturnValue(entities.promise);
+    const getEntityContext = vi.spyOn(knowledgeApi, 'getEntityContext').mockReturnValue(new Promise(() => {}));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -466,9 +466,9 @@ describe('KnowledgeBaseView reliability', () => {
 
   it('shows one table with the ask box: no ledger, no Browse toggle, no second set of filters', async () => {
     window.history.replaceState({}, '', window.location.pathname);
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    const listKnowledge = vi.spyOn(api, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
       options.cursor === 'page-2'
         ? { items: [browseSummary('f-2', 'Second page answer')], page: { limit: 100, has_more: false, next_cursor: null } }
         : { items: [browseSummary('f-1', 'First page answer')], page: { limit: 100, has_more: true, next_cursor: 'page-2' } }

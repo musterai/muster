@@ -15,7 +15,7 @@ import {
   KBReadScopeInput,
   Project
 } from '../types.js';
-import { api } from '../api.js';
+import { knowledgeApi } from '../knowledge-api.js';
 import { KnowledgeFactTrust } from './KnowledgeFactTrust.js';
 import { isKbEntityKind, kindForType, kindLabel, KB_ENTITY_KINDS, type KbEntityKind } from '../../shared/kb-taxonomy.js';
 import { AccessibleDialog } from './AccessibleDialog.js';
@@ -323,7 +323,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     try {
       setKbsLoading(true);
       setKbsError(null);
-      const list = await api.getKBs(projectId, controller.signal);
+      const list = await knowledgeApi.getKBs(projectId, controller.signal);
       if (requestId !== kbRequestRef.current || controller.signal.aborted) return;
       setKbs(list);
       setLoadedKbsForProject(projectScope);
@@ -359,7 +359,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         const all: KBEntitySummary[] = [];
         let cursor: string | undefined;
         do {
-          const response = await api.listKnowledgeEntities(scope, {}, cursor ? { cursor, limit: 100 } : { limit: 100 }, activeSignal);
+          const response = await knowledgeApi.listKnowledgeEntities(scope, {}, cursor ? { cursor, limit: 100 } : { limit: 100 }, activeSignal);
           if (requestId !== entitiesRequestRef.current || activeSignal.aborted) return;
           readModelAvailableRef.current = true;
           const before = all.length;
@@ -421,14 +421,14 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     setContextError(null);
     try {
       if (readModelAvailableRef.current !== false) {
-        const nextContext = await api.getEntityContext(scope, { entity_id: entityId }, { depth, max_nodes: 50, max_edges: 200, fact_limit: 50 }, controller.signal);
+        const nextContext = await knowledgeApi.getEntityContext(scope, { entity_id: entityId }, { depth, max_nodes: 50, max_edges: 200, fact_limit: 50 }, controller.signal);
         if (requestId !== contextRequestRef.current || controller.signal.aborted) return;
         readModelAvailableRef.current = true;
         setContext(nextContext);
         setGraphTree(contextAsGraph(nextContext));
         return;
       }
-      const legacy = await api.getEntityKnowledge(entityId, kbId, controller.signal);
+      const legacy = await knowledgeApi.getEntityKnowledge(entityId, kbId, controller.signal);
       if (requestId !== contextRequestRef.current || controller.signal.aborted) return;
       setSelectedEntity(legacy);
     } catch (error) {
@@ -436,7 +436,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       if (isReadModelUnavailable(error)) {
         readModelAvailableRef.current = false;
         try {
-          const legacy = await api.getEntityKnowledge(entityId, kbId, controller.signal);
+          const legacy = await knowledgeApi.getEntityKnowledge(entityId, kbId, controller.signal);
           if (requestId === contextRequestRef.current && !controller.signal.aborted) setSelectedEntity(legacy);
         } catch (legacyError) {
           if (!isAbortError(legacyError) && requestId === contextRequestRef.current) setContextError(getErrorMessage(legacyError, 'Entity context could not be loaded.'));
@@ -463,7 +463,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     try {
       do {
         const filters = { ...(question ? { q: question } : {}), ...(includeReplaced ? { status: 'all' as const } : {}) };
-        const page = await api.listKnowledge(scope, filters, cursor ? { cursor, limit: BROWSE_PAGE_SIZE } : { limit: BROWSE_PAGE_SIZE });
+        const page = await knowledgeApi.listKnowledge(scope, filters, cursor ? { cursor, limit: BROWSE_PAGE_SIZE } : { limit: BROWSE_PAGE_SIZE });
         if (!isCurrent()) return;
         const before = all.length;
         for (const fact of page.items) {
@@ -529,7 +529,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       try {
         // The answers themselves load into the table (loadBrowseFacts); this
         // snapshot is the overview behind the counts and the Answers tab.
-        const readOverview = cachedOverview || await api.getKnowledgeOverview(scope, { facet_limit: 20 }, controller.signal);
+        const readOverview = cachedOverview || await knowledgeApi.getKnowledgeOverview(scope, { facet_limit: 20 }, controller.signal);
         if (!isCurrent()) return;
         readModelAvailableRef.current = true;
         if (!cachedOverview && scopeCacheKey) overviewCacheRef.current.set(scopeCacheKey, readOverview);
@@ -554,7 +554,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       try {
         if (search) {
           if (kbIdFilter || scopedKbs.length === 0) {
-            const result = await api.searchKnowledge(search, kbIdFilter, kbIdFilter ? undefined : projectId, controller.signal);
+            const result = await knowledgeApi.searchKnowledge(search, kbIdFilter, kbIdFilter ? undefined : projectId, controller.signal);
             if (isCurrent()) {
               setFacts(result.facts);
               setFactSummaries(result.facts.map((fact) => ({
@@ -567,7 +567,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
             }
             return;
           }
-          const results = await Promise.allSettled(scopedKbs.map((kb) => api.searchKnowledge(search, kb.id, undefined, controller.signal)));
+          const results = await Promise.allSettled(scopedKbs.map((kb) => knowledgeApi.searchKnowledge(search, kb.id, undefined, controller.signal)));
           if (!isCurrent()) return;
           const successfulFacts = uniqueFacts(results.flatMap((result) => result.status === 'fulfilled' ? result.value.facts : []));
           const failures = results.filter((result) => result.status === 'rejected' && !isAbortError(result.reason));
@@ -583,7 +583,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           return;
         }
         if (kbIdFilter) {
-          const list = await api.getKBFacts(kbIdFilter, controller.signal);
+          const list = await knowledgeApi.getKBFacts(kbIdFilter, controller.signal);
           if (isCurrent()) {
             setFacts(list);
             setFactSummaries(list.map((fact) => ({
@@ -596,7 +596,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           }
           return;
         }
-        const results = await Promise.allSettled(scopedKbs.map((kb) => api.getKBFacts(kb.id, controller.signal)));
+        const results = await Promise.allSettled(scopedKbs.map((kb) => knowledgeApi.getKBFacts(kb.id, controller.signal)));
         if (!isCurrent()) return;
         const successfulFacts = uniqueFacts(results.flatMap((result) => result.status === 'fulfilled' ? result.value : []));
         const failures = results.filter((result) => result.status === 'rejected' && !isAbortError(result.reason));
@@ -620,14 +620,14 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       if (viewMode !== 'graph') return;
       try {
         let trees: KBGraphTree[] = [];
-        if (kbIdFilter) trees = [await api.getGraphTree(kbIdFilter, undefined, controller.signal)];
+        if (kbIdFilter) trees = [await knowledgeApi.getGraphTree(kbIdFilter, undefined, controller.signal)];
         else if (scopedKbs.length) {
-          const results = await Promise.allSettled(scopedKbs.map((kb) => api.getGraphTree(kb.id, undefined, controller.signal)));
+          const results = await Promise.allSettled(scopedKbs.map((kb) => knowledgeApi.getGraphTree(kb.id, undefined, controller.signal)));
           if (!isCurrent()) return;
           trees = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
           const failures = results.filter((result) => result.status === 'rejected' && !isAbortError(result.reason));
           if (failures.length) setGraphError(`${failures.length} knowledge base${failures.length === 1 ? '' : 's'} graph${failures.length === 1 ? '' : 's'} could not be loaded.`);
-        } else if (projectId) trees = [await api.getGraphTree(undefined, projectId, controller.signal)];
+        } else if (projectId) trees = [await knowledgeApi.getGraphTree(undefined, projectId, controller.signal)];
         if (!isCurrent()) return;
         const first = trees[0];
         setGraphTree(first ? { nodes: trees.flatMap((tree) => tree.nodes), links: trees.flatMap((tree) => tree.links), page: first.page } : EMPTY_GRAPH_TREE);
@@ -715,7 +715,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     e.preventDefault();
     if (!newKbName.trim()) return;
     try {
-      const created = await api.createKB({
+      const created = await knowledgeApi.createKB({
         name: newKbName,
         description: newKbDesc,
         is_global: newKbIsGlobal,
@@ -737,7 +737,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     if (!targetKbId || !newFactTitle.trim() || !newFactContent.trim()) return;
 
     try {
-      await api.addFact({
+      await knowledgeApi.addFact({
         kb_id: targetKbId,
         title: newFactTitle,
         content: newFactContent,
@@ -752,7 +752,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       setNewFactEntityIdent('');
       await refreshData({ fresh: true });
       if (selectedEntity) {
-        const updated = await api.getEntityKnowledge(selectedEntity.entity.id, selectedEntity.entity.kb_id);
+        const updated = await knowledgeApi.getEntityKnowledge(selectedEntity.entity.id, selectedEntity.entity.kb_id);
         setSelectedEntity(updated);
       }
     } catch (err) {
@@ -784,7 +784,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     if (!editingFact) return;
 
     try {
-      await api.updateFact(editingFact.id, {
+      await knowledgeApi.updateFact(editingFact.id, {
         title: editFactTitle,
         content: editFactContent,
         category: editFactCategory,
@@ -802,7 +802,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const handleDeleteFact = async (factId: string) => {
     if (!confirm('Are you sure you want to delete this gained knowledge fact?')) return;
     try {
-      await api.deleteFact(factId);
+      await knowledgeApi.deleteFact(factId);
       await refreshData({ fresh: true });
     } catch (err) {
       console.error('Failed to delete fact:', err);
@@ -823,7 +823,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     if (!editingEntity) return;
 
     try {
-      await api.updateEntity(editingEntity.id, {
+      await knowledgeApi.updateEntity(editingEntity.id, {
         name: editEntityName,
         type: editEntityType,
         kind: editEntityKind || kindForType(editEntityType),
@@ -865,7 +865,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     const requestId = ++selectedFactRequestRef.current;
     updateKnowledgeUrl({ factId: summary.id }, false);
     try {
-      const detail = await api.getKBFact(summary.id);
+      const detail = await knowledgeApi.getKBFact(summary.id);
       if (requestId !== selectedFactRequestRef.current) return;
       setFacts((current) => {
         const rest = current.filter((fact) => fact.id !== detail.id);
@@ -914,7 +914,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     if (!sourceEntity || !relTargetEntityId) return;
 
     try {
-      await api.addRelation({
+      await knowledgeApi.addRelation({
         kb_id: sourceEntity.kb_id,
         source_entity_id: sourceEntity.id,
         target_entity_id: relTargetEntityId,
@@ -924,7 +924,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       setShowAddRelationModal(false);
       setRelDesc('');
       if (selectedEntity) {
-        const updated = await api.getEntityKnowledge(sourceEntity.id, sourceEntity.kb_id);
+        const updated = await knowledgeApi.getEntityKnowledge(sourceEntity.id, sourceEntity.kb_id);
         setSelectedEntity(updated);
       } else {
         await loadContextData(sourceEntity.id, sourceEntity.kb_id, context?.depth || 1);
@@ -1079,7 +1079,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     const known = (browseFacts ?? displayedFactSummaries).find((item) => item.id === id);
     if (known) return handleSelectFact(known);
     try {
-      const fact = await api.getKBFact(id);
+      const fact = await knowledgeApi.getKBFact(id);
       await handleSelectFact(factAsSummary(fact, kbs));
     } catch (error) {
       setFactDetailError(getErrorMessage(error, 'That answer could not be loaded.'));

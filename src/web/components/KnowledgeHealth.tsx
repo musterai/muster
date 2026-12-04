@@ -7,7 +7,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, CircleAlert, GitMerge, Link2, Tag, Trash2 } from 'lucide-react';
-import { api } from '../api.js';
+import { knowledgeApi } from '../knowledge-api.js';
 import { KB_ENTITY_KINDS, kindLabel, type KbEntityKind } from '../../shared/kb-taxonomy.js';
 import type { KBHealthEntityRef, KBKnowledgeHealth, KBReadScopeInput } from '../types.js';
 
@@ -64,7 +64,7 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
     setLoading(true);
     setError(null);
     try {
-      setHealth(await api.getKnowledgeHealth(scope, { limit: HEALTH_LIST_LIMIT }, signal));
+      setHealth(await knowledgeApi.getKnowledgeHealth(scope, { limit: HEALTH_LIST_LIMIT }, signal));
     } catch (err) {
       if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : 'Health could not be loaded.');
@@ -146,12 +146,12 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
                   return (
                     <span role="group" aria-label="Confirm merge" className="flex flex-wrap items-center gap-2">
                       <span className="muster-text-secondary">Merge {merge.name} into {keep.name}? This cannot be undone.</span>
-                      <button type="button" className="muster-btn muster-btn-primary text-xs" disabled={busy !== null} onClick={() => void act(key, () => api.mergeEntities(keep.id, merge.id))}>Merge</button>
+                      <button type="button" className="muster-btn muster-btn-primary text-xs" disabled={busy !== null} onClick={() => void act(key, () => knowledgeApi.mergeEntities(keep.id, merge.id))}>Merge</button>
                       <button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => setConfirming(null)}>Cancel</button>
                     </span>
                   );
                 })()}
-                {!confirming?.startsWith(key) && <button type="button" className="muster-btn muster-btn-ghost text-xs" aria-label={`${a.name} and ${b.name} are not a duplicate`} disabled={busy !== null} onClick={() => void act(key, () => api.dismissDuplicate(a.id, b.id))}>Not a duplicate</button>}
+                {!confirming?.startsWith(key) && <button type="button" className="muster-btn muster-btn-ghost text-xs" aria-label={`${a.name} and ${b.name} are not a duplicate`} disabled={busy !== null} onClick={() => void act(key, () => knowledgeApi.dismissDuplicate(a.id, b.id))}>Not a duplicate</button>}
               </div>
             </li>
           );
@@ -165,7 +165,7 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
             <div className="min-w-0"><button type="button" className="font-semibold muster-text-primary hover:underline" onClick={() => onOpenFact(fact.id)}>{fact.title}</button><KbTag show={showKnowledgeBase} name={fact.knowledge_base.name} /></div>
             <div className="flex shrink-0 flex-wrap gap-2">
               {suggestions.map((entity) => (
-                <button key={entity.id} type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy !== null} onClick={() => void act(`attach:${fact.id}`, () => api.updateFact(fact.id, { entity_id: entity.id }))}>
+                <button key={entity.id} type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy !== null} onClick={() => void act(`attach:${fact.id}`, () => knowledgeApi.updateFact(fact.id, { entity_id: entity.id }))}>
                   <Link2 className="h-3.5 w-3.5" />Attach to {entity.name}
                 </button>
               ))}
@@ -198,7 +198,7 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
                   <option value="">Choose a kind</option>
                   {KB_ENTITY_KINDS.filter((kind) => kind !== 'other').map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}
                 </select>
-                <button type="button" className="muster-btn muster-btn-secondary text-xs" aria-label={`Save the kind of ${entity.name}`} disabled={!chosen || busy !== null} onClick={() => void act(`kind:${entity.id}`, () => api.updateEntity(entity.id, { kind: chosen }))}><Tag className="h-3.5 w-3.5" />Save</button>
+                <button type="button" className="muster-btn muster-btn-secondary text-xs" aria-label={`Save the kind of ${entity.name}`} disabled={!chosen || busy !== null} onClick={() => void act(`kind:${entity.id}`, () => knowledgeApi.updateEntity(entity.id, { kind: chosen }))}><Tag className="h-3.5 w-3.5" />Save</button>
               </div>
             </li>
           );
@@ -215,7 +215,7 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
               {confirming === key ? (
                 <span role="group" aria-label="Confirm removal" className="flex flex-wrap items-center gap-2">
                   <span className="muster-text-secondary">Remove {entity.name}?</span>
-                  <button type="button" className="muster-btn muster-btn-danger-soft text-xs" disabled={busy !== null} onClick={() => void act(key, () => api.deleteEntity(entity.id))}>Remove</button>
+                  <button type="button" className="muster-btn muster-btn-danger-soft text-xs" disabled={busy !== null} onClick={() => void act(key, () => knowledgeApi.deleteEntity(entity.id))}>Remove</button>
                   <button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => setConfirming(null)}>Cancel</button>
                 </span>
               ) : (
@@ -243,7 +243,7 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
                 return confirming === key ? (
                   <span key={item.label} role="group" aria-label="Confirm rename" className="flex flex-wrap items-center gap-2">
                     <span className="muster-text-secondary">Rename {item.count === 1 ? 'the connection' : `all ${item.count} connections`} labelled “{item.label}” to “{group.suggested_label}”? This cannot be undone.</span>
-                    <button type="button" className="muster-btn muster-btn-primary text-xs" disabled={busy !== null} onClick={() => void act(key, () => api.renameRelationLabel(group.knowledge_base.id, item.label, group.suggested_label))}>Rename</button>
+                    <button type="button" className="muster-btn muster-btn-primary text-xs" disabled={busy !== null} onClick={() => void act(key, () => knowledgeApi.renameRelationLabel(group.knowledge_base.id, item.label, group.suggested_label))}>Rename</button>
                     <button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => setConfirming(null)}>Cancel</button>
                   </span>
                 ) : (

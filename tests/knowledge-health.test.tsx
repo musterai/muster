@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   deleteEntity: vi.fn(),
   renameRelationLabel: vi.fn(),
 }));
-vi.mock('../src/web/api.js', () => ({ api: mocks, ApiError: class ApiError extends Error {} }));
+vi.mock('../src/web/knowledge-api.js', () => ({ knowledgeApi: mocks }));
 
 import { KnowledgeHealth, healthProblemCount } from '../src/web/components/KnowledgeHealth.js';
 
