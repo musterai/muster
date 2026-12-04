@@ -158,7 +158,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
 
       {/* Main View (Stretches 100% height!) */}
       {documents.length === 0 ? (
-        <div className="text-center py-16 bg-muster-surface rounded-lg tactical-border">
+        <div className="text-center py-16 muster-panel">
           <FileText className="w-12 h-12 muster-text-faint mx-auto mb-3" />
           <h3 className="text-sm muster-text-secondary font-semibold">No Design Documents</h3>
           <p className="text-xs text-neutral-500 max-w-sm mx-auto mt-1 mb-4">
@@ -175,7 +175,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
         <div className="flex-1 grid grid-cols-1 md:grid-cols-4 gap-4 min-h-0 h-full overflow-hidden">
           
           {/* Document Tree Sidebar */}
-          <div className={`md:col-span-1 bg-muster-surface rounded-lg p-4 tactical-border flex flex-col h-full min-h-0 overflow-y-auto space-y-2 ${
+          <div className={`md:col-span-1 muster-panel p-4 flex flex-col h-full min-h-0 overflow-y-auto space-y-2 ${
             showMobileDetail ? 'hidden md:flex' : 'flex'
           }`}>
             <h3 className="flex-none text-xs font-bold muster-text-muted uppercase mb-3 tracking-wider">
@@ -207,7 +207,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
           </div>
 
           {/* Document Reader / Editor */}
-          <div className={`md:col-span-3 bg-muster-surface rounded-lg p-4 sm:p-6 tactical-border flex flex-col h-full min-h-0 overflow-y-auto ${
+          <div className={`md:col-span-3 muster-panel p-4 sm:p-6 flex flex-col h-full min-h-0 overflow-y-auto ${
             showMobileDetail ? 'flex' : 'hidden md:flex'
           }`}>
 

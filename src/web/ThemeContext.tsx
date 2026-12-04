@@ -4,6 +4,8 @@ import {
   ThemePreference,
   ColorProfile,
   AppearanceMode,
+  ThemeStyle,
+  DEFAULT_THEME,
   loadThemeForUser,
   saveThemeForUser,
   applyTheme,
@@ -13,13 +15,15 @@ interface ThemeContextValue {
   theme: ThemePreference;
   setProfile: (profile: ColorProfile) => void;
   setMode: (mode: AppearanceMode) => void;
+  setStyle: (style: ThemeStyle) => void;
   toggleMode: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: { profile: 'slate', mode: 'dark' },
+  theme: DEFAULT_THEME,
   setProfile: () => {},
   setMode: () => {},
+  setStyle: () => {},
   toggleMode: () => {},
 });
 
@@ -58,12 +62,16 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ userId, children }
     updateTheme({ ...theme, mode });
   }, [theme, updateTheme]);
 
+  const setStyle = useCallback((style: ThemeStyle) => {
+    updateTheme({ ...theme, style });
+  }, [theme, updateTheme]);
+
   const toggleMode = useCallback(() => {
     updateTheme({ ...theme, mode: theme.mode === 'dark' ? 'light' : 'dark' });
   }, [theme, updateTheme]);
 
   return (
-    <ThemeContext.Provider value={{ theme, setProfile, setMode, toggleMode }}>
+    <ThemeContext.Provider value={{ theme, setProfile, setMode, setStyle, toggleMode }}>
       {children}
     </ThemeContext.Provider>
   );

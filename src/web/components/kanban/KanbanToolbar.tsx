@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, ChevronDown, Layers, Layout, List, Settings } from 'lucide-react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Layers, Layout, List, Settings } from 'lucide-react';
 import type { KanbanToolbarController } from '../../hooks/useKanbanChromeController.js';
 import { CardSearch } from '../CardSearch.js';
 
@@ -19,7 +19,7 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({ controller }) => {
             <select
               value={selectedBoardId || board.id}
               onChange={(event) => event.target.value === '__NEW_BOARD__' ? openNewBoard?.() : selectBoard(event.target.value)}
-              className="muster-input muster-touch-target text-sm sm:text-base font-bold py-1 pl-2 pr-7 bg-transparent hover:bg-muster-surface-hover border-transparent hover:border-muster-border rounded-lg cursor-pointer font-sans muster-text-primary focus:ring-1 focus:ring-brand-500 appearance-none max-w-[160px] xs:max-w-[220px] sm:max-w-[340px] truncate"
+              className="muster-input muster-touch-target text-sm sm:text-base font-bold py-1 pl-2 w-auto bg-transparent hover:bg-muster-surface-hover border-transparent hover:border-muster-border rounded-lg cursor-pointer font-sans muster-text-primary focus:ring-1 focus:ring-brand-500 max-w-[160px] xs:max-w-[220px] sm:max-w-[340px] truncate"
               aria-label="Select board"
             >
               <option value="all" className="bg-muster-surface text-xs font-bold py-1 muster-accent">🌐 All Boards (All Cards)</option>
@@ -30,7 +30,6 @@ export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({ controller }) => {
                 <option value="__NEW_BOARD__" className="bg-muster-surface text-xs font-semibold py-1 muster-accent font-bold">+ Create New Board...</option>
               )}
             </select>
-            <ChevronDown className="w-4 h-4 muster-text-muted absolute right-1.5 pointer-events-none" />
           </div>
           {board.id !== 'all' && (
             <button

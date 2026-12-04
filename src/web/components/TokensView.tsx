@@ -116,7 +116,7 @@ export const TokensView: React.FC = () => {
       {loading ? (
         <div className="text-center py-16 muster-text-muted text-sm">Loading tokens…</div>
       ) : tokens.length === 0 ? (
-        <div className="text-center py-16 bg-muster-surface rounded-lg tactical-border">
+        <div className="text-center py-16 muster-panel">
           <KeyRound className="w-12 h-12 muster-text-faint mx-auto mb-3" />
           <h3 className="text-sm font-sans muster-text-secondary font-semibold">No Tokens Yet</h3>
           <p className="text-xs font-sans text-neutral-500 max-w-sm mx-auto mt-1 mb-4">

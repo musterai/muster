@@ -50,32 +50,62 @@ Three things worth internalising:
   them to the `--color-*` aliases instead would make any opacity modifier
   silently emit nothing.
 
-The active theme is set on `<html>`:
+The active theme is set on `<html>` along three independent axes:
 
 ```html
-<html class="dark|light" data-profile="slate|cyber|amber|emerald|violet">
+<html class="dark|light"
+      data-theme="layered|graphite|paper|glass"
+      data-profile="blue|slate|cyber|amber|emerald|violet">
 ```
 
-Specificity is deliberate: `html.light` (0,1,1) outranks `[data-profile]`
-(0,1,0), and `html.light[data-profile='x']` (0,2,1) outranks both.
+- **Mode** (`dark` / `light`) inverts the ramps.
+- **Theme** (`data-theme`) picks the neutral ramp and the elevation roles
+  (§3a): how page, chrome, lanes, cards and overlays are layered.
+- **Profile** (`data-profile`) picks the accent hue.
+
+Specificity is deliberate: `html.light` (0,1,1) outranks `[data-profile]` and
+`[data-theme]` (0,1,0), and `html.light[data-*='x']` (0,2,1) outranks both.
+Light theme blocks are also written as `html.light [data-theme='x']` so a
+nested element carrying `data-theme` (the theme picker's previews) renders
+that theme in the current mode.
+
+### Themes
+
+| Theme | Character |
+| :-- | :-- |
+| `layered` (default) | Cool blue-slate. Lanes recede, cards lift, chrome is distinct. |
+| `graphite` | Neutral zinc, close to the original Muster look, with the same elevation. |
+| `paper` | Warm stone: espresso in dark, parchment in light. |
+| `glass` | Frosted translucent chrome, lanes and panels over a colour wash. |
 
 ### Colour profiles
 
 | Profile | Brand hue | Identity |
 | :-- | :-- | :-- |
-| `slate` (default) | Slate | Neutral modern tactical workplace |
+| `blue` (default) | Blue | Clear, familiar accent that stands apart from status colours |
+| `slate` | Slate | Neutral modern tactical workplace |
 | `cyber` | Cyan | High-tech tactical mission control |
 | `amber` | Amber | Command console & priority alerts |
 | `emerald` | Emerald | System health & code execution |
 | `violet` | Violet | Agent coordination |
 
-Preference is per human operator, persisted at `muster_user_theme_<user_id>`, with
-colour profile and light/dark chosen independently.
+Preference is per human operator, persisted at `muster_user_theme_<user_id>` as
+`{ profile, mode, style }`, each chosen independently. Older `{ profile, mode }`
+saves load with the default style.
+
+`slate` used to be the default. Its accent is grey, so primary actions,
+selection and focus were indistinguishable from neutral chrome; that was a
+large part of why the UI read as one flat palette. New operators now start on
+`blue`; anyone who saved `slate` keeps it. (A short-lived `indigo` default
+was dropped: purple as the main colour was not wanted. Saves holding it fall
+back to `blue`.)
 
 Two known consequences of profile theming, accepted deliberately:
 
 - Under the `amber` and `emerald` profiles the brand hue coincides with the
-  `warning` / `success` hue. Status is still distinguishable by placement and
+  `warning` / `success` hue, and under `cyber` it sits close to the sky
+  `info` hue. (`info` is sky rather than blue precisely so it stays clear of
+  the default `blue` accent.) Status is still distinguishable by placement and
   iconography, not by hue alone.
 - The violet dark ramp is shifted one step lighter from `400` up, because
   violet at equal ramp steps is too dark to carry near-black text on a solid
@@ -106,6 +136,44 @@ Use these in inline styles and in new CSS. Never a literal hex.
 | `--color-danger` / `-solid` / `-subtle` / `-border` | Destructive, failed |
 | `--color-info` / `-subtle` / `-border` | Neutral informational |
 | `--color-scrim` | Modal backdrop (dark in both modes, by design) |
+
+### 3a. Elevation roles
+
+A board needs more layers than "page" and "panel". Each role is an `R G B`
+triplet (`--surface-<role>`) plus an alpha (`--alpha-<role>`), set per theme
+and mode, and exposed as `--color-surface-<role>`:
+
+| Role | Class | Use for |
+| :-- | :-- | :-- |
+| canvas | `body` | Page background (with `--canvas-image`) |
+| chrome | `muster-chrome` | Header and mobile nav bars |
+| well | `muster-well` | Recessed lanes that hold cards: board columns, swimlanes |
+| card | `muster-card` | A work item sitting on a well |
+| panel | `muster-panel` | Standalone content panels on the canvas |
+| overlay | `muster-dialog` | Dialogs and popovers |
+
+Rules of thumb:
+
+- **Wells recede, cards lift.** In dark themes the card is clearly lighter
+  than its well; in light themes the well is darker than the canvas and cards
+  are white. Never put a card colour on a lane or vice versa.
+- **The app shell has no background of its own.** `body` paints the canvas,
+  so the glass wash shows through. Do not add `bg-muster-base` to full-page
+  containers.
+- **Priority is the card's one loud signal.** `muster-card` reads
+  `data-priority`; `critical` and `high` get a coloured left edge
+  (`--priority-critical`, `--priority-high`). Medium and low stay quiet.
+- **Glass comes from the tokens, not the call site.** The glass theme lowers
+  the role alphas and sets `--surface-blur`; only chrome and overlays apply
+  it. Never add `backdrop-filter` to a well, card or panel: it makes the
+  element the containing block for `position: fixed` descendants, which
+  breaks drag previews that are lifted inside a lane.
+  `prefers-reduced-transparency` and browsers without `backdrop-filter` get
+  solid surfaces. Glow strength in the canvas wash is capped by contrast:
+  muted text on a card must clear 4.5:1 with the brightest glow behind it.
+- Raw utilities like `bg-muster-surface` stay opaque in every theme. That is
+  deliberate: popovers, `<option>` lists and graph overlays must not turn
+  translucent. Use a role class when a surface should follow the theme.
 
 Each has a matching utility: `muster-text-primary`, `muster-text-muted`, `muster-accent`,
 `muster-text-{success,warning,danger,info}`, `bg-muster-surface`, `border-muster-border`,
@@ -141,8 +209,17 @@ this codebase.
 | Class | Use for |
 | :-- | :-- |
 | `muster-input`, `muster-input-lg` | Every text input, textarea and select |
+
+Every `<select>` gets the same chevron from a global rule in `index.css`
+(`--select-chevron`, sized in `em`, with reserved right padding that beats
+padding utilities). Never add your own `ChevronDown` icon or
+`appearance-none` to a select, and never rely on the native arrow. If a
+select should hug its value (a title-style picker), give it `w-auto`.
 | `muster-label` | The label above a form control |
-| `muster-panel` | Cards, side panels, floating overlays |
+| `muster-panel` | Standalone content panels and side panels |
+| `muster-chrome` | Header and nav bars |
+| `muster-well` | Board columns and swimlanes |
+| `muster-card` | Work items on a well (set `data-priority`) |
 | `muster-dialog` | Modal body |
 | `muster-scrim` | Modal backdrop; already handles fixed/centering/blur |
 | `muster-badge` + `muster-badge-{accent,success,warning,danger,info,neutral}` | Status pills |
@@ -183,9 +260,11 @@ either.
 plain JS hex rather than CSS, with an explicit variant per mode. Treat it as a
 chart scale.
 
-The `--alt-*` ramp exists but is **not** exposed as a utility family: it feeds
-the ambient body gradient and is the reservoir these scales draw from. "alt" is
-not a function, so it is not a call-site colour name.
+The `--alt-*` ramp exists but is **not** exposed as a utility family: it is the
+reservoir these scales draw from. "alt" is not a function, so it is not a
+call-site colour name. The ambient canvas gradient and the Glass wash use
+`brand`, `info` and `success`, never `alt`, so they follow the accent instead
+of adding a purple cast.
 
 ## 6. Shape & spacing
 
@@ -207,7 +286,8 @@ Spacing:
 
 WCAG 2.1 AA is a build requirement, not an aspiration: **4.5:1 for body text,
 3:1 for large text (≥24px, or ≥18.66px bold)**, in every combination of
-`{dark, light} × {cyber, amber, emerald, violet}`.
+`{dark, light} × {layered, graphite, paper, glass} × {every profile}`.
+`scripts/browser-ui-test.ts` walks that whole matrix.
 
 The token ramps are chosen so that conforming markup passes automatically. The
 combinations were verified empirically by walking the rendered DOM, compositing

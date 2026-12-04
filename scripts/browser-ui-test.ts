@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COLOR_PROFILES, type AppearanceMode } from '../src/web/theme.js';
+import { COLOR_PROFILES, THEME_STYLES, type AppearanceMode } from '../src/web/theme.js';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const SERVER_START_TIMEOUT_MS = 15_000;
@@ -300,25 +300,27 @@ async function measureRenderedContrast(locator: Locator, label: string, kind: Co
 async function assertRenderedAppearanceContrast(page: Page, accountDialog: Locator) {
   await page.evaluate('globalThis.__name = function (target) { return target; };');
   const modes: AppearanceMode[] = ['dark', 'light'];
-  const matrix: Array<{ profile: string; mode: AppearanceMode; samples: Awaited<ReturnType<typeof measureRenderedContrast>>[] }> = [];
+  const matrix: Array<{ style: string; profile: string; mode: AppearanceMode; samples: Awaited<ReturnType<typeof measureRenderedContrast>>[] }> = [];
   const appearanceTab = accountDialog.getByRole('tab', { name: 'Appearance & Theme' });
   const tokensTab = accountDialog.getByRole('tab', { name: 'API Tokens' });
+  for (const style of THEME_STYLES) {
   for (const profile of COLOR_PROFILES) {
     for (const mode of modes) {
       await appearanceTab.click();
-      await accountDialog.getByRole('button', { name: mode === 'dark' ? 'Dark Mode' : 'Light Mode', exact: true }).click();
+      await accountDialog.getByRole('radio', { name: mode === 'dark' ? 'Dark Mode' : 'Light Mode', exact: true }).click();
+      await accountDialog.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: new RegExp(`^${style.name}`) }).click();
       const profileControl = accountDialog.getByRole('radio', { name: new RegExp(profile.name) });
       await profileControl.click();
-      await page.waitForFunction(({ profile, mode }) => {
+      await page.waitForFunction(({ style, profile, mode }) => {
         const root = document.documentElement;
-        return root.dataset.profile === profile && root.classList.contains(mode);
-      }, { profile: profile.id, mode });
+        return root.dataset.theme === style && root.dataset.profile === profile && root.classList.contains(mode);
+      }, { style: style.id, profile: profile.id, mode });
       const primary = accountDialog.locator('.muster-text-primary:visible').first();
       const muted = accountDialog.locator('.muster-text-muted:visible').first();
       await tokensTab.focus();
       await page.keyboard.press('ArrowLeft');
       if (!await appearanceTab.evaluate((element: HTMLElement) => element.matches(':focus-visible'))) {
-        throw new Error(`Appearance tab did not expose a keyboard focus-visible ring for ${profile.id}/${mode}`);
+        throw new Error(`Appearance tab did not expose a keyboard focus-visible ring for ${style.id}/${profile.id}/${mode}`);
       }
       const samples = await Promise.all([
         measureRenderedContrast(primary, 'primary text', 'text'),
@@ -338,15 +340,16 @@ async function assertRenderedAppearanceContrast(page: Page, accountDialog: Locat
       );
       const failures = samples.filter((sample) => sample.ratio + 0.001 < sample.threshold);
       if (failures.length > 0) {
-        throw new Error(`Rendered WCAG AA contrast failed for ${profile.id}/${mode}: ${JSON.stringify(failures)}`);
+        throw new Error(`Rendered WCAG AA contrast failed for ${style.id}/${profile.id}/${mode}: ${JSON.stringify(failures)}`);
       }
-      matrix.push({ profile: profile.id, mode, samples });
+      matrix.push({ style: style.id, profile: profile.id, mode, samples });
     }
   }
-  if (matrix.length !== COLOR_PROFILES.length * modes.length) {
+  }
+  if (matrix.length !== THEME_STYLES.length * COLOR_PROFILES.length * modes.length) {
     throw new Error(`Rendered appearance matrix is incomplete: ${matrix.length} combinations`);
   }
-  console.log(`  ✓ Rendered contrast: ${matrix.length} profile/mode combinations × 6 real UI surfaces meet WCAG AA.`);
+  console.log(`  ✓ Rendered contrast: ${matrix.length} theme/profile/mode combinations × 6 real UI surfaces meet WCAG AA.`);
 }
 
 export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promise<BrowserUiRunSummary> {

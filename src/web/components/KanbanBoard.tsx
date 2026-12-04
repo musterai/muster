@@ -900,7 +900,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                     return (
                       <div
                         key={epic.id}
-                        className="rounded-xl border border-muster-border bg-muster-surface/40 hover:border-brand-500/40 transition-all"
+                        className="muster-well rounded-xl hover:border-brand-500/40 transition-all"
                       >
                         {/* Epic Swimlane Header Bar */}
                         <div className="p-3.5 border-b border-muster-border flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60 rounded-t-xl">
@@ -999,7 +999,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
 
                   {/* Unparented Cards Swimlane */}
                   {unparentedCards.length > 0 && (
-                    <div className="rounded-xl border border-muster-border bg-muster-surface/20">
+                    <div className="muster-well rounded-xl">
                       <div className="p-3.5 border-b border-muster-border flex items-center justify-between bg-neutral-900/40 rounded-t-xl">
                         <div className="flex items-center space-x-2">
                           <h4 className="font-sans font-bold text-xs uppercase tracking-wider text-neutral-400">
