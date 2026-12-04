@@ -12,83 +12,12 @@ export interface ThemePreference {
   style: ThemeStyle;
 }
 
-export interface ThemeStyleMeta {
-  id: ThemeStyle;
-  name: string;
-  description: string;
-}
-
-export const THEME_STYLES: ThemeStyleMeta[] = [
-  {
-    id: 'layered',
-    name: 'Layered',
-    description: 'Cool slate with clear depth: lanes recede, cards lift',
-  },
-  {
-    id: 'graphite',
-    name: 'Graphite',
-    description: 'Neutral zinc, close to the original Muster look',
-  },
-  {
-    id: 'paper',
-    name: 'Paper',
-    description: 'Warm stone tones, easy on the eyes for long sessions',
-  },
-  {
-    id: 'glass',
-    name: 'Glass',
-    description: 'Frosted translucent panels over a colour wash',
-  },
-];
+/** Valid ids, for reading saved preferences. Names and descriptions live in
+ * theme-options.ts, which only the picker loads. */
+export const THEME_STYLE_IDS: readonly ThemeStyle[] = ['layered', 'graphite', 'paper', 'glass'];
+export const COLOR_PROFILE_IDS: readonly ColorProfile[] = ['blue', 'slate', 'cyber', 'amber', 'emerald', 'violet'];
 
 export const DEFAULT_THEME: ThemePreference = { profile: 'blue', mode: 'dark', style: 'layered' };
-
-export interface ColorProfileMeta {
-  id: ColorProfile;
-  name: string;
-  /** Literal hue for the swatch: it previews a profile rather than being themed by one. */
-  accent: string;
-  description: string;
-}
-
-export const COLOR_PROFILES: ColorProfileMeta[] = [
-  {
-    id: 'blue',
-    name: 'Signal Blue',
-    accent: '#3b82f6',
-    description: 'Clear, familiar blue that stands apart from status colours',
-  },
-  {
-    id: 'slate',
-    name: 'Modern Slate',
-    accent: '#64748b',
-    description: 'Sleek neutral modern workplace',
-  },
-  {
-    id: 'cyber',
-    name: 'Tactical Cyber',
-    accent: '#06b6d4',
-    description: 'High-tech tactical mission control',
-  },
-  {
-    id: 'amber',
-    name: 'Amber Command',
-    accent: '#f59e0b',
-    description: 'Command console & priority alerts',
-  },
-  {
-    id: 'emerald',
-    name: 'Emerald Matrix',
-    accent: '#10b981',
-    description: 'System health & code execution',
-  },
-  {
-    id: 'violet',
-    name: 'Deep Space',
-    accent: '#8b5cf6',
-    description: 'Agent coordination suite',
-  },
-];
 
 const STORAGE_KEY_PREFIX = 'muster_user_theme_';
 
@@ -100,11 +29,11 @@ export function loadThemeForUser(userId: string | null): ThemePreference {
       // Older saves are `{ profile, mode }` with no style; they keep their
       // profile and mode and pick up the default style.
       const parsed = JSON.parse(raw) as Partial<ThemePreference>;
-      const profile = parsed.profile && COLOR_PROFILES.some(p => p.id === parsed.profile)
+      const profile = parsed.profile && COLOR_PROFILE_IDS.includes(parsed.profile)
         ? parsed.profile
         : DEFAULT_THEME.profile;
       const mode: AppearanceMode = parsed.mode === 'light' ? 'light' : 'dark';
-      const style = parsed.style && THEME_STYLES.some(t => t.id === parsed.style)
+      const style = parsed.style && THEME_STYLE_IDS.includes(parsed.style)
         ? parsed.style
         : DEFAULT_THEME.style;
       return { profile, mode, style };

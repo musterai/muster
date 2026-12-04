@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Project, ProjectSummary, AuthMe } from '../types.js';
 import { Bot, Layout, FileText, Activity, Plus, FolderPlus, Layers, Database, UserPlus, Trash2, Edit2, KeyRound, ShieldCheck, UserCircle, HelpCircle, Bell, BellRing, BellOff } from 'lucide-react';
-import { ThemePicker } from './ThemePicker.js';
 import { PrincipalChip } from './PrincipalChip.js';
 
 type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'tokens' | 'admin';

@@ -2,7 +2,8 @@
 import React from 'react';
 import { Moon, Sun, Check, Sparkles, Palette, Layers } from 'lucide-react';
 import { useTheme } from '../ThemeContext.js';
-import { COLOR_PROFILES, THEME_STYLES, type ThemeStyle } from '../theme.js';
+import type { ThemeStyle } from '../theme.js';
+import { COLOR_PROFILES, THEME_STYLES } from '../theme-options.js';
 
 /** Selected-state classes shared by every option tile in the picker. */
 const optionClass = (isActive: boolean) =>

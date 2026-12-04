@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COLOR_PROFILES, THEME_STYLES, type AppearanceMode } from '../src/web/theme.js';
+import type { AppearanceMode } from '../src/web/theme.js';
+import { COLOR_PROFILES, THEME_STYLES } from '../src/web/theme-options.js';
 
 const LOOPBACK_HOST = '127.0.0.1';
 const SERVER_START_TIMEOUT_MS = 15_000;
