@@ -145,6 +145,8 @@ export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }:
         columnChooser
         fitColumns
         masterDetail
+        // A click anywhere on the row opens its payload; the chevron stays the keyboard path.
+        expandOnRowClick
         detailRowHeight={260}
         detailCellRenderer={AuditPayloadDetail}
         loading={loading && baseRows.length === 0}

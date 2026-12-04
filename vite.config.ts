@@ -83,6 +83,19 @@ export default defineConfig({
           if (graphPackages.some((packagePath) => id.includes(packagePath))) {
             return 'vendor-graph';
           }
+          // The data grid, shared by the lazily loaded table views. Named so
+          // the bundle budget can hold it to its own reviewed limit.
+          // Its shared theme CSS rides along; on its own it would become an
+          // empty JS chunk that Vite leaves out of the manifest.
+          if (id.includes('/node_modules/@stramien/') || id.endsWith('/components/grid/grid-theme.css')) {
+            return 'vendor-grid';
+          }
+          // React gets its own startup chunk. Without this, Rollup would pull
+          // it into vendor-grid (a manual chunk takes its unassigned
+          // dependencies) and put the grid on the startup path.
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id) || id.includes('commonjsHelpers')) {
+            return 'vendor-react';
+          }
         },
       },
     },

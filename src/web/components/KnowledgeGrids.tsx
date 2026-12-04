@@ -4,12 +4,13 @@
 // knowledge view loads the whole scope, or the server's answers to a question,
 // and leaves all further searching, sorting and filtering to these tables. Loaded only through React.lazy from
 // KnowledgeBase, so the grid library stays out of the startup bundle until
-// someone opens Browse. Clicking a row opens the answer or subject detail.
+// someone opens Browse. Clicking an answer expands it in place; clicking a
+// subject opens its detail.
 
 import '@stramien/core/styles.css';
 import './grid/grid-theme.css';
-import React, { useMemo, useRef } from 'react';
-import { percentColumn, relativeTimeColumn, StramienGrid, type ColDef } from '@stramien/react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { percentColumn, relativeTimeColumn, StramienGrid, toneColumn, type ColDef, type DetailCellRendererParams, type RowClassParams, type RowDetailToggledEvent } from '@stramien/react';
 import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
 import { kindLabel } from '../../shared/kb-taxonomy.js';
 import { useTheme } from '../ThemeContext.js';
@@ -100,7 +101,8 @@ const FACT_COLUMNS: ColDef<FactRow>[] = [
   { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set' },
   { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
-  { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
+  // Low confidence reads as a warning before anyone acts on the answer.
+  { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 50: 'danger', 75: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
   { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100 } as ColDef<FactRow>,
   { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
   { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set' },
@@ -135,17 +137,79 @@ export interface KnowledgeFactsGridProps {
   loading: boolean;
   /** Rows are search results in relevance order: start unsorted. */
   ranked?: boolean;
-  onOpenFact: (summary: KBFactBrowseSummary) => void;
+  /** The answer whose row is expanded, or null. One at a time. */
+  expandedFactId: string | null;
+  /** A row was expanded (true) or collapsed (false) in the grid. */
+  onToggleFact: (summary: KBFactBrowseSummary, expanded: boolean) => void;
+  /** The body of an expanded answer: its evidence and actions. */
+  renderFactDetail: (summary: KBFactBrowseSummary) => React.ReactNode;
   onRowsNearEnd?: () => void;
 }
 
-export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, onOpenFact, onRowsNearEnd }: KnowledgeFactsGridProps) {
+interface FactDetailContextValue {
+  byId: Map<string, KBFactBrowseSummary>;
+  render: KnowledgeFactsGridProps['renderFactDetail'];
+}
+
+// The grid only re-renders an open panel when its row data changes; the
+// detail also depends on state loaded after the click (full content, trust).
+// Context reaches the panel's portal on every change.
+const FactDetailContext = createContext<FactDetailContextValue | null>(null);
+
+function FactDetailPanel({ data }: Pick<DetailCellRendererParams<FactRow>, 'data'>) {
+  const context = useContext(FactDetailContext);
+  const summary = context?.byId.get(data.id);
+  return (
+    <div className="muster-grid-detail muster-fact-detail">
+      {summary && context ? context.render(summary) : <p className="whitespace-pre-wrap text-sm muster-text-secondary">{data.excerpt}</p>}
+    </div>
+  );
+}
+
+const FACT_ROW_CLASS_RULES = {
+  'muster-grid-row-replaced': ({ data }: RowClassParams<FactRow>) => data?.status === 'Replaced',
+};
+
+export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, expandedFactId, onToggleFact, renderFactDetail, onRowsNearEnd }: KnowledgeFactsGridProps) {
   const { theme } = useTheme();
   const rows = useCachedRows(facts, toFactRow);
-  const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
+  const { rowData, onGridReady: onSyncedGridReady, apiRef } = useSyncedRowData(rows, byId, resetKey);
+  // The expansion sync below needs the grid API, which arrives after the
+  // first render (a deep link selects an answer before the grid is ready).
+  const [gridReady, setGridReady] = useState(false);
+  const onGridReady = useCallback((event: Parameters<typeof onSyncedGridReady>[0]) => {
+    onSyncedGridReady(event);
+    setGridReady(true);
+  }, [onSyncedGridReady]);
   const byIdMap = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts]);
+  const detailContext = useMemo(() => ({ byId: byIdMap, render: renderFactDetail }), [byIdMap, renderFactDetail]);
+
+  // Keep the grid's expanded row in step with the selection, which can also
+  // change outside the grid (a deep link, "open the newer answer", closing).
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api) return;
+    for (const id of api.getExpandedRowIds()) {
+      if (id !== expandedFactId) api.setRowExpanded(id, false);
+    }
+    if (expandedFactId && !api.getExpandedRowIds().includes(expandedFactId) && byIdMap.has(expandedFactId)) {
+      api.setRowExpanded(expandedFactId, true);
+      api.ensureRowVisible(expandedFactId, 'auto');
+    }
+  }, [expandedFactId, byIdMap, rowData, apiRef, gridReady]);
+
+  const handleDetailToggled = ({ api, data, expanded }: RowDetailToggledEvent<FactRow>) => {
+    const fact = byIdMap.get(data.id);
+    if (!fact) return;
+    if (expanded) {
+      for (const id of api.getExpandedRowIds()) if (id !== data.id) api.setRowExpanded(id, false);
+    }
+    onToggleFact(fact, expanded);
+  };
+
   return (
     <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
+      <FactDetailContext.Provider value={detailContext}>
       <StramienGrid<FactRow>
         style={gridStyle}
         rowData={rowData}
@@ -153,7 +217,13 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, o
         defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
-        onRowClicked={({ data }) => { const fact = byIdMap.get(data.id); if (fact) onOpenFact(fact); }}
+        // A click expands the answer in place, so it is never off screen the
+        // way a side panel is on a phone. The chevron column is the keyboard path.
+        masterDetail
+        expandOnRowClick
+        detailCellRenderer={FactDetailPanel}
+        onRowDetailToggled={handleDetailToggled}
+        rowClassRules={FACT_ROW_CLASS_RULES}
         initialSortModel={ranked ? NO_SORT : FACT_SORT}
         theme={theme.mode}
         density="compact"
@@ -166,6 +236,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, o
         ariaLabel="Browse answers"
         noRowsMessage="No answers found."
       />
+      </FactDetailContext.Provider>
     </div>
   );
 }
