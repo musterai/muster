@@ -1,7 +1,7 @@
 import React from 'react';
 import { DraggableProvided, Droppable } from '@hello-pangea/dnd';
 import { Card, Column } from '../../types.js';
-import { GripVertical, Plus, Edit2 } from 'lucide-react';
+import { GripVertical, Plus } from 'lucide-react';
 import { CardItem } from './CardItem.js';
 
 const DONE_LANE_PAGE_SIZE = 10;
@@ -23,7 +23,6 @@ interface KanbanColumnProps {
   showParentEpic?: boolean;
   maxHeightClass?: string;
   onOpenNewCardForm?: (columnId: string) => void;
-  onEditColumnSettings?: (column: Column) => void;
   onFocusCard: (cardId: string) => void;
   onOpenCard: (cardId: string, isEdit?: boolean) => void;
   onCopyKey: (key: string, cardId: string, e: React.MouseEvent) => void;
@@ -50,7 +49,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   showParentEpic = true,
   maxHeightClass,
   onOpenNewCardForm,
-  onEditColumnSettings,
   onFocusCard,
   onOpenCard,
   onCopyKey,
@@ -126,17 +124,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
               aria-label={`Add card to ${column.name}`}
             >
               <Plus className="w-4 h-4" />
-            </button>
-          )}
-
-          {onEditColumnSettings && (
-            <button
-              onClick={() => onEditColumnSettings(column)}
-              className="muster-touch-target p-1 hover:bg-neutral-800 muster-text-muted hover:text-brand-400 rounded transition-colors cursor-pointer"
-              title="Edit column settings"
-              aria-label={`Edit ${column.name} column settings`}
-            >
-              <Edit2 className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
