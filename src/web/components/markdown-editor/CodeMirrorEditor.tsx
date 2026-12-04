@@ -159,8 +159,13 @@ export default function CodeMirrorEditor({
     });
   }, [value]);
 
-  // Back to writing: put the caret back where it was.
+  // Back to writing from the preview: put the caret back where it was. Not on
+  // mount, where focusing would pop up the keyboard on phones whenever a form
+  // with an editor opens.
+  const previousMode = useRef(mode);
   useEffect(() => {
+    if (previousMode.current === mode) return;
+    previousMode.current = mode;
     if (mode === 'write') viewRef.current?.focus();
   }, [mode]);
 

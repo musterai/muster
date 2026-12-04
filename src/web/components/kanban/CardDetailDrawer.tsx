@@ -199,13 +199,14 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
           {cardDetails ? 'View and edit card details, assignments, links, and comments.' : 'Enter details for the new card.'}
         </p>
         {/* Drawer Header */}
-        <div className="p-4 border-b border-muster-border flex items-center justify-between bg-muster-surface flex-shrink-0">
-          <div className="flex items-center space-x-3 min-w-0">
+        <div className="p-4 border-b border-muster-border flex items-start justify-between gap-2 bg-muster-surface flex-shrink-0">
+          {/* Key, lane and badges wrap onto a second line on narrow screens; the actions keep the top-right corner. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0 flex-1 min-h-[2.75rem]">
             {cardDetails ? (
               <>
                 <button
                   onClick={(e) => onCopyKey(cardDetails.key, cardDetails.id, e)}
-                  className="muster-card-detail-target flex items-center space-x-1 font-mono text-xs muster-accent font-bold hover:opacity-75"
+                  className="muster-card-detail-target flex items-center space-x-1 shrink-0 whitespace-nowrap font-mono text-xs muster-accent font-bold hover:opacity-75"
                   title="Copy card key"
                 >
                   <span>{cardDetails.key}</span>
@@ -263,22 +264,26 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2 shrink-0">
             {cardDetails && (
               <>
                 <button
                   onClick={onStartEditingCard}
-                  className="muster-card-detail-target inline-flex items-center px-2.5 py-1 bg-brand-950/80 hover:bg-brand-900 text-brand-300 border border-brand-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
+                  className="muster-card-detail-target inline-flex items-center justify-center px-2.5 py-1 bg-brand-950/80 hover:bg-brand-900 text-brand-300 border border-brand-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
                   title="Edit Task Text & Properties"
+                  aria-label="Edit task"
                 >
-                  <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit Task
+                  <Edit2 className="w-3.5 h-3.5 sm:mr-1" aria-hidden="true" />
+                  <span className="hidden sm:inline">Edit Task</span>
                 </button>
                 <button
                   onClick={() => onDeleteCard(cardDetails.id, cardDetails.title)}
-                  className="muster-card-detail-target inline-flex items-center px-2.5 py-1 bg-danger-950/80 hover:bg-danger-900 text-danger-300 border border-danger-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
+                  className="muster-card-detail-target inline-flex items-center justify-center px-2.5 py-1 bg-danger-950/80 hover:bg-danger-900 text-danger-300 border border-danger-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
                   title="Delete Task"
+                  aria-label="Delete task"
                 >
-                  <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete Task
+                  <Trash2 className="w-3.5 h-3.5 sm:mr-1" aria-hidden="true" />
+                  <span className="hidden sm:inline">Delete Task</span>
                 </button>
               </>
             )}

@@ -87,11 +87,15 @@ describe('Kanban card context metadata', () => {
     expect(epicSwimlaneHtml).not.toContain('Security and release reliability hardening');
   });
 
-  it('keeps key and card actions in the non-wrapping primary row', () => {
+  it('wraps the key row instead of overflowing, with edit and delete as card-face actions', () => {
     const html = renderCard();
 
-    expect(html).toContain('justify-between gap-2 mb-2');
+    // A 44px touch layout cannot fit every control in one row of a lane-wide
+    // card: the row wraps, and index.css hides the card-face actions on phones
+    // and touch screens (the card drawer has them).
+    expect(html).toContain('flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2');
     expect(html).toContain('flex items-center gap-1.5 shrink-0');
+    expect(html.match(/muster-card-face-action/g)).toHaveLength(2);
     expect(html).toContain('aria-label="Drag MUS-79: Clarify card metadata hierarchy. Press Space to lift');
     expect(html).toContain('aria-label="Edit MUS-79: Clarify card metadata hierarchy"');
     expect(html).toContain('aria-label="Delete MUS-79: Clarify card metadata hierarchy"');

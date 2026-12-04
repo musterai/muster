@@ -150,7 +150,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
             {...provided.droppableProps}
             role="list"
             aria-label={`${column.name} cards`}
-            className={`p-3 flex-1 overflow-y-auto space-y-3 transition-colors ${snapshot.isDraggingOver ? 'bg-brand-950/20' : ''}`}
+            className={`p-3 flex-1 overflow-y-auto overflow-x-hidden space-y-3 transition-colors ${snapshot.isDraggingOver ? 'bg-brand-950/20' : ''}`}
           >
             {visibleColumnCards.map((card, index) => (
               <CardItem

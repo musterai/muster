@@ -89,8 +89,8 @@ export const CardItem: React.FC<CardItemProps> = ({
               : ''
           }`}
         >
-          <div className="flex items-center justify-between gap-2 mb-2">
-            <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-2">
+            <div className="flex items-center gap-1 min-w-0">
               <button
                 {...dragProvided.dragHandleProps}
                 className="muster-btn muster-btn-icon muster-btn-ghost muster-card-action"
@@ -122,7 +122,7 @@ export const CardItem: React.FC<CardItemProps> = ({
                   e.stopPropagation();
                   onOpenCard(card.id, true);
                 }}
-                className="muster-btn muster-btn-icon muster-btn-ghost muster-card-action"
+                className="muster-btn muster-btn-icon muster-btn-ghost muster-card-action muster-card-face-action"
                 title="Edit Task"
                 aria-label={`Edit ${card.key}: ${card.title}`}
               >
@@ -133,7 +133,7 @@ export const CardItem: React.FC<CardItemProps> = ({
                   e.stopPropagation();
                   onDeleteCard(card.id, card.title);
                 }}
-                className="muster-btn muster-btn-icon muster-btn-ghost-danger muster-card-action"
+                className="muster-btn muster-btn-icon muster-btn-ghost-danger muster-card-action muster-card-face-action"
                 title="Delete Card"
                 aria-label={`Delete ${card.key}: ${card.title}`}
               >

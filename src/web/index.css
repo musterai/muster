@@ -1315,6 +1315,13 @@ html.light {
     min-width: 2.75rem;
   }
 
+  /* At 44px a card's header cannot fit edit and delete beside the key and
+     priority, so on phones and touch screens they live only in the card
+     drawer, which a tap on the card opens. */
+  .muster-card-face-action {
+    display: none;
+  }
+
   .muster-scrim {
     align-items: flex-end;
     padding: 0;

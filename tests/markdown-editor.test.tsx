@@ -44,6 +44,15 @@ describe('CodeMirrorEditor', () => {
     expect(container.querySelector('[role="toolbar"]')?.getAttribute('aria-label')).toBe('Description formatting');
   });
 
+  it('does not take focus when it appears, only when asked to', () => {
+    render({ value: '', onChange: vi.fn() });
+    expect(document.activeElement).not.toBe(content());
+    act(() => root.unmount());
+    root = createRoot(container);
+    render({ value: '', onChange: vi.fn(), autoFocus: true });
+    expect(document.activeElement).toBe(content());
+  });
+
   it('mirrors a new value from outside without reporting it as an edit', () => {
     const onChange = vi.fn();
     render({ value: 'first', onChange });
