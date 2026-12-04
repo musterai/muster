@@ -238,12 +238,20 @@ export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFac
               <KbTag show={showKnowledgeBase} name={group.knowledge_base.name} />
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {group.labels.filter((item) => item.label !== group.suggested_label).map((item) => (
-                <button key={item.label} type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy !== null}
-                  onClick={() => void act(`label:${group.knowledge_base.id}:${item.label}`, () => api.renameRelationLabel(group.knowledge_base.id, item.label, group.suggested_label))}>
-                  <Tag className="h-3.5 w-3.5" />Rename “{item.label}” to “{group.suggested_label}”
-                </button>
-              ))}
+              {group.labels.filter((item) => item.label !== group.suggested_label).map((item) => {
+                const key = `label:${group.knowledge_base.id}:${item.label}`;
+                return confirming === key ? (
+                  <span key={item.label} role="group" aria-label="Confirm rename" className="flex flex-wrap items-center gap-2">
+                    <span className="muster-text-secondary">Rename {item.count === 1 ? 'the connection' : `all ${item.count} connections`} labelled “{item.label}” to “{group.suggested_label}”? This cannot be undone.</span>
+                    <button type="button" className="muster-btn muster-btn-primary text-xs" disabled={busy !== null} onClick={() => void act(key, () => api.renameRelationLabel(group.knowledge_base.id, item.label, group.suggested_label))}>Rename</button>
+                    <button type="button" className="muster-btn muster-btn-secondary text-xs" onClick={() => setConfirming(null)}>Cancel</button>
+                  </span>
+                ) : (
+                  <button key={item.label} type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy !== null} onClick={() => setConfirming(key)}>
+                    <Tag className="h-3.5 w-3.5" />Rename “{item.label}” to “{group.suggested_label}”
+                  </button>
+                );
+              })}
             </div>
           </li>
         ))}

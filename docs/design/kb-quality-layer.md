@@ -277,8 +277,10 @@ renamed or deleted, so older clients keep working.
   they also refuse an anonymous open-mode caller, who cannot show they are
   a person.
 - "Fragmented relation labels" are labels in one knowledge base and family
-  that differ only in case, separators or a trailing preposition
-  ("runs_on", "Runs on", "runs"). The fix renames them to the most used one:
+  that differ only in case, separators or camelCase ("runs_on", "Runs on",
+  "RunsOn"). Words are never dropped, because a preposition can reverse a
+  label ("runs" and "runs_on" stay apart). The fix renames them to the most
+  used one:
   `rename_kb_relation_label` (MCP) and the Health view. Agents may do this.
 - Health lists hold up to 10 items by default (at most 50) with a total
   count. The overview carries the same counts as `health`.
