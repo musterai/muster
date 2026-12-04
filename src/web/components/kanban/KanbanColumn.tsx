@@ -69,12 +69,12 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
       aria-labelledby={`kanban-column-heading-${column.id}`}
       ref={columnDragProvided?.innerRef}
       {...columnDragProvided?.draggableProps}
-      className={`w-72 sm:w-80 flex-shrink-0 flex flex-col ${maxHeightClass || 'max-h-full'} rounded-xl border font-sans ${
+      className={`w-72 sm:w-80 flex-shrink-0 flex flex-col ${maxHeightClass || 'max-h-full'} rounded-xl muster-well font-sans ${
         isExceededWip
-          ? 'bg-danger-950/20 border-danger-500/40'
+          ? 'border-danger-500/50'
           : isAtWipLimit
-          ? 'bg-warning-950/20 border-warning-500/40'
-          : 'bg-muster-base border-muster-border'
+          ? 'border-warning-500/50'
+          : ''
       }`}
     >
       {/* Column Header */}

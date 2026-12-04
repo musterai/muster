@@ -420,8 +420,8 @@ All temporary database files (`.db`, `.db-wal`, `.db-shm`) are automatically unl
 # Unit & integration tests (Vitest)
 npm test
 
-# Playwright browser E2E test (isolated DB, port 3099)
-npx tsx scripts/browser-ui-test.ts
+# Playwright browser E2E test (isolated DB, free port; run `npm run build` first; CI job browser-e2e)
+npm run test:browser
 
 # MCP protocol E2E test (isolated DB, port 3098)
 npx tsx scripts/mcp-agent-test.ts

@@ -80,7 +80,7 @@ export const McpConsent: React.FC = () => {
   const signInUrl = `/api/v1/auth/login?redirect_to=${encodeURIComponent(`/mcp/authorize?${currentQueryString()}`)}`;
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-muster-base muster-text-primary font-sans px-4">
+    <div className="min-h-screen flex items-center justify-center muster-text-primary font-sans px-4">
       <div className="muster-dialog w-full max-w-md p-6 space-y-5">
         <div className="flex items-center space-x-2 border-b border-muster-border pb-4">
           <Bot className="w-6 h-6 muster-accent" />

@@ -30,22 +30,125 @@
    `bg-*-950` stays "faint tinted panel" in both modes.
    ══════════════════════════════════════════════════════════════ */
 
-:root {
-  /* ── Neutral ramp — dark mode (zinc) ───────────────────────── */
+/* ══════════════════════════════════════════════════════════════
+   THEMES — the neutral ramp and the elevation roles.
+
+   `data-theme` picks the surface family; `html.dark|light` picks the
+   mode; `data-profile` picks the accent. All three are independent.
+
+   Elevation roles are separate from the neutral ramp because a board
+   needs more than "page" and "panel": a recessed lane (well) holding
+   raised cards, framed by app chrome, under floating overlays. Each
+   role is an `R G B` triplet plus an alpha, so the glass theme can
+   turn the same roles translucent without touching a component.
+
+     canvas   page background            chrome   header / nav bars
+     well     board lanes, swimlanes     card     work items on a well
+     panel    standalone content panels  overlay  dialogs, popovers
+
+   Theme blocks are written so they also apply to a nested element
+   carrying `data-theme` — that is how the theme picker previews a
+   theme without switching to it.
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── Layered (default) — dark: cool blue-slate, clear elevation ── */
+:root,
+[data-theme='layered'],
+[data-theme='glass'] {
+  --neutral-50:  248 250 252;
+  --neutral-100: 237 240 245;
+  --neutral-200: 214 219 228;
+  --neutral-300: 190 197 209;
+  --neutral-400: 150 159 176;
+  /* 500 carries muted labels on raised (800) surfaces, e.g. chips. */
+  --neutral-500: 140 149 166;
+  --neutral-600: 74 82 98;
+  --neutral-700: 52 59 74;
+  --neutral-800: 37 43 56;
+  --neutral-900: 26 30 40;
+  --neutral-950: 11 13 18;
+
+  --surface-canvas:  11 13 18;
+  --surface-chrome:  16 19 26;
+  --surface-well:    17 20 27;
+  --surface-card:    28 32 43;
+  --surface-panel:   22 26 35;
+  --surface-overlay: 30 34 45;
+  --border-card:     48 55 70;
+}
+
+/* ── Graphite — dark: neutral zinc, the original Muster look ──── */
+[data-theme='graphite'] {
   --neutral-50:  250 250 250;
   --neutral-100: 244 244 245;
   --neutral-200: 228 228 231;
   --neutral-300: 212 212 216;
   --neutral-400: 161 161 170;
-  /* Lifted from zinc-500 (#71717a): at 3.7:1 on the panel surface it
-     failed AA for the muted labels that use it. */
-  --neutral-500: 138 138 148;
+  /* Lifted from zinc-500 (#71717a), and again from 138 138 148: muted
+     labels also sit on raised (800) surfaces such as chips. */
+  --neutral-500: 150 150 160;
   --neutral-600: 82 82 91;
   --neutral-700: 63 63 70;
   --neutral-800: 39 39 42;
   --neutral-900: 24 24 27;
   --neutral-950: 9 9 11;
 
+  --surface-canvas:  9 9 11;
+  --surface-chrome:  16 16 19;
+  --surface-well:    17 17 20;
+  --surface-card:    31 31 35;
+  --surface-panel:   24 24 27;
+  --surface-overlay: 32 32 36;
+  --border-card:     55 55 62;
+}
+
+/* ── Paper — dark: warm espresso stone ───────────────────────── */
+[data-theme='paper'] {
+  --neutral-50:  250 250 249;
+  --neutral-100: 245 240 232;
+  --neutral-200: 231 225 214;
+  --neutral-300: 214 207 194;
+  --neutral-400: 168 160 147;
+  --neutral-500: 156 148 136;
+  --neutral-600: 87 81 74;
+  --neutral-700: 66 60 54;
+  --neutral-800: 46 41 37;
+  --neutral-900: 31 28 25;
+  /* 950 doubles as the text colour on solid accent fills
+     (`--color-on-accent`), so it must stay near-black: 18 16 14 left
+     the violet primary button at 4.48:1. */
+  --neutral-950: 13 11 10;
+
+  --surface-canvas:  13 11 10;
+  --surface-chrome:  24 21 19;
+  --surface-well:    25 22 20;
+  --surface-card:    35 31 28;
+  --surface-panel:   31 28 25;
+  --surface-overlay: 41 37 33;
+  --border-card:     62 56 50;
+}
+
+/* Opaque by default; the glass theme lowers these. Also matches any
+   nested `[data-theme]` preview so it does not inherit glass from the
+   page it sits in. */
+:root,
+[data-theme] {
+  --alpha-chrome:  1;
+  --alpha-well:    1;
+  --alpha-card:    1;
+  --alpha-panel:   1;
+  --alpha-overlay: 1;
+  --alpha-border-card: 1;
+  --surface-blur:  none;
+
+  /* Ambient canvas image; the glass theme replaces it with a vivid one.
+     Declared here, before the glass block, so glass wins the tie. */
+  --canvas-image:
+    radial-gradient(at 0% 0%, rgb(var(--brand-500) / 0.06) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgb(var(--info-500) / 0.05) 0px, transparent 50%);
+}
+
+:root {
   /* ── Brand ramp — dark mode, "slate" profile (neutral slate) ──── */
   --brand-50:  248 250 252;
   --brand-100: 241 245 249;
@@ -100,18 +203,18 @@
   --danger-900: 136 19 55;
   --danger-950: 76 5 25;
 
-  /* ── Info ramp — dark mode (blue) ──────────────────────────── */
-  --info-50:  239 246 255;
-  --info-100: 219 234 254;
-  --info-200: 191 219 254;
-  --info-300: 147 197 253;
-  --info-400: 96 165 250;
-  --info-500: 59 130 246;
-  --info-600: 37 99 235;
-  --info-700: 29 78 216;
-  --info-800: 30 64 175;
-  --info-900: 30 58 138;
-  --info-950: 23 37 84;
+  /* ── Info ramp — dark mode (sky) ──────────────────────────── */
+  --info-50:  240 249 255;
+  --info-100: 224 242 254;
+  --info-200: 186 230 253;
+  --info-300: 125 211 252;
+  --info-400: 56 189 248;
+  --info-500: 14 165 233;
+  --info-600: 2 132 199;
+  --info-700: 3 105 161;
+  --info-800: 7 89 133;
+  --info-900: 12 74 110;
+  --info-950: 8 47 73;
 
   /* ── Alt ramp — dark mode (indigo/violet, graph & agent hues) ─ */
   --alt-50:  238 242 255;
@@ -212,21 +315,87 @@
    blocks above; the light profile blocks below (0,2,1) win over both.
    ══════════════════════════════════════════════════════════════ */
 
-html.light {
-  /* Neutral — a slate ramp, mirrored. 950 = page, 900 = panel,
+/* Light theme blocks. Each also matches a nested `[data-theme]`
+   preview inside a light-mode page, at (0,2,1), so it beats the dark
+   theme block (0,1,0) that the same element also matches. */
+
+/* ── Layered — light: cool grey canvas, darker lanes, white cards ── */
+html.light,
+html.light [data-theme='layered'],
+html.light [data-theme='glass'] {
+  /* Neutral — a cool slate ramp, mirrored. 950 = page, 900 = panel,
      800/700 = raised & borders, 400/300 = muted & body text,
      100 = primary text. */
-  --neutral-50:  15 23 42;
-  --neutral-100: 15 23 42;
-  --neutral-200: 30 41 59;
-  --neutral-300: 51 65 85;
-  --neutral-400: 71 85 105;
-  --neutral-500: 100 116 139;
-  --neutral-600: 148 163 184;
-  --neutral-700: 203 213 225;
-  --neutral-800: 226 232 240;
+  --neutral-50:  10 13 20;
+  --neutral-100: 17 21 30;
+  --neutral-200: 31 37 50;
+  --neutral-300: 55 63 79;
+  --neutral-400: 76 85 104;
+  --neutral-500: 88 97 116;
+  --neutral-600: 148 156 172;
+  --neutral-700: 205 211 222;
+  --neutral-800: 226 230 237;
   --neutral-900: 255 255 255;
-  --neutral-950: 248 250 252;
+  --neutral-950: 241 243 247;
+
+  --surface-canvas:  241 243 247;
+  --surface-chrome:  255 255 255;
+  --surface-well:    230 233 239;
+  --surface-card:    255 255 255;
+  --surface-panel:   255 255 255;
+  --surface-overlay: 255 255 255;
+  --border-card:     214 219 228;
+}
+
+/* ── Graphite — light: neutral zinc ───────────────────────────── */
+html.light[data-theme='graphite'],
+html.light [data-theme='graphite'] {
+  --neutral-50:  9 9 11;
+  --neutral-100: 24 24 27;
+  --neutral-200: 39 39 42;
+  --neutral-300: 63 63 70;
+  --neutral-400: 82 82 91;
+  --neutral-500: 94 94 104;
+  --neutral-600: 161 161 170;
+  --neutral-700: 212 212 216;
+  --neutral-800: 228 228 231;
+  --neutral-900: 255 255 255;
+  --neutral-950: 244 244 245;
+
+  --surface-canvas:  244 244 245;
+  --surface-chrome:  255 255 255;
+  --surface-well:    232 232 235;
+  --surface-card:    255 255 255;
+  --surface-panel:   255 255 255;
+  --surface-overlay: 255 255 255;
+  --border-card:     218 218 222;
+}
+
+/* ── Paper — light: warm parchment ────────────────────────────── */
+html.light[data-theme='paper'],
+html.light [data-theme='paper'] {
+  --neutral-50:  28 25 23;
+  --neutral-100: 41 37 33;
+  --neutral-200: 59 53 47;
+  --neutral-300: 79 71 63;
+  --neutral-400: 96 87 77;
+  --neutral-500: 104 95 84;
+  --neutral-600: 168 160 148;
+  --neutral-700: 214 207 195;
+  --neutral-800: 232 227 218;
+  --neutral-900: 255 253 249;
+  --neutral-950: 247 244 238;
+
+  --surface-canvas:  247 244 238;
+  --surface-chrome:  255 253 249;
+  --surface-well:    237 232 223;
+  --surface-card:    255 253 249;
+  --surface-panel:   255 253 249;
+  --surface-overlay: 255 253 249;
+  --border-card:     222 215 203;
+}
+
+html.light {
 
   /* Brand — slate (neutral slate), inverted */
   --brand-50:  2 6 23;
@@ -280,18 +449,18 @@ html.light {
   --danger-900: 255 228 230;
   --danger-950: 255 241 242;
 
-  /* Info — blue, inverted */
-  --info-50:  23 37 84;
-  --info-100: 30 58 138;
-  --info-200: 23 37 84;
-  --info-300: 30 58 138;
-  --info-400: 30 64 175;
-  --info-500: 30 58 138;
-  --info-600: 30 64 175;
-  --info-700: 191 219 254;
-  --info-800: 219 234 254;
-  --info-900: 219 234 254;
-  --info-950: 239 246 255;
+  /* Info — sky, inverted */
+  --info-50:  8 47 73;
+  --info-100: 12 74 110;
+  --info-200: 8 47 73;
+  --info-300: 12 74 110;
+  --info-400: 7 89 133;
+  --info-500: 12 74 110;
+  --info-600: 7 89 133;
+  --info-700: 186 230 253;
+  --info-800: 224 242 254;
+  --info-900: 224 242 254;
+  --info-950: 240 249 255;
 
   /* Alt — indigo, inverted */
   --alt-50:  30 27 75;
@@ -379,6 +548,129 @@ html.light[data-profile='violet'] {
   --brand-950: 245 243 255;
 }
 
+/* ── Blue profile (default) ────────────────────────────────────
+   A plain, familiar blue for primary actions. The `info` status family
+   moved to sky so it stays distinct from this accent. In dark mode the
+   600 fill is blue-500, light enough to carry near-black text at AA. */
+[data-profile='blue'] {
+  --brand-50:  239 246 255;
+  --brand-100: 219 234 254;
+  --brand-200: 191 219 254;
+  --brand-300: 147 197 253;
+  --brand-400: 96 165 250;
+  --brand-500: 96 165 250;
+  --brand-600: 59 130 246;
+  --brand-700: 37 99 235;
+  --brand-800: 29 78 216;
+  --brand-900: 30 64 175;
+  --brand-950: 23 37 84;
+}
+
+html.light[data-profile='blue'] {
+  --brand-50:  23 37 84;
+  --brand-100: 30 58 138;
+  --brand-200: 23 37 84;
+  --brand-300: 30 58 138;
+  --brand-400: 29 78 216;
+  --brand-500: 30 64 175;
+  --brand-600: 29 78 216;
+  --brand-700: 191 219 254;
+  --brand-800: 219 234 254;
+  --brand-900: 219 234 254;
+  --brand-950: 239 246 255;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   GLASS — frosted translucent surfaces over a vivid canvas.
+
+   Shares the Layered neutral ramp (text contrast is unchanged); only
+   the elevation roles change. Chrome and overlays blur what is behind
+   them; wells, panels and cards are translucent without blur (blur
+   would break `position: fixed` drag previews inside a lane, and the
+   wash is soft enough that it adds nothing there). Overlays stay
+   near-opaque so dialog text never depends on what is underneath.
+   ══════════════════════════════════════════════════════════════ */
+
+[data-theme='glass'] {
+  --surface-canvas:  7 9 19;
+  --surface-chrome:  14 17 28;
+  --surface-well:    16 19 31;
+  --surface-card:    22 26 40;
+  --surface-panel:   18 22 34;
+  --surface-overlay: 22 26 38;
+  --border-card:     255 255 255;
+
+  --alpha-chrome:  0.64;
+  --alpha-well:    0.42;
+  --alpha-card:    0.65;
+  --alpha-panel:   0.55;
+  --alpha-overlay: 0.86;
+  --alpha-border-card: 0.1;
+  --surface-blur: blur(20px) saturate(160%);
+
+  /* Glow strength is capped by contrast: muted text sitting straight
+     on the canvas (page subtitles, metadata) must still clear 4.5:1
+     with the brightest glow behind it, so the glows use the deep 800/900
+     steps rather than bright mid-ramp ones. */
+  --glass-glow-a: rgb(var(--brand-900) / 0.6);
+  --glass-glow-b: rgb(var(--info-800) / 0.5);
+  --glass-glow-c: rgb(var(--brand-800) / 0.45);
+  --glass-glow-d: rgb(var(--success-900) / 0.35);
+}
+
+html.light[data-theme='glass'],
+html.light [data-theme='glass'] {
+  --surface-canvas:  234 238 247;
+  --surface-chrome:  255 255 255;
+  --surface-well:    255 255 255;
+  --surface-card:    255 255 255;
+  --surface-panel:   255 255 255;
+  --surface-overlay: 255 255 255;
+  --border-card:     255 255 255;
+
+  --alpha-chrome:  0.6;
+  --alpha-well:    0.4;
+  --alpha-card:    0.78;
+  --alpha-panel:   0.62;
+  --alpha-overlay: 0.92;
+  --alpha-border-card: 0.85;
+
+  /* The light ramps are inverted: 700/800 are the pale tints. */
+  --glass-glow-a: rgb(var(--brand-700) / 0.9);
+  --glass-glow-b: rgb(var(--info-700) / 0.9);
+  --glass-glow-c: rgb(var(--brand-800) / 0.8);
+  --glass-glow-d: rgb(var(--success-700) / 0.5);
+}
+
+[data-theme='glass'] {
+  --canvas-image:
+    radial-gradient(55% 60% at 8% 0%, var(--glass-glow-a), transparent 70%),
+    radial-gradient(45% 55% at 95% 8%, var(--glass-glow-b), transparent 70%),
+    radial-gradient(60% 60% at 75% 100%, var(--glass-glow-c), transparent 70%),
+    radial-gradient(40% 45% at 0% 100%, var(--glass-glow-d), transparent 70%);
+}
+
+/* Browsers without backdrop-filter, and people who asked for less
+   transparency, get the same theme with solid surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-theme='glass'],
+  html.light[data-theme='glass'],
+  html.light [data-theme='glass'] {
+    --alpha-chrome: 0.94; --alpha-well: 0.9; --alpha-card: 0.94;
+    --alpha-panel: 0.94; --alpha-overlay: 0.98;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-theme='glass'],
+  html.light[data-theme='glass'],
+  html.light [data-theme='glass'] {
+    --alpha-chrome: 1; --alpha-well: 1; --alpha-card: 1;
+    --alpha-panel: 1; --alpha-overlay: 1;
+    --surface-blur: none;
+  }
+}
+
 /* ══════════════════════════════════════════════════════════════
    SEMANTIC ALIASES
    Named by function, never by hue. Resolved lazily, so they follow
@@ -387,10 +679,34 @@ html.light[data-profile='violet'] {
 
 :root {
   /* Surfaces */
-  --color-surface-base:     rgb(var(--neutral-950));
+  --color-surface-base:     rgb(var(--surface-canvas));
   --color-surface-elevated: rgb(var(--neutral-900));
   --color-surface-hover:    rgb(var(--neutral-800));
   --color-surface-active:   rgb(var(--neutral-700));
+
+  /* Elevation roles — see the THEMES block. */
+  --color-surface-chrome:  rgb(var(--surface-chrome) / var(--alpha-chrome));
+  --color-surface-well:    rgb(var(--surface-well) / var(--alpha-well));
+  --color-surface-card:    rgb(var(--surface-card) / var(--alpha-card));
+  --color-surface-panel:   rgb(var(--surface-panel) / var(--alpha-panel));
+  --color-surface-overlay: rgb(var(--surface-overlay) / var(--alpha-overlay));
+  --color-border-card:     rgb(var(--border-card) / var(--alpha-border-card));
+
+  /* Priority edge on cards. Its own pair rather than a ramp step: the
+     inverted light ramps put a muddy dark tone at 500, and this edge
+     wants the vivid hue in both modes. Redundant with the badge text. */
+  --priority-critical: 244 63 94;
+  --priority-high:     245 158 11;
+
+  /* Dropdown chevron. A data-URI SVG cannot read CSS variables, so the
+     stroke is the muted text colour baked in per mode (neutral-400). */
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2396a0b0' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+
+  /* Shadows — dark mode leans on a top highlight, light on soft drop. */
+  --shadow-card:    inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 1px 2px 0 rgb(0 0 0 / 0.45);
+  --shadow-raised:  inset 0 1px 0 0 rgb(255 255 255 / 0.06), 0 6px 16px -4px rgb(0 0 0 / 0.55);
+  --shadow-chrome:  0 1px 0 0 rgb(0 0 0 / 0.4);
+  --shadow-overlay: 0 25px 50px -12px rgb(0 0 0 / 0.6);
 
   /* Borders */
   --color-border-subtle: rgb(var(--neutral-800));
@@ -443,6 +759,16 @@ html.light[data-profile='violet'] {
   --radius-xl: 0.75rem;
 }
 
+html.light {
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234c5568' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --priority-critical: 225 29 72;
+  --priority-high:     217 119 6;
+  --shadow-card:    0 1px 2px 0 rgb(16 24 40 / 0.06), 0 1px 3px 0 rgb(16 24 40 / 0.08);
+  --shadow-raised:  0 4px 12px -2px rgb(16 24 40 / 0.12), 0 2px 4px -2px rgb(16 24 40 / 0.06);
+  --shadow-chrome:  0 1px 0 0 rgb(16 24 40 / 0.06);
+  --shadow-overlay: 0 24px 48px -12px rgb(16 24 40 / 0.25);
+}
+
 /* ══════════════════════════════════════════════════════════════
    ENTITY TYPE SCALE — a categorical encoding, not a semantic one.
 
@@ -486,9 +812,7 @@ html.light {
     font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: var(--color-surface-base);
     color: var(--color-text-primary);
-    background-image:
-      radial-gradient(at 0% 0%, rgb(var(--brand-500) / 0.05) 0px, transparent 50%),
-      radial-gradient(at 100% 100%, rgb(var(--alt-500) / 0.05) 0px, transparent 50%);
+    background-image: var(--canvas-image);
     background-attachment: fixed;
     transition: background-color 0.2s ease, color 0.2s ease;
   }
@@ -725,11 +1049,61 @@ html.light {
     margin-bottom: 0.25rem;
   }
 
-  /* ── Surfaces ────────────────────────────────────────────── */
+  /* ── Surfaces ────────────────────────────────────────────────
+     One class per elevation role (see THEMES). Glass translucency and
+     blur come through the role tokens, so these never branch on theme.
+     Only chrome and dialogs blur (see the note on `.muster-well`); the
+     canvas wash is soft gradients, so unblurred translucency reads the
+     same on wells and panels. */
   .muster-panel {
-    background-color: var(--color-surface-elevated);
+    background-color: var(--color-surface-panel);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-lg);
+  }
+
+  /* App chrome: header and mobile nav bars. */
+  .muster-chrome {
+    background-color: var(--color-surface-chrome);
+    border-color: var(--color-border-subtle);
+    box-shadow: var(--shadow-chrome);
+    -webkit-backdrop-filter: var(--surface-blur);
+    backdrop-filter: var(--surface-blur);
+  }
+
+  /* A recessed lane that holds cards: board columns, swimlanes.
+     Never blurred: `backdrop-filter` makes an element the containing
+     block for `position: fixed` descendants, and the drag library lifts
+     cards with `position: fixed` inside their lane. */
+  .muster-well {
+    background-color: var(--color-surface-well);
+    border: 1px solid var(--color-border-subtle);
+  }
+
+  /* A raised work item sitting on a well. No blur of its own. */
+  .muster-card {
+    background-color: var(--color-surface-card);
+    border: 1px solid var(--color-border-card);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card);
+  }
+  .muster-card:hover {
+    border-color: var(--color-border-hover);
+    box-shadow: var(--shadow-raised);
+  }
+
+  /* Priority edge: the one place a card shouts. Critical and high get
+     a coloured left rule; medium and low stay quiet so they do. */
+  .muster-card[data-priority='critical'] {
+    box-shadow: inset 3px 0 0 0 rgb(var(--priority-critical)), var(--shadow-card);
+  }
+  .muster-card[data-priority='high'] {
+    box-shadow: inset 3px 0 0 0 rgb(var(--priority-high)), var(--shadow-card);
+  }
+  .muster-card[data-priority='critical']:hover {
+    box-shadow: inset 3px 0 0 0 rgb(var(--priority-critical)), var(--shadow-raised);
+  }
+  .muster-card[data-priority='high']:hover {
+    box-shadow: inset 3px 0 0 0 rgb(var(--priority-high)), var(--shadow-raised);
   }
 
   .muster-surface {
@@ -750,10 +1124,12 @@ html.light {
   }
 
   .muster-dialog {
-    background-color: var(--color-surface-elevated);
+    background-color: var(--color-surface-overlay);
     border: 1px solid var(--color-border-subtle);
     border-radius: var(--radius-lg);
-    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.45);
+    box-shadow: var(--shadow-overlay);
+    -webkit-backdrop-filter: var(--surface-blur);
+    backdrop-filter: var(--surface-blur);
   }
 
   /* ── Badges / pills ──────────────────────────────────────── */
@@ -844,6 +1220,80 @@ html.light {
   }
 }
 
+/* ══════════════════════════════════════════════════════════════
+   THEME PREVIEW — a miniature board drawn from the raw role triplets.
+   Used inside an element carrying `data-theme`, so it renders that
+   theme rather than the active one. The `--color-*` aliases cannot be
+   used here: they are resolved once, on <html>.
+   ══════════════════════════════════════════════════════════════ */
+@layer components {
+  .muster-theme-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    height: 84px;
+    padding: 6px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    border: 1px solid rgb(var(--neutral-800));
+    background-color: rgb(var(--surface-canvas));
+    background-image: var(--canvas-image);
+    background-size: cover;
+  }
+  .muster-theme-preview-chrome {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 12px;
+    padding: 0 5px;
+    border-radius: 3px;
+    background-color: rgb(var(--surface-chrome) / var(--alpha-chrome));
+  }
+  .muster-theme-preview-tab {
+    width: 16px;
+    height: 4px;
+    border-radius: 2px;
+    background-color: rgb(var(--neutral-600));
+  }
+  .muster-theme-preview-tab[data-active] {
+    background-color: rgb(var(--brand-600));
+  }
+  .muster-theme-preview-lanes {
+    display: flex;
+    flex: 1;
+    gap: 5px;
+    min-height: 0;
+  }
+  .muster-theme-preview-well {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 4px;
+    border: 1px solid rgb(var(--neutral-800));
+    background-color: rgb(var(--surface-well) / var(--alpha-well));
+  }
+  .muster-theme-preview-card {
+    height: 16px;
+    padding: 4px 5px;
+    border-radius: 3px;
+    border: 1px solid rgb(var(--border-card) / var(--alpha-border-card));
+    background-color: rgb(var(--surface-card) / var(--alpha-card));
+  }
+  .muster-theme-preview-card[data-priority='critical'] {
+    box-shadow: inset 2px 0 0 0 rgb(var(--priority-critical));
+  }
+  .muster-theme-preview-card::before {
+    content: '';
+    display: block;
+    width: 70%;
+    height: 3px;
+    border-radius: 2px;
+    background-color: rgb(var(--neutral-200));
+  }
+}
+
 @media (max-width: 639px), (pointer: coarse) {
   .muster-btn,
   .muster-tab,
@@ -887,3 +1337,29 @@ html.light {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   DROPDOWNS — one chevron for every <select>.
+
+   Native arrows sit flush against the edge and ignore the padding each
+   call site sets, so every select looked different. This replaces them
+   with one themed chevron, sized and spaced in `em` so it scales from
+   the 10px card "move to lane" select up to the board title.
+
+   Unlayered and placed after `@tailwind utilities`, with (0,1,1)
+   specificity, so it beats padding utilities like `px-2` — the arrow
+   always has room. Selects never draw their own chevron icon.
+   ══════════════════════════════════════════════════════════════ */
+select:not([multiple]) {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.5em center;
+  background-size: 1.1em 1.1em;
+  padding-right: 1.9em;
+  text-overflow: ellipsis;
+  /* Size to the chosen option where supported, instead of the widest one. */
+  field-sizing: content;
+}
+

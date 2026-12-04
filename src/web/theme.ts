@@ -1,73 +1,47 @@
 // File: src/web/theme.ts
 // Theme profiles and persistence for Muster UI Design Language
 
-export type ColorProfile = 'slate' | 'cyber' | 'amber' | 'emerald' | 'violet';
+export type ColorProfile = 'blue' | 'slate' | 'cyber' | 'amber' | 'emerald' | 'violet';
 export type AppearanceMode = 'dark' | 'light';
+/** Surface family: neutral ramp plus elevation roles. Independent of mode and profile. */
+export type ThemeStyle = 'layered' | 'graphite' | 'paper' | 'glass';
 
 export interface ThemePreference {
   profile: ColorProfile;
   mode: AppearanceMode;
+  style: ThemeStyle;
 }
 
-export interface ColorProfileMeta {
-  id: ColorProfile;
-  name: string;
-  /** Literal hue for the swatch: it previews a profile rather than being themed by one. */
-  accent: string;
-  description: string;
-}
+/** Valid ids, for reading saved preferences. Names and descriptions live in
+ * theme-options.ts, which only the picker loads. */
+export const THEME_STYLE_IDS: readonly ThemeStyle[] = ['layered', 'graphite', 'paper', 'glass'];
+export const COLOR_PROFILE_IDS: readonly ColorProfile[] = ['blue', 'slate', 'cyber', 'amber', 'emerald', 'violet'];
 
-export const COLOR_PROFILES: ColorProfileMeta[] = [
-  {
-    id: 'slate',
-    name: 'Modern Slate',
-    accent: '#64748b',
-    description: 'Sleek neutral modern workplace',
-  },
-  {
-    id: 'cyber',
-    name: 'Tactical Cyber',
-    accent: '#06b6d4',
-    description: 'High-tech tactical mission control',
-  },
-  {
-    id: 'amber',
-    name: 'Amber Command',
-    accent: '#f59e0b',
-    description: 'Command console & priority alerts',
-  },
-  {
-    id: 'emerald',
-    name: 'Emerald Matrix',
-    accent: '#10b981',
-    description: 'System health & code execution',
-  },
-  {
-    id: 'violet',
-    name: 'Deep Space',
-    accent: '#8b5cf6',
-    description: 'Agent coordination suite',
-  },
-];
+export const DEFAULT_THEME: ThemePreference = { profile: 'blue', mode: 'dark', style: 'layered' };
 
 const STORAGE_KEY_PREFIX = 'muster_user_theme_';
 
 export function loadThemeForUser(userId: string | null): ThemePreference {
-  if (!userId) return { profile: 'slate', mode: 'dark' };
+  if (!userId) return { ...DEFAULT_THEME };
   try {
     const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${userId}`);
     if (raw) {
+      // Older saves are `{ profile, mode }` with no style; they keep their
+      // profile and mode and pick up the default style.
       const parsed = JSON.parse(raw) as Partial<ThemePreference>;
-      const profile = parsed.profile && COLOR_PROFILES.some(p => p.id === parsed.profile)
+      const profile = parsed.profile && COLOR_PROFILE_IDS.includes(parsed.profile)
         ? parsed.profile
-        : 'slate';
+        : DEFAULT_THEME.profile;
       const mode: AppearanceMode = parsed.mode === 'light' ? 'light' : 'dark';
-      return { profile, mode };
+      const style = parsed.style && THEME_STYLE_IDS.includes(parsed.style)
+        ? parsed.style
+        : DEFAULT_THEME.style;
+      return { profile, mode, style };
     }
   } catch {
     // ignore
   }
-  return { profile: 'slate', mode: 'dark' };
+  return { ...DEFAULT_THEME };
 }
 
 export function saveThemeForUser(userId: string | null, theme: ThemePreference): void {
@@ -82,7 +56,8 @@ export function saveThemeForUser(userId: string | null, theme: ThemePreference):
 /**
  * Applies the given theme to the <html> element via data attributes.
  * Tailwind `darkMode: 'class'` handles the 'dark' class for dark/light tokens.
- * The data-profile attribute drives CSS custom properties for accent colors.
+ * The data-profile attribute drives CSS custom properties for accent colors;
+ * data-theme picks the neutral ramp and elevation roles (index.css THEMES).
  */
 export function applyTheme(theme: ThemePreference): void {
   const html = document.documentElement;
@@ -96,6 +71,7 @@ export function applyTheme(theme: ThemePreference): void {
     html.classList.add('light');
   }
 
-  // Set profile data attribute
+  // Set profile and surface-style data attributes
   html.setAttribute('data-profile', theme.profile);
+  html.setAttribute('data-theme', theme.style);
 }

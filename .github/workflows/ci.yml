@@ -100,6 +100,30 @@ jobs:
           audit_with_retries npm run audit:runtime
           audit_with_retries npm run audit
 
+  # The full browser suite: dialogs, keyboard paths, axe scans and the rendered
+  # contrast matrix over every theme x profile x mode, against a built server
+  # on a temp SQLite file. Runs on the host because the node job containers
+  # lack Chromium's system libraries.
+  browser-e2e:
+    name: Browser E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install Dependencies
+        run: npm ci --engine-strict --no-audit
+      # chromium.launch({ headless: true }) uses the headless shell only.
+      - name: Install Chromium Headless Shell
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Build (the test starts dist/index.js)
+        run: npm run build
+      - name: Run Browser E2E
+        run: npm run test:browser
+
   # The Dockerfile is the production artifact; build it on every push so a
   # broken base image, apk line or prune step is caught before release. Runs
   # on the host because the node job containers have no docker CLI. Nothing

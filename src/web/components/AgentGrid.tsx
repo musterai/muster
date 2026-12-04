@@ -183,7 +183,7 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
 
       {/* Grid of Agents */}
       {agents.length === 0 ? (
-        <div className="text-center py-16 bg-muster-surface rounded-lg tactical-border">
+        <div className="text-center py-16 muster-panel">
           <Bot className="w-12 h-12 muster-text-faint mx-auto mb-3" />
           <h3 className="text-sm font-sans muster-text-secondary font-semibold">No Agents Registered</h3>
           <p className="text-xs font-sans text-neutral-500 max-w-sm mx-auto mt-1 mb-4">
@@ -215,7 +215,7 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
                 {group.agents.map((agent) => (
                   <div
                     key={agent.id}
-                    className="bg-muster-surface rounded-lg p-5 tactical-border hover:border-brand-500/40 transition-all group relative overflow-hidden flex flex-col justify-between"
+                    className="muster-panel p-5 hover:border-brand-500/40 transition-all group relative overflow-hidden flex flex-col justify-between"
                   >
                     <div>
                       {/* Top Row */}
