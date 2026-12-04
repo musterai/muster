@@ -379,10 +379,11 @@ CI runs this automatically against a `postgres:16` service container (see `.gith
 ### Playwright Browser E2E Test
 
 ```bash
-npx tsx scripts/browser-ui-test.ts
+npm run build          # the test starts the built server (dist/index.js)
+npm run test:browser
 ```
 
-Spawns an isolated Muster server on port **3099** with a temporary database (`data/e2e-browser-<timestamp>.db`). Runs 8 automated browser user flows. Tears down the server and deletes all temporary database files on completion.
+Spawns an isolated Muster server on a free loopback port with a temporary database (`data/e2e-browser-<timestamp>.db`). Runs 8 automated browser user flows plus accessibility checks (axe scans and a rendered contrast matrix over every theme, accent profile and mode). Tears down the server and deletes all temporary database files on completion. CI runs it as the `browser-e2e` job; locally it needs Chromium's headless shell (`npx playwright install chromium-headless-shell`).
 
 ### MCP Protocol E2E Test
 

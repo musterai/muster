@@ -34,6 +34,7 @@
     "prepublishOnly": "npm run test && npm run build",
     "seed": "tsx scripts/seed.ts",
     "test": "vitest run",
+    "test:browser": "tsx scripts/browser-ui-test.ts",
     "test:browser-cleanup": "tsx scripts/browser-ui-cleanup-test.ts",
     "test:remote": "node scripts/remote-test/stack.mjs test"
   },
