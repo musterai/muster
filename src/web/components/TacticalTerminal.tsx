@@ -3,7 +3,7 @@
 // The project Activity Log. Pages through the project's events with the
 // cursor API (filtered by entity type on the server), shows live events from
 // the SSE stream on top, and renders them in a lazily loaded Stramien grid.
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Event, Agent, Card, Document } from '../types.js';
 import { api, ApiError } from '../api.js';
 import type { ActivityRow } from './ActivityLogGrid.js';
@@ -24,7 +24,7 @@ interface TacticalTerminalProps {
   documents: Document[];
 }
 
-const ActivityLogGrid = lazy(() => import('./ActivityLogGrid.js'));
+import ActivityLogGrid from './ActivityLogGrid.js';
 
 export const ACTIVITY_PAGE_SIZE = 100;
 
@@ -451,14 +451,12 @@ export const TacticalTerminal: React.FC<TacticalTerminalProps> = ({
         </div>
       )}
 
-      <Suspense fallback={<div role="status" className="text-center py-16 muster-text-muted text-sm">Loading activity log…</div>}>
-        <ActivityLogGrid
-          rows={rows}
-          resetKey={`${projectId}:${filterEntity}:${generation}`}
-          loading={loading}
-          onRowsNearEnd={loadMore}
-        />
-      </Suspense>
+      <ActivityLogGrid
+        rows={rows}
+        resetKey={`${projectId}:${filterEntity}:${generation}`}
+        loading={loading}
+        onRowsNearEnd={loadMore}
+      />
     </div>
   );
 };

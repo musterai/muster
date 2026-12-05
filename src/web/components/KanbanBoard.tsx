@@ -1,5 +1,5 @@
 // File: src/web/components/KanbanBoard.tsx
-import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CardWorkLinkKind, CardWorkLinkProvider, User, AuthMe, MoveCardResult } from '../types.js';
 import { Layers, ChevronDown, ChevronRight } from 'lucide-react';
@@ -20,7 +20,7 @@ import { buildDisplayColumns, canReorderColumns, cardMatchesDisplayColumn, isAgg
 import { useKanbanChromeController } from '../hooks/useKanbanChromeController.js';
 
 // The List view's grid library loads only when someone picks List.
-const CardListGrid = lazy(() => import('./kanban/CardListGrid.js'));
+import CardListGrid from './kanban/CardListGrid.js';
 
 interface KanbanBoardProps {
   boards: Board[];
@@ -797,16 +797,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
       {boardViewMode !== 'list' && <MobileLaneSwitcher controller={chrome.mobile} />}
       {/* Main Board Area */}
       {boardViewMode === 'list' ? (
-        <Suspense fallback={<div role="status" className="flex-1 flex items-center justify-center muster-text-muted text-sm">Loading list…</div>}>
-          <CardListGrid
-            cards={cards}
-            columns={columns}
-            agents={agents}
-            showBoard={isAggregateBoardView(selectedBoardId, board)}
-            boardId={board.id}
-            onOpenCard={(cardId) => handleOpenCard(cardId)}
-          />
-        </Suspense>
+        <CardListGrid
+          cards={cards}
+          columns={columns}
+          agents={agents}
+          showBoard={isAggregateBoardView(selectedBoardId, board)}
+          boardId={board.id}
+          onOpenCard={(cardId) => handleOpenCard(cardId)}
+        />
       ) : boardViewMode === 'default' ? (
         <DragDropContext onDragEnd={onDragEnd}>
           <Droppable droppableId="board-columns" type="COLUMN" direction="horizontal">

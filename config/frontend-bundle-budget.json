@@ -1,12 +1,7 @@
 {
   "initialEntry": {
-    "maxBytes": 327680,
-    "maxGzipBytes": 102400
-  },
-  "initialRoute": {
-    "sources": ["components/KanbanBoard.tsx"],
-    "maxBytes": 614400,
-    "maxGzipBytes": 184320
+    "maxBytes": 1835008,
+    "maxGzipBytes": 512000
   },
   "defaultChunk": {
     "maxBytes": 266240,
@@ -17,7 +12,7 @@
       "chunkName": "vendor-graph",
       "maxBytes": 819200,
       "maxGzipBytes": 215040,
-      "reason": "vis-network, vis-data, and their stable graph-only dependencies are loaded only with the Knowledge Base graph surface.",
+      "reason": "vis-network, vis-data, and their stable graph-only dependencies. Not loaded at startup: the Knowledge Base fetches them in the background when it opens, for the connections graph.",
       "allowedModulePrefixes": [
         "node_modules/vis-network/",
         "node_modules/vis-data/",
@@ -30,26 +25,9 @@
         "node_modules/vis-network/",
         "node_modules/vis-data/"
       ],
-      "allowedImporterFacades": ["components/KnowledgeConnections.tsx"]
-    },
-    "editorVendor": {
-      "chunkName": "vendor-editor",
-      "maxBytes": 358400,
-      "maxGzipBytes": 122880,
-      "reason": "CodeMirror 6 and the Lezer markdown parser behind the markdown editor. Loaded only when a document, card description or comment editor opens; the field is a plain textarea until then.",
-      "allowedModulePrefixes": [
-        "node_modules/@codemirror/",
-        "node_modules/@lezer/",
-        "node_modules/@marijn/",
-        "node_modules/style-mod/",
-        "node_modules/w3c-keyname/",
-        "node_modules/crelt/"
-      ],
-      "requiredModulePrefixes": [
-        "node_modules/@codemirror/",
-        "node_modules/@lezer/"
-      ],
-      "allowedImporterFacades": ["components/markdown-editor/CodeMirrorEditor.tsx"]
+      "allowedImporterFacades": [
+        "components/KnowledgeConnections.tsx"
+      ]
     }
   }
 }

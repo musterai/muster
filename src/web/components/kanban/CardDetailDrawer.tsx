@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import { PrincipalChip } from '../PrincipalChip.js';
 import { renderMarkdown } from '../../markdown.js';
-import { MarkdownEditor, preloadMarkdownEditor } from '../markdown-editor/MarkdownEditor.js';
+import { MarkdownEditor } from '../markdown-editor/MarkdownEditor.js';
 import { CardRelationSection } from './CardRelationSection.js';
 import { WorkLinkSection } from './WorkLinkSection.js';
 import { PRIORITY_BADGE_CLASSES } from '../../utils/card-helpers.js';
@@ -166,8 +166,6 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
 
   const commentFormRef = useRef<HTMLFormElement>(null);
   const editCommentFormRef = useRef<HTMLFormElement>(null);
-  // Fetch the editor while the drawer opens, so it is there before anyone types.
-  useEffect(() => { preloadMarkdownEditor(); }, []);
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,5 +1,5 @@
 // File: src/web/App.tsx
-import React, { lazy, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Project, Board, Column, Card, Agent, User, AuthMe, Document, Event, ProjectSummary } from './types.js';
 import { api, ApiError, getLocalProxyToken } from './api.js';
 import { Header } from './components/Header.js';
@@ -27,16 +27,9 @@ import {
 } from './WorkspaceViewContext.js';
 import { useAppDialogController } from './hooks/useAppDialogController.js';
 
-const UserAccountModal = lazy(() => import('./components/UserAccountModal.js').then((module) => ({ default: module.UserAccountModal })));
-const ShortcutsHelpModal = lazy(() => import('./components/ShortcutsHelpModal.js').then((module) => ({ default: module.ShortcutsHelpModal })));
-
-const loadModals = () => import('./components/Modals.js');
-const NewProjectModal = lazy(() => loadModals().then((module) => ({ default: module.NewProjectModal })));
-const EditProjectModal = lazy(() => loadModals().then((module) => ({ default: module.EditProjectModal })));
-const NewBoardModal = lazy(() => loadModals().then((module) => ({ default: module.NewBoardModal })));
-const NewColumnModal = lazy(() => loadModals().then((module) => ({ default: module.NewColumnModal })));
-const NewAgentModal = lazy(() => loadModals().then((module) => ({ default: module.NewAgentModal })));
-const NewDocModal = lazy(() => loadModals().then((module) => ({ default: module.NewDocModal })));
+import { UserAccountModal } from './components/UserAccountModal.js';
+import { ShortcutsHelpModal } from './components/ShortcutsHelpModal.js';
+import { NewProjectModal, EditProjectModal, NewBoardModal, NewColumnModal, NewAgentModal, NewDocModal } from './components/Modals.js';
 
 const parseLocation = readBrowserLocation;
 

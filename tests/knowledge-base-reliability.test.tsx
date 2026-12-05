@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { knowledgeApi } from '../src/web/knowledge-api.js';
 import { KnowledgeBaseView } from '../src/web/components/KnowledgeBase.js';
 import type { KBEntityContext, KBEntitySummary, KBFact, KBFactBrowseSummary, KBGraphTree, KBKnowledgeOverview, KnowledgeBase, Project } from '../src/web/types.js';
@@ -95,11 +95,6 @@ async function settle() {
 let container: HTMLDivElement;
 let root: Root;
 
-// Browse renders lazily loaded grids; load the module up front so React.lazy
-// resolves within a test's settle rounds.
-beforeAll(async () => {
-  await import('../src/web/components/KnowledgeGrids.js');
-});
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -161,15 +156,85 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).toContain('Answers for “stream”');
   });
 
+  it('shows the last answers at once when opened again, while fresh ones load', async () => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const fresh = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledge>>>();
+    vi.spyOn(knowledgeApi, 'listKnowledge')
+      .mockResolvedValueOnce({ items: [browseSummary('summary-1', 'Remembered fact')], page: { limit: 100, has_more: false, next_cursor: null } })
+      .mockReturnValueOnce(fresh.promise);
+
+    await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+    await settle();
+    expect(gridCell(container, 'Remembered fact')).toBeDefined();
+
+    // Leave the view and come back.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+    await settle();
+    expect(gridCell(container, 'Remembered fact')).toBeDefined();
+    expect(container.textContent).not.toContain('Updating answers');
+
+    await act(async () => fresh.resolve({ items: [browseSummary('summary-2', 'Fresh fact')], page: { limit: 100, has_more: false, next_cursor: null } }));
+    await settle();
+    expect(gridCell(container, 'Fresh fact')).toBeDefined();
+    expect(gridCell(container, 'Remembered fact')).toBeUndefined();
+  });
+
+  it('shows the last subjects and counts at once when opened again', async () => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const freshOverview = deferred<KBKnowledgeOverview>();
+    const freshSubjects = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledgeEntities>>>();
+    let revisiting = false;
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockImplementation(async () => (revisiting ? freshOverview.promise : overview()));
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({ items: [], page: { limit: 100, has_more: false, next_cursor: null } });
+    const subject: KBEntitySummary = {
+      id: 'entity-alpha', name: 'Alpha server', type: 'server', kind: 'host', identifier: null,
+      knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1, incoming_relation_count: 0, outgoing_relation_count: 0,
+      created_at: '', updated_at: '',
+    };
+    vi.spyOn(knowledgeApi, 'listKnowledgeEntities').mockImplementation(async () => (
+      revisiting ? freshSubjects.promise : { items: [subject], page: { limit: 100, has_more: false, next_cursor: null } }
+    ));
+
+    try {
+      await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+      await settle();
+      const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+        .find((button) => button.textContent?.startsWith('Subjects'))!;
+      await act(async () => subjectsButton.click());
+      await settle();
+      expect(gridCell(container, 'Alpha server')).toBeDefined();
+      expect(window.location.search).toContain('kb_view=entities');
+
+      // Leave the view and come back: the subjects and counts are there before the server answers.
+      await act(async () => root.unmount());
+      revisiting = true;
+      root = createRoot(container);
+      await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+      await settle();
+      expect(gridCell(container, 'Alpha server')).toBeDefined();
+      expect(container.textContent).toContain('48 answers in scope');
+
+      await act(async () => {
+        freshSubjects.resolve({ items: [{ ...subject, name: 'Alpha server (renamed)' }], page: { limit: 100, has_more: false, next_cursor: null } });
+        freshOverview.resolve(overview());
+      });
+      await settle();
+      expect(gridCell(container, 'Alpha server (renamed)')).toBeDefined();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('reloads the answers table after knowledge is added', async () => {
     vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
     vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const reload = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledge>>>();
     const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge')
       .mockResolvedValueOnce({ items: [], page: { limit: 100, has_more: false, next_cursor: null } })
-      .mockResolvedValue({
-        items: [browseSummary('summary-new', 'Freshly added fact')],
-        page: { limit: 100, has_more: false, next_cursor: null },
-      });
+      .mockReturnValueOnce(reload.promise);
     const addFact = vi.spyOn(knowledgeApi, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
 
     await act(async () => {
@@ -199,7 +264,15 @@ describe('KnowledgeBaseView reliability', () => {
 
     expect(addFact).toHaveBeenCalledTimes(1);
     expect(listKnowledge).toHaveBeenCalledTimes(2);
+    // The table is reloading after a change, so it says so even over remembered answers.
+    expect(container.textContent).toContain('Updating answers');
+    await act(async () => reload.resolve({
+      items: [browseSummary('summary-new', 'Freshly added fact')],
+      page: { limit: 100, has_more: false, next_cursor: null },
+    }));
+    await settle();
     expect(gridCell(container, 'Freshly added fact')).toBeDefined();
+    expect(container.textContent).not.toContain('Updating answers');
   });
 
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {

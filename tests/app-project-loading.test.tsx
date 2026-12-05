@@ -81,7 +81,7 @@ const settle = async (rounds = 3) => {
   }
 };
 
-/** The board view is lazy-loaded: under a busy parallel run its chunk can take more than a few ticks. */
+/** The board renders after the project loads, which can take more than a few ticks under a busy parallel run. */
 async function waitForSelector(selector: string, rounds = 50): Promise<Element> {
   for (let i = 0; i < rounds; i += 1) {
     const found = container.querySelector(selector);

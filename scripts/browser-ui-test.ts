@@ -188,35 +188,6 @@ async function assertAccessibleDialog(page: Page, accessibleName: string | RegEx
   return dialog;
 }
 
-async function assertPendingDialogIsolation(page: Page, label: string) {
-  const status = page.getByRole('status').filter({ hasText: `Loading ${label}` });
-  await status.waitFor();
-  const state = await status.evaluate((element: HTMLElement) => {
-    const root = document.getElementById('root');
-    const scrim = element.closest<HTMLElement>('.muster-scrim');
-    const dialog = element.closest<HTMLElement>('[role="dialog"]');
-    return {
-      rootInert: Boolean(root?.inert),
-      rootHidden: root?.getAttribute('aria-hidden'),
-      bodyOverflow: document.body.style.overflow,
-      ariaModal: dialog?.getAttribute('aria-modal'),
-      topInteractive: Boolean(scrim && !scrim.inert && scrim.getAttribute('aria-hidden') !== 'true'),
-      focusInside: Boolean(scrim?.contains(document.activeElement)),
-    };
-  });
-  if (
-    !state.rootInert
-    || state.rootHidden !== 'true'
-    || state.bodyOverflow !== 'hidden'
-    || state.ariaModal !== 'true'
-    || !state.topInteractive
-    || !state.focusInside
-  ) {
-    throw new Error(`Pending ${label} did not own the modal layer: ${JSON.stringify(state)}`);
-  }
-  return status;
-}
-
 async function assertNestedDialogIsolation(page: Page, topDialog: Locator) {
   const state = await topDialog.evaluate((element: HTMLElement) => {
     const scrims = Array.from(document.querySelectorAll<HTMLElement>('.muster-scrim'));
@@ -508,44 +479,26 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     }
     console.log('  ✓ Additional board selected and preserved across background refresh.');
 
-    // Lazy-view contract: delay the first Knowledge Base chunk, prove the
-    // polite loading state is visible, navigate by keyboard, focus the
-    // resolved region, and return through browser history without resetting
-    // the selected project/board state held above the boundary.
-    const knowledgeChunkPattern = '**/assets/KnowledgeBase-*.js';
-    await page.route(knowledgeChunkPattern, async (route) => {
-      await sleep(750);
-      await route.continue();
-    });
+    // View switch: navigate by keyboard, focus the new view's region, and
+    // return through browser history without resetting the selected
+    // project/board state held above the views.
     const knowledgeTab = page.getByRole('button', { name: /Knowledge Base/ }).first();
     await knowledgeTab.focus();
     await knowledgeTab.press('Enter');
-    await page.getByRole('status').filter({ hasText: 'Loading Knowledge Base' }).waitFor();
     const knowledgeRegion = page.locator('[data-lazy-view="knowledge-base"]');
     await knowledgeRegion.waitFor();
     const focusedLazyView = await page.evaluate(() => document.activeElement?.getAttribute('data-lazy-view'));
     if (focusedLazyView !== 'knowledge-base') {
-      throw new Error(`Resolved lazy Knowledge Base view did not receive focus: ${focusedLazyView}`);
+      throw new Error(`Knowledge Base view did not receive focus: ${focusedLazyView}`);
     }
-    await page.unroute(knowledgeChunkPattern);
     await page.goBack({ waitUntil: 'domcontentloaded' });
     await page.locator('[data-lazy-view="kanban-board"]').waitFor();
     const restoredBoardName = await boardSelector.locator('option:checked').textContent();
     if (restoredBoardName !== 'Release Board') {
-      throw new Error(`Lazy back navigation lost selected board state: ${restoredBoardName}`);
+      throw new Error(`Back navigation lost selected board state: ${restoredBoardName}`);
     }
-    console.log('  ✓ Lazy loading, keyboard focus, and back-navigation state verified.');
+    console.log('  ✓ View switch focus and back-navigation state verified.');
 
-    // A failed dynamic import must become an actionable, non-secret-bearing
-    // alert instead of a blank view. A separate page keeps this deliberate
-    // failure from poisoning the main page's React.lazy module cache.
-    const failurePage = await context.newPage();
-    await failurePage.route('**/assets/WorkspaceAdmin-*.js', (route) => route.abort('failed'));
-    await failurePage.goto(`${appUrl}/projects/e2e-isolated-test-project/admin`, { waitUntil: 'domcontentloaded' });
-    await failurePage.getByRole('alert').filter({ hasText: 'Workspace Admin could not be loaded' }).waitFor();
-    await failurePage.getByRole('button', { name: 'Reload Workspace Admin', exact: true }).waitFor();
-    await failurePage.close();
-    console.log('  ✓ Failed lazy chunk rendered an accessible recovery action.');
 
     // Step 3: Test Board View & Column Creation
     console.log('\n[3/8] Testing Kanban Board & Column Creation (+ Add Column)...');
@@ -711,7 +664,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.waitForSelector('text=Approved');
     console.log('  ✓ Status transitioned: In Review → Approved');
 
-    // Direct navigation must resolve the same lazy document surface and
+    // Direct navigation must resolve the same document surface and
     // selected document, rather than falling back to the board or losing the
     // deep-link identifier during project hydration.
     await page.goto(documentDeepLink, { waitUntil: 'domcontentloaded' });
@@ -719,7 +672,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     if (!new URL(page.url()).pathname.includes('/docs/')) {
       throw new Error(`Document deep link was not preserved: ${new URL(page.url()).pathname}`);
     }
-    console.log('  ✓ Direct document deep navigation restored the selected lazy view.');
+    console.log('  ✓ Direct document deep navigation restored the selected document view.');
 
     // Step 8: Real-Time Activity Log
     console.log('\n[8/8] Testing Activity Log View (Real-Time Feed)...');
@@ -920,191 +873,10 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       .map((card) => card.getAttribute('data-rfd-draggable-id')));
     if (cancelOrder.join(',') !== afterOrder.join(',')) throw new Error('Keyboard drag cancel mutated card order');
 
-    const shortcutsChunkPattern = '**/assets/ShortcutsHelpModal-*.js';
-    const accountChunkPattern = '**/assets/UserAccountModal-*.js';
-
-    // A lazy dialog owns a real modal layer before its chunk resolves. Toggling
-    // that pending invocation off must release isolation and restore the exact
-    // trigger; a disconnected trigger must be ignored safely on a later abort.
-    const cancelContext = await browser.newContext();
-    const cancelPage = await cancelContext.newPage();
-    let releaseCancelledChunk!: () => void;
-    const cancelledChunkGate = new Promise<void>((resolve) => { releaseCancelledChunk = resolve; });
-    await cancelPage.route(shortcutsChunkPattern, async (route) => {
-      await cancelledChunkGate;
-      await route.continue();
-    });
-    await cancelPage.goto(appUrl, { waitUntil: 'domcontentloaded' });
-    const cancelTrigger = cancelPage.getByRole('button', { name: 'Keyboard shortcuts' });
-    await cancelTrigger.focus();
-    await cancelTrigger.click();
-    let cancelledStatus = await assertPendingDialogIsolation(cancelPage, 'Keyboard Shortcuts dialog');
-    await cancelPage.keyboard.press('Shift+/');
-    await cancelledStatus.waitFor({ state: 'detached' });
-    const cancelledState = await cancelPage.evaluate((trigger: HTMLElement | SVGElement | null) => {
-      const root = document.getElementById('root');
-      return {
-        exactFocus: document.activeElement === trigger,
-        activeTag: document.activeElement?.tagName,
-        activeLabel: document.activeElement instanceof HTMLElement
-          ? document.activeElement.getAttribute('aria-label') || document.activeElement.getAttribute('placeholder') || document.activeElement.textContent?.trim().slice(0, 80)
-          : null,
-        triggerConnected: Boolean(trigger?.isConnected),
-        rootInert: Boolean(root?.inert),
-        rootHidden: root?.getAttribute('aria-hidden'),
-        bodyOverflow: document.body.style.overflow,
-      };
-    }, await cancelTrigger.elementHandle());
-    if (
-      !cancelledState.exactFocus
-      || cancelledState.rootInert
-      || cancelledState.rootHidden === 'true'
-      || cancelledState.bodyOverflow === 'hidden'
-    ) {
-      throw new Error(`Pending lazy cancel did not restore its trigger/root state: ${JSON.stringify(cancelledState)}`);
-    }
-    const removedTriggerHandle = await cancelTrigger.elementHandle();
-    if (!removedTriggerHandle) throw new Error('Unable to retain the shortcuts trigger for removal probe');
-    await cancelTrigger.click();
-    cancelledStatus = await assertPendingDialogIsolation(cancelPage, 'Keyboard Shortcuts dialog');
-    await removedTriggerHandle.evaluate((element: HTMLElement) => element.remove());
-    await cancelPage.keyboard.press('Escape');
-    await cancelledStatus.waitFor({ state: 'detached' });
-    const removedTriggerState = await cancelPage.evaluate(() => {
-      const root = document.getElementById('root');
-      return {
-        activeConnected: document.activeElement instanceof HTMLElement && document.activeElement.isConnected,
-        rootInert: Boolean(root?.inert),
-        rootHidden: root?.getAttribute('aria-hidden'),
-        bodyOverflow: document.body.style.overflow,
-      };
-    });
-    if (
-      !removedTriggerState.activeConnected
-      || removedTriggerState.rootInert
-      || removedTriggerState.rootHidden === 'true'
-      || removedTriggerState.bodyOverflow === 'hidden'
-    ) {
-      throw new Error(`Removed lazy-dialog trigger left stale focus/isolation: ${JSON.stringify(removedTriggerState)}`);
-    }
-    releaseCancelledChunk();
-    // Let the released handler finish its route.continue() before teardown.
-    await cancelPage.unrouteAll({ behavior: 'wait' });
-    await cancelContext.close();
-
-    // Invocation order, not chunk completion order, defines modal ownership.
-    // Account is invoked first, Shortcuts second, then their chunks resolve in
-    // reverse. Shortcuts must remain top and close first.
-    const concurrencyContext = await browser.newContext();
-    const concurrencyPage = await concurrencyContext.newPage();
-    let releaseAccountChunk!: () => void;
-    let releaseShortcutChunk!: () => void;
-    const accountChunkGate = new Promise<void>((resolve) => { releaseAccountChunk = resolve; });
-    const shortcutChunkGate = new Promise<void>((resolve) => { releaseShortcutChunk = resolve; });
-    await concurrencyPage.route(accountChunkPattern, async (route) => {
-      await accountChunkGate;
-      await route.continue();
-    });
-    await concurrencyPage.route(shortcutsChunkPattern, async (route) => {
-      await shortcutChunkGate;
-      await route.continue();
-    });
-    await concurrencyPage.goto(appUrl, { waitUntil: 'domcontentloaded' });
-    const concurrencyAccountTrigger = concurrencyPage.locator('header button[title*="Account"]');
-    await concurrencyAccountTrigger.click();
-    await assertPendingDialogIsolation(concurrencyPage, 'User Account dialog');
-    await concurrencyPage.getByRole('button', { name: 'Keyboard shortcuts', includeHidden: true })
-      .evaluate((trigger: HTMLButtonElement) => trigger.click());
-    await assertPendingDialogIsolation(concurrencyPage, 'Keyboard Shortcuts dialog');
-    releaseShortcutChunk();
-    const concurrentShortcuts = await assertAccessibleDialog(concurrencyPage, 'Keyboard Shortcuts');
-    releaseAccountChunk();
-    const concurrentAccount = concurrencyPage.locator('[role="dialog"]', {
-      has: concurrencyPage.locator('#account-dialog-title'),
-    });
-    await concurrentAccount.waitFor({ state: 'attached' });
-    const inverseResolutionState = await concurrencyPage.evaluate(() => {
-      const account = document.getElementById('account-dialog-title')?.closest<HTMLElement>('[role="dialog"]');
-      const shortcuts = document.getElementById('shortcuts-dialog-title')?.closest<HTMLElement>('[role="dialog"]');
-      const accountScrim = account?.closest<HTMLElement>('.muster-scrim');
-      const shortcutsScrim = shortcuts?.closest<HTMLElement>('.muster-scrim');
-      return {
-        accountHidden: accountScrim?.getAttribute('aria-hidden'),
-        accountInert: Boolean(accountScrim?.inert),
-        shortcutsHidden: shortcutsScrim?.getAttribute('aria-hidden'),
-        shortcutsInert: Boolean(shortcutsScrim?.inert),
-        focusInsideShortcuts: Boolean(shortcuts?.contains(document.activeElement)),
-      };
-    });
-    if (
-      inverseResolutionState.accountHidden !== 'true'
-      || !inverseResolutionState.accountInert
-      || inverseResolutionState.shortcutsHidden === 'true'
-      || inverseResolutionState.shortcutsInert
-      || !inverseResolutionState.focusInsideShortcuts
-    ) {
-      throw new Error(`Inverse lazy resolution reordered the modal stack: ${JSON.stringify(inverseResolutionState)}`);
-    }
-    await concurrencyPage.keyboard.press('Escape');
-    await concurrentShortcuts.waitFor({ state: 'detached' });
-    if (!await concurrentAccount.isVisible() || !await concurrentAccount.evaluate((dialog: HTMLElement) => dialog.contains(document.activeElement))) {
-      throw new Error('First Escape after inverse resolution did not reveal/focus the older Account dialog');
-    }
-    await concurrencyPage.keyboard.press('Escape');
-    await concurrentAccount.waitFor({ state: 'detached' });
-    if (!await concurrencyAccountTrigger.evaluate((trigger: HTMLElement) => document.activeElement === trigger)) {
-      throw new Error('Inverse-resolution stack did not restore the original Account trigger');
-    }
-    await concurrencyContext.close();
-
-    // A newer pending layer above an already-resolved dialog must consume
-    // Escape itself and reveal the underlying dialog without closing it.
-    const pendingOverResolvedContext = await browser.newContext();
-    const pendingOverResolvedPage = await pendingOverResolvedContext.newPage();
-    let releaseOverlayShortcut!: () => void;
-    const overlayShortcutGate = new Promise<void>((resolve) => { releaseOverlayShortcut = resolve; });
-    await pendingOverResolvedPage.route(shortcutsChunkPattern, async (route) => {
-      await overlayShortcutGate;
-      await route.continue();
-    });
-    await pendingOverResolvedPage.goto(appUrl, { waitUntil: 'domcontentloaded' });
-    await pendingOverResolvedPage.locator('header button[title*="Account"]').click();
-    const resolvedAccount = await assertAccessibleDialog(pendingOverResolvedPage, /Account|Operator/);
-    await pendingOverResolvedPage.getByRole('button', { name: 'Keyboard shortcuts', includeHidden: true })
-      .evaluate((trigger: HTMLButtonElement) => trigger.click());
-    const overlayPendingStatus = await assertPendingDialogIsolation(pendingOverResolvedPage, 'Keyboard Shortcuts dialog');
-    await pendingOverResolvedPage.keyboard.press('Escape');
-    await overlayPendingStatus.waitFor({ state: 'detached' });
-    if (!await resolvedAccount.isVisible() || !await resolvedAccount.evaluate((dialog: HTMLElement) => dialog.contains(document.activeElement))) {
-      throw new Error('Pending dialog Escape leaked through to its resolved underlying dialog');
-    }
-    releaseOverlayShortcut();
-    await pendingOverResolvedPage.unrouteAll({ behavior: 'wait' });
-    await pendingOverResolvedPage.keyboard.press('Escape');
-    await resolvedAccount.waitFor({ state: 'detached' });
-    const overlayCleanupState = await pendingOverResolvedPage.evaluate(() => {
-      const root = document.getElementById('root');
-      return {
-        rootInert: Boolean(root?.inert),
-        rootHidden: root?.getAttribute('aria-hidden'),
-        bodyOverflow: document.body.style.overflow,
-      };
-    });
-    if (overlayCleanupState.rootInert || overlayCleanupState.rootHidden === 'true' || overlayCleanupState.bodyOverflow === 'hidden') {
-      throw new Error(`Pending-over-resolved cleanup left isolation behind: ${JSON.stringify(overlayCleanupState)}`);
-    }
-    await pendingOverResolvedContext.close();
-
     const shortcutTrigger = page.getByRole('button', { name: 'Keyboard shortcuts' });
-    await page.route(shortcutsChunkPattern, async (route) => {
-      await sleep(400);
-      await route.continue();
-    });
     await shortcutTrigger.focus();
     await shortcutTrigger.click();
-    await page.getByRole('status').filter({ hasText: 'Loading Keyboard Shortcuts dialog' }).waitFor();
     const shortcutDialog = await assertAccessibleDialog(page, 'Keyboard Shortcuts');
-    await page.unroute(shortcutsChunkPattern);
     await assertNoSeriousAxeViolations(page, 'keyboard shortcuts dialog');
     for (let index = 0; index < 12; index += 1) await page.keyboard.press('Tab');
     if (!await shortcutDialog.evaluate((element: HTMLElement) => element.contains(document.activeElement))) {
@@ -1121,15 +893,15 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       throw new Error(`Dialog close did not restore focus and background state: ${JSON.stringify({ restored, unlocked })}`);
     }
 
-    // Closing unmounts the lazy boundary, so a second activation must capture
-    // this activation's opener rather than reusing the first handoff.
+    // Closing unmounts the dialog, so a second activation must capture this
+    // activation's opener rather than reusing the first handoff.
     await shortcutTrigger.focus();
     await shortcutTrigger.click();
     const reopenedShortcutDialog = await assertAccessibleDialog(page, 'Keyboard Shortcuts');
     await page.keyboard.press('Escape');
     await reopenedShortcutDialog.waitFor({ state: 'detached' });
     if (!await shortcutTrigger.evaluate((element: HTMLElement) => document.activeElement === element)) {
-      throw new Error('Repeated lazy shortcuts close did not restore its current opener');
+      throw new Error('Repeated shortcuts close did not restore its current opener');
     }
 
     // A top non-Shortcuts layer must consume the global shortcuts chord without
@@ -1198,34 +970,6 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       throw new Error(`Shortcut ownership cleanup failed: ${JSON.stringify(shortcutOwnershipCleanup)}`);
     }
 
-    // A failed lazy chunk recovers through the explicit reload action. Prove a
-    // fresh runtime can then open and close the dialog without inheriting the
-    // failed activation's focus handoff.
-    const retryPage = await context.newPage();
-    await retryPage.route(shortcutsChunkPattern, (route) => route.abort('failed'));
-    await retryPage.goto(appUrl, { waitUntil: 'domcontentloaded' });
-    const retryTrigger = retryPage.getByRole('button', { name: 'Keyboard shortcuts' });
-    await retryTrigger.focus();
-    await retryTrigger.click();
-    await retryPage.getByRole('alert').filter({ hasText: 'Keyboard Shortcuts dialog could not be loaded' }).waitFor();
-    await retryPage.unroute(shortcutsChunkPattern);
-    await retryPage.getByRole('button', { name: 'Reload Keyboard Shortcuts dialog' }).click();
-    await retryPage.waitForLoadState('domcontentloaded');
-    const recoveredTrigger = retryPage.getByRole('button', { name: 'Keyboard shortcuts' });
-    await recoveredTrigger.focus();
-    await recoveredTrigger.click();
-    const recoveredDialog = await assertAccessibleDialog(retryPage, 'Keyboard Shortcuts');
-    await retryPage.keyboard.press('Escape');
-    await recoveredDialog.waitFor({ state: 'detached' });
-    const retryRestored = await recoveredTrigger.evaluate((element: HTMLElement) => document.activeElement === element);
-    const retryUnlocked = await retryPage.evaluate(() => {
-      const root = document.getElementById('root');
-      return !root?.inert && root?.getAttribute('aria-hidden') !== 'true' && document.body.style.overflow !== 'hidden';
-    });
-    if (!retryRestored || !retryUnlocked) {
-      throw new Error(`Recovered lazy dialog did not restore focus/isolation: ${JSON.stringify({ retryRestored, retryUnlocked })}`);
-    }
-    await retryPage.close();
     const semanticRegressions = await page.evaluate(() => ({
       nestedInteractive: document.querySelectorAll('button button, button input, button select, button textarea, a button, a input, a select').length,
       unnamedButtons: Array.from(document.querySelectorAll<HTMLButtonElement>('button'))

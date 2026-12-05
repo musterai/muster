@@ -56,9 +56,7 @@ function canonicalModulePrefix(label, prefix) {
 
 function assertBudget(budget) {
   assertLimits('initialEntry', budget.initialEntry);
-  assertLimits('initialRoute', budget.initialRoute);
   assertLimits('defaultChunk', budget.defaultChunk);
-  assertStringArray('initialRoute.sources', budget.initialRoute?.sources);
   const overrides = budget.chunkOverrides;
   if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
     throw new Error('chunkOverrides must be an object');
@@ -271,15 +269,9 @@ export function checkBundleBudget({ manifest, metadata, budget, sizeOf }) {
 
   const entryRecord = entryRecords[0];
   const initialEntry = staticClosure([entryRecord.source]);
-  const initialRouteSources = budget.initialRoute.sources.map((suffix) => {
-    const matches = jsRecords.filter((record) => record.source.endsWith(suffix));
-    if (matches.length !== 1) {
-      throw new Error(`Initial-route source ending in ${suffix} must match exactly once (found ${matches.length})`);
-    }
-    return matches[0].source;
-  });
-  const initialRoute = staticClosure([entryRecord.source, ...initialRouteSources]);
-  const initialRouteFiles = new Set(initialRoute.map((record) => record.file));
+  // Every view is bundled with the app shell, so the entry's static closure is
+  // everything a browser fetches before the app can be used.
+  const startupFiles = new Set(initialEntry.map((record) => record.file));
 
   const failures = [];
   const exceptionByFile = new Map();
@@ -327,8 +319,8 @@ export function checkBundleBudget({ manifest, metadata, budget, sizeOf }) {
         `exception ${policyName} importers must be exactly ${allowedFacades.join(', ')} (found ${importerFacades.join(', ') || 'none'})`,
       );
     }
-    if (initialRouteFiles.has(chunk.file)) {
-      failures.push(`exception ${policyName} is reachable from the default startup route`);
+    if (startupFiles.has(chunk.file)) {
+      failures.push(`exception ${policyName} is reachable from startup`);
     }
   }
 
@@ -342,7 +334,6 @@ export function checkBundleBudget({ manifest, metadata, budget, sizeOf }) {
   };
 
   enforce('initial entry', sum(initialEntry), budget.initialEntry);
-  enforce('default board startup', sum(initialRoute), budget.initialRoute);
   for (const record of jsRecords) {
     const exception = exceptionByFile.get(record.file);
     // The entry chunk is held to the initial-entry limit, which already caps it with its closure.
@@ -354,7 +345,6 @@ export function checkBundleBudget({ manifest, metadata, budget, sizeOf }) {
     failures,
     entryFile: entryRecord.file,
     initialEntry: sum(initialEntry),
-    initialRoute: sum(initialRoute),
     chunks: [...jsRecords].sort((left, right) => right.bytes - left.bytes),
   };
 }
@@ -363,7 +353,6 @@ export function formatBundleReport(result) {
   const lines = [
     'Frontend bundle report (minified / gzip)',
     `  Initial entry: ${format(result.initialEntry.bytes)} / ${format(result.initialEntry.gzipBytes)}`,
-    `  Default board startup: ${format(result.initialRoute.bytes)} / ${format(result.initialRoute.gzipBytes)}`,
   ];
   for (const record of result.chunks) {
     lines.push(

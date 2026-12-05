@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User, Agent, AuditRecord } from '../../types.js';
 import { api, ApiError } from '../../api.js';
 import { RefreshCw, ChevronsDown } from 'lucide-react';
@@ -11,8 +11,11 @@ import {
   type AuditFilters,
 } from './audit-log-data.js';
 
-// The grid library and its stylesheet load only when this tab opens.
-const AuditLogGrid = lazy(() => import('./AuditLogGrid.js'));
+import { rememberedCache } from '../../remembered.js';
+
+/** The unfiltered first page, shown at once the next time the tab opens while a fresh copy loads. */
+const rememberedFirstPage = rememberedCache<{ records: AuditRecord[]; nextCursor: string | null }>(4);
+import AuditLogGrid from './AuditLogGrid.js';
 
 /** Rows per request: the server's maximum page size. */
 export const AUDIT_PAGE_SIZE = 100;
@@ -26,9 +29,10 @@ interface AuditLogPanelProps {
 
 export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users, agents, onError }) => {
   const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS);
-  const [records, setRecords] = useState<AuditRecord[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [remembered] = useState(() => rememberedFirstPage.get(workspaceId));
+  const [records, setRecords] = useState<AuditRecord[]>(remembered?.records ?? []);
+  const [nextCursor, setNextCursor] = useState<string | null>(remembered?.nextCursor ?? null);
+  const [loading, setLoading] = useState(!remembered);
   // Bumped whenever `records` is replaced rather than extended; the grid
   // swaps its rowData on a reset and appends with a transaction otherwise.
   const [resetKey, setResetKey] = useState(0);
@@ -49,7 +53,11 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users
           setRecords(page.items);
           setResetKey((k) => k + 1);
         }
-        setNextCursor(page.page.has_more ? page.page.next_cursor : null);
+        const next = page.page.has_more ? page.page.next_cursor : null;
+        setNextCursor(next);
+        if (!cursor && Object.keys(auditQueryFilters(filters)).length === 0) {
+          rememberedFirstPage.set(workspaceId, { records: page.items, nextCursor: next });
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         onError(err instanceof ApiError ? err.message : 'Failed to load the audit log');
@@ -130,9 +138,7 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users
       </div>
 
       <div className="h-[calc(100vh-320px)] min-h-[360px]">
-        <Suspense fallback={<div className="text-center py-16 muster-text-muted text-sm">Loading audit log…</div>}>
-          <AuditLogGrid rows={rows} resetKey={resetKey} loading={loading} onRowsNearEnd={loadMore} />
-        </Suspense>
+        <AuditLogGrid rows={rows} resetKey={resetKey} loading={loading} onRowsNearEnd={loadMore} />
       </div>
 
       {nextCursor && (

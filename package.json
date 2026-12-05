@@ -26,7 +26,7 @@
     "logout": "tsx src/cli.ts logout",
     "audit": "npm audit --audit-level=high",
     "audit:runtime": "npm audit --omit=dev --audit-level=high",
-    "build:ui": "vite build && npm run bundle:check",
+    "build:ui": "vite build && node scripts/compress-assets.mjs && npm run bundle:check",
     "bundle:check": "node scripts/check-frontend-bundle.mjs",
     "bundle:report": "node scripts/check-frontend-bundle.mjs --report-only",
     "build": "npm run build:ui && tsc && mkdir -p dist/db/migrations && cp src/db/migrations/* dist/db/migrations/",

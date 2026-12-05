@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.{ts,tsx}'],
+    setupFiles: ['tests/setup/forget-remembered.ts'],
     pool: 'threads',
     // Run test files one at a time (the Vitest 4+ replacement for
     // poolOptions.threads.singleThread). CI points the suite at a single

@@ -1,5 +1,5 @@
 // File: src/web/components/KnowledgeBase.tsx
-import React, { Suspense, lazy, useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   KnowledgeBase as KBType,
   KBFact,
@@ -23,16 +23,32 @@ import { LazyBoundary } from './LazyBoundary.js';
 import { parseKnowledgeUrl, updateKnowledgeBrowserLocation, type KnowledgeUrlState } from '../navigation.js';
 import { BookOpen, Plus, PlusCircle, Pencil, Trash2, X, Search, Filter, Network, ChevronRight, CircleAlert, SlidersHorizontal, Sparkles, ArrowUpRight, Link2 } from 'lucide-react';
 
-// The Browse tables load the grid library only when someone opens Browse.
-const loadKnowledgeGrids = () => import('./KnowledgeGrids.js');
-const LazyKnowledgeFactsGrid = lazy(() => loadKnowledgeGrids().then((module) => ({ default: module.KnowledgeFactsGrid })));
-const LazyKnowledgeEntitiesGrid = lazy(() => loadKnowledgeGrids().then((module) => ({ default: module.KnowledgeEntitiesGrid })));
+import { KnowledgeFactsGrid, KnowledgeEntitiesGrid } from './KnowledgeGrids.js';
+import { KnowledgeHealth } from './KnowledgeHealth.js';
+import { preloadable } from './preloadable.js';
+import { rememberedCache } from '../remembered.js';
 const BROWSE_PAGE_SIZE = 100;
 // Browse loads the scope whole so the table's own search and filters see
 // everything; beyond this many rows it says the list is cut short.
 const BROWSE_LIMIT = 2000;
-const LazyKnowledgeHealth = lazy(() => import('./KnowledgeHealth.js').then((module) => ({ default: module.KnowledgeHealth })));
-const LazyKnowledgeConnections = lazy(() => import('./KnowledgeConnections.js'));
+// The connections graph needs vis-network (~200 KiB gzip), so it stays out of
+// the app bundle. The Knowledge Base starts fetching it when it opens, and once
+// it has arrived the graph renders straight away, without a loading step.
+const KnowledgeConnectionsGraph = preloadable(() => import('./KnowledgeConnections.js'));
+
+// What the Knowledge Base loaded last time, so coming back to it shows the
+// knowledge bases, counts, answers and subjects at once instead of empty
+// tables, while fresh copies load in the background (see remembered.ts).
+const rememberedKbs = rememberedCache<KBType[]>(4);
+const rememberedOverview = rememberedCache<KBKnowledgeOverview>();
+/** Keyed by scope, question and whether replaced answers are included. */
+const rememberedBrowse = rememberedCache<{ facts: KBFactBrowseSummary[]; truncated: boolean }>();
+/** Keyed by scope. */
+const rememberedEntities = rememberedCache<KBEntitySummary[]>();
+const overviewKey = (scope: { kb_id?: string; project_id?: string } | null) =>
+  scope ? (scope.kb_id ? `kb:${scope.kb_id}` : `project:${scope.project_id}`) : null;
+const scopeOf = (kbId: string, projectId: string | undefined): { kb_id?: string; project_id?: string } | null =>
+  kbId !== 'all' ? { kb_id: kbId } : projectId ? { project_id: projectId } : null;
 
 interface KnowledgeBaseProps {
   currentProject: Project | null;
@@ -191,11 +207,20 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   onSelectEntity,
 }) => {
 
-  const [kbs, setKbs] = useState<KBType[]>([]);
   const initialKnowledgeUrl = useMemo(
     () => (typeof window === 'undefined' ? parseKnowledgeUrl('') : parseKnowledgeUrl(window.location.search)),
     [],
   );
+  const initialProjectScope = currentProject?.id || NO_PROJECT_SCOPE;
+  const [remembered] = useState(() => {
+    const scope = scopeOf(initialKnowledgeUrl.scope, currentProject?.id);
+    return {
+      kbs: rememberedKbs.get(initialProjectScope),
+      overview: rememberedOverview.get(overviewKey(scope) ?? ''),
+      entities: scope ? rememberedEntities.get(JSON.stringify(scope)) : undefined,
+    };
+  });
+  const [kbs, setKbs] = useState<KBType[]>(remembered.kbs ?? []);
   const [selectedKbId, setSelectedKbId] = useState<string>(initialKnowledgeUrl.scope);
   const [viewMode, setViewMode] = useState<KnowledgeUrlState['view']>(initialKnowledgeUrl.view);
   const [showConnections, setShowConnections] = useState<boolean>(initialKnowledgeUrl.view === 'graph');
@@ -209,6 +234,8 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   // Superseded answers stay out of the table unless asked for.
   const [includeReplaced, setIncludeReplaced] = useState(false);
   const [browseFactsLoading, setBrowseFactsLoading] = useState(false);
+  // True while the table shows remembered answers and a fresh copy is loading.
+  const [browseFromCache, setBrowseFromCache] = useState(false);
   const [browseFactsTruncated, setBrowseFactsTruncated] = useState(false);
   const [browseFactsKey, setBrowseFactsKey] = useState(0);
   const browseFactsRequestRef = useRef(0);
@@ -216,8 +243,8 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   // along with the overview counts.
   const [browseReloadKey, setBrowseReloadKey] = useState(0);
   const [factSummaries, setFactSummaries] = useState<KBFactBrowseSummary[]>([]);
-  const [overview, setOverview] = useState<KBKnowledgeOverview | null>(null);
-  const [entities, setEntities] = useState<KBEntitySummary[]>([]);
+  const [overview, setOverview] = useState<KBKnowledgeOverview | null>(remembered.overview ?? null);
+  const [entities, setEntities] = useState<KBEntitySummary[]>(remembered.entities ?? []);
   const [context, setContext] = useState<KBEntityContext | null>(null);
   const [selectedFact, setSelectedFact] = useState<KBFactBrowseSummary | null>(null);
   const [factDetailLoading, setFactDetailLoading] = useState(false);
@@ -226,17 +253,19 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   const [entitiesError, setEntitiesError] = useState<string | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
   const [entitiesLoading, setEntitiesLoading] = useState(false);
+  // True while the Subjects table shows remembered subjects and a fresh copy is loading.
+  const [entitiesFromCache, setEntitiesFromCache] = useState(false);
   const [contextLoading, setContextLoading] = useState(false);
   const [contextDepth, setContextDepth] = useState(initialKnowledgeUrl.depth);
   const [graphTree, setGraphTree] = useState<KBGraphTree>(EMPTY_GRAPH_TREE);
   const [selectedEntity, setSelectedEntity] = useState<EntityKnowledgeResult | null>(null);
-  const [kbsLoading, setKbsLoading] = useState<boolean>(true);
+  const [kbsLoading, setKbsLoading] = useState<boolean>(!remembered.kbs);
   const [kbsError, setKbsError] = useState<string | null>(null);
   const [factsLoading, setFactsLoading] = useState<boolean>(false);
   const [factsError, setFactsError] = useState<string | null>(null);
   const [graphLoading, setGraphLoading] = useState<boolean>(false);
   const [graphError, setGraphError] = useState<string | null>(null);
-  const [loadedKbsForProject, setLoadedKbsForProject] = useState<string | null>(null);
+  const [loadedKbsForProject, setLoadedKbsForProject] = useState<string | null>(remembered.kbs ? initialProjectScope : null);
   const kbRequestRef = useRef(0);
   const kbAbortRef = useRef<AbortController | null>(null);
   const dataRequestRef = useRef(0);
@@ -306,8 +335,12 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       setSelectedKbId('all');
       setFacts([]);
       setFactSummaries([]);
-      setOverview(null);
-      setEntities([]);
+      // The scope goes back to the whole project: start from what it showed last time, if anything.
+      const projectScopeInput = scopeOf('all', projectId);
+      const rememberedKbList = rememberedKbs.get(projectScope);
+      if (rememberedKbList) setKbs(rememberedKbList);
+      setOverview(rememberedOverview.get(overviewKey(projectScopeInput) ?? '') ?? null);
+      setEntities((projectScopeInput && rememberedEntities.get(JSON.stringify(projectScopeInput))) || []);
       setContext(null);
       setSelectedFact(null);
       setBrowseError(null);
@@ -315,7 +348,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       setContextError(null);
       setGraphTree(EMPTY_GRAPH_TREE);
       setSelectedEntity(null);
-      setLoadedKbsForProject(null);
+      setLoadedKbsForProject(rememberedKbList ? projectScope : null);
       readModelAvailableRef.current = null;
       overviewCacheRef.current.clear();
     }
@@ -326,6 +359,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       const list = await knowledgeApi.getKBs(projectId, controller.signal);
       if (requestId !== kbRequestRef.current || controller.signal.aborted) return;
       setKbs(list);
+      rememberedKbs.set(projectScope, list);
       setLoadedKbsForProject(projectScope);
     } catch (err) {
       if (isAbortError(err) || requestId !== kbRequestRef.current) return;
@@ -351,6 +385,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     const controller = signal ? null : new AbortController();
     const activeSignal = signal || controller!.signal;
     if (!signal) entitiesAbortRef.current = controller;
+    const entitiesKey = JSON.stringify(scope);
+    const cachedEntities = rememberedEntities.get(entitiesKey);
+    if (cachedEntities) setEntities(cachedEntities);
+    setEntitiesFromCache(Boolean(cachedEntities));
     setEntitiesLoading(true);
     setEntitiesError(null);
     try {
@@ -364,10 +402,13 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           readModelAvailableRef.current = true;
           const before = all.length;
           for (const entity of response.items) if (!all.some((known) => known.id === entity.id)) all.push(entity);
-          setEntities([...all]);
+          // Remembered subjects stay up until the full fresh list is in.
+          if (!cachedEntities) setEntities([...all]);
           const next = response.page.has_more && response.page.next_cursor ? response.page.next_cursor : undefined;
           cursor = next && next !== cursor && all.length > before ? next : undefined;
         } while (cursor && all.length < BROWSE_LIMIT);
+        setEntities([...all]);
+        rememberedEntities.set(entitiesKey, all);
         return;
       }
       const tree = graphTree;
@@ -406,7 +447,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       }
       setEntitiesError(getErrorMessage(error, 'Knowledge entities could not be loaded.'));
     } finally {
-      if (requestId === entitiesRequestRef.current && !activeSignal.aborted) setEntitiesLoading(false);
+      if (requestId === entitiesRequestRef.current && !activeSignal.aborted) {
+        setEntitiesLoading(false);
+        setEntitiesFromCache(false);
+      }
     }
   };
 
@@ -449,13 +493,17 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     }
   };
 
-  const loadBrowseFacts = async (scope: KBReadScopeInput, question: string) => {
+  /** `afterChange`: the reload follows an add, edit or delete, so say it is updating even over remembered answers. */
+  const loadBrowseFacts = async (scope: KBReadScopeInput, question: string, { afterChange = false } = {}) => {
     const requestId = ++browseFactsRequestRef.current;
     const isCurrent = () => requestId === browseFactsRequestRef.current;
-    setBrowseFacts([]);
+    const cacheKey = JSON.stringify([scope, question, includeReplaced]);
+    const cached = rememberedBrowse.get(cacheKey);
+    setBrowseFacts(cached ? cached.facts : []);
+    setBrowseFromCache(Boolean(cached) && !afterChange);
     setBrowseFactsKey(requestId);
     setBrowseFactsLoading(true);
-    setBrowseFactsTruncated(false);
+    setBrowseFactsTruncated(cached?.truncated ?? false);
     setBrowseError(null);
     const all: KBFactBrowseSummary[] = [];
     const seen = new Set<string>();
@@ -473,18 +521,24 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
           }
         }
         // Show each page as it arrives; the table appends instead of resetting.
-        setBrowseFacts([...all]);
+        // Remembered answers stay up until the full fresh list is in.
+        if (!cached) setBrowseFacts([...all]);
         const next = page.page.has_more && page.page.next_cursor ? page.page.next_cursor : undefined;
         // A page with nothing new, or a cursor that repeats, would loop forever.
         cursor = next && next !== cursor && all.length > before ? next : undefined;
       } while (cursor && all.length < BROWSE_LIMIT);
+      setBrowseFacts([...all]);
       setBrowseFactsTruncated(Boolean(cursor));
+      rememberedBrowse.set(cacheKey, { facts: all, truncated: Boolean(cursor) });
     } catch (error) {
       if (!isCurrent()) return;
       if (isReadModelUnavailable(error)) setBrowseFacts(null);
       else setBrowseError(getErrorMessage(error, 'Answers could not be loaded.'));
     } finally {
-      if (isCurrent()) setBrowseFactsLoading(false);
+      if (isCurrent()) {
+        setBrowseFactsLoading(false);
+        setBrowseFromCache(false);
+      }
     }
   };
 
@@ -519,8 +573,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     setBrowseError(null);
     setFactSummaries([]);
     setFacts([]);
-    if (!cachedOverview) setOverview(null);
-    else setOverview(cachedOverview);
+    setOverview(cachedOverview ?? rememberedOverview.get(scopeCacheKey ?? '') ?? null);
     setGraphError(null);
     setGraphTree(EMPTY_GRAPH_TREE);
     setGraphLoading(false);
@@ -532,7 +585,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         const readOverview = cachedOverview || await knowledgeApi.getKnowledgeOverview(scope, { facet_limit: 20 }, controller.signal);
         if (!isCurrent()) return;
         readModelAvailableRef.current = true;
-        if (!cachedOverview && scopeCacheKey) overviewCacheRef.current.set(scopeCacheKey, readOverview);
+        if (!cachedOverview && scopeCacheKey) {
+          overviewCacheRef.current.set(scopeCacheKey, readOverview);
+          rememberedOverview.set(scopeCacheKey, readOverview);
+        }
         setOverview(readOverview);
         setFactsLoading(false);
         return;
@@ -643,6 +699,10 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   };
 
   useEffect(() => {
+    KnowledgeConnectionsGraph.preload();
+  }, []);
+
+  useEffect(() => {
     void loadKBs(true);
     return () => {
       kbAbortRef.current?.abort();
@@ -668,10 +728,13 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
   // Older servers send no health counts.
   const healthCount = overview?.health ? Object.values(overview.health).reduce((sum, value) => sum + Number(value || 0), 0) : null;
   const question = normalizeKnowledgeQuery(debouncedSearchQuery);
+  const lastBrowseReloadKeyRef = useRef(browseReloadKey);
   useEffect(() => {
+    const afterChange = lastBrowseReloadKeyRef.current !== browseReloadKey;
+    lastBrowseReloadKeyRef.current = browseReloadKey;
     if (showConnections || tableView !== 'facts' || readModelAvailableRef.current === false) return;
     const scope = selectedScope();
-    if (scope) void loadBrowseFacts(scope, question);
+    if (scope) void loadBrowseFacts(scope, question, { afterChange });
   }, [showConnections, tableView, question, selectedKbId, currentProject?.id, includeReplaced, browseReloadKey]);
 
   // Legacy servers do not expose a bounded overview/context read model. Keep
@@ -1163,7 +1226,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
             <span>{overview?.totals.entities ?? '—'} subjects</span>
             <span aria-hidden="true">·</span>
             <span>{overview?.totals.relations ?? '—'} connections</span>
-            {browseFactsLoading && <span role="status" aria-live="polite" className="muster-accent">Updating answers…</span>}
+            {browseFactsLoading && !browseFromCache && <span role="status" aria-live="polite" className="muster-accent">Updating answers…</span>}
           </div>
         </section>
 
@@ -1185,9 +1248,9 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         {!showConnections && (
           <div className={selectedFact || detailEntity ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)]' : ''}>
             <section className="min-w-0" aria-label={tableView === 'facts' ? 'Answers' : tableView === 'health' ? 'Knowledge health' : 'Knowledge subjects'}>
-              {tableView === 'health' && <LazyBoundary label="Knowledge health" resetKey={selectedKbId}><Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Checking the knowledge…</div>}><LazyKnowledgeHealth key={selectedKbId} reloadKey={JSON.stringify(overview?.health ?? null)} scope={selectedScope()} showKnowledgeBase={selectedKbId === 'all'} onOpenFact={(id) => void handleOpenFactById(id)} onOpenEntity={(entity) => handleSelectEntitySummary({ ...entity, kb_id: entity.knowledge_base.id } as unknown as KBEntitySummary)} onChanged={() => void refreshData({ fresh: true })} /></Suspense></LazyBoundary>}
-              {tableView === 'facts' && <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading answers…</div>}><LazyKnowledgeFactsGrid key={question ? 'ranked' : 'all'} ranked={Boolean(question)} facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading : factsLoading} onOpenFact={(summary) => void handleSelectFact(summary)} />{browseFactsTruncated && <p className="mt-2 text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base or ask a question to narrow it.</p>}</Suspense>}
-              {tableView === 'entities' && (entitiesError && displayedEntities.length === 0 ? <div role="alert" className="muster-panel py-10 text-center text-sm muster-text-danger">{entitiesError}<button type="button" onClick={() => { const scope = selectedScope(); if (scope) void loadEntitiesData(scope); }} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <Suspense fallback={<div className="py-12 text-center text-sm muster-text-muted" role="status">Loading subjects…</div>}><LazyKnowledgeEntitiesGrid entities={displayedEntities} resetKey={selectedKbId} loading={entitiesLoading} onOpenEntity={handleSelectEntitySummary} /></Suspense>)}
+              {tableView === 'health' && <LazyBoundary label="Knowledge health" resetKey={selectedKbId}><KnowledgeHealth key={selectedKbId} reloadKey={JSON.stringify(overview?.health ?? null)} scope={selectedScope()} showKnowledgeBase={selectedKbId === 'all'} onOpenFact={(id) => void handleOpenFactById(id)} onOpenEntity={(entity) => handleSelectEntitySummary({ ...entity, kb_id: entity.knowledge_base.id } as unknown as KBEntitySummary)} onChanged={() => void refreshData({ fresh: true })} /></LazyBoundary>}
+              {tableView === 'facts' && <><KnowledgeFactsGrid key={question ? 'ranked' : 'all'} ranked={Boolean(question)} facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading && !browseFromCache : factsLoading} onOpenFact={(summary) => void handleSelectFact(summary)} />{browseFactsTruncated && <p className="mt-2 text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base or ask a question to narrow it.</p>}</>}
+              {tableView === 'entities' && (entitiesError && displayedEntities.length === 0 ? <div role="alert" className="muster-panel py-10 text-center text-sm muster-text-danger">{entitiesError}<button type="button" onClick={() => { const scope = selectedScope(); if (scope) void loadEntitiesData(scope); }} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <KnowledgeEntitiesGrid entities={displayedEntities} resetKey={selectedKbId} loading={entitiesLoading && !entitiesFromCache} onOpenEntity={handleSelectEntitySummary} />)}
             </section>
 
             {selectedFact && renderFactDetail()}
@@ -1207,7 +1270,7 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         {showConnections && (
           <section className="min-w-0" aria-labelledby="knowledge-connections-surface-title">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h2 id="knowledge-connections-surface-title" className="text-sm font-semibold muster-text-primary">Connections for {context?.root.name || selectedEntity?.entity.name || 'this subject'}</h2><p className="mt-1 text-xs muster-text-muted">The visual is optional; the entity and relation list remains the complete accessible path.</p></div><button type="button" className="muster-btn muster-btn-secondary min-h-[40px] text-xs" onClick={handleCloseConnections}><X className="h-3.5 w-3.5" />Back to answers</button></div>
-            {contextLoading && !hasContext ? <div className="muster-panel flex min-h-[360px] items-center justify-center text-sm muster-text-muted" role="status">Loading bounded connections…</div> : contextError && !hasContext ? <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center" role="alert"><p className="text-sm muster-text-danger">{contextError}</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { const entityId = context?.root.id || selectedEntity?.entity.id; if (entityId) void loadContextData(entityId, context?.root.knowledge_base.id || selectedEntity?.entity.kb_id); }}>Retry</button></div> : hasContext && displayedGraph.nodes.length > 0 ? <LazyBoundary label="Knowledge connections" resetKey={`${selectedKbId}:${context?.root.id || selectedEntity?.entity.id || 'scope'}`}><LazyKnowledgeConnections data={displayedGraph} selectedEntityId={context?.root.id || selectedEntity?.entity.id} searchQuery={searchQuery} onSelectNode={handleSelectGraphNode} onRequestDepthTwo={context?.depth === 1 ? handleRequestDepthTwo : undefined} /></LazyBoundary> : <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center"><Network className="h-8 w-8 muster-text-faint" aria-hidden="true" /><p className="mt-2 text-sm font-medium muster-text-primary">Choose a subject before opening connections.</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { setShowConnections(false); setViewMode('entities'); }}>Show subjects</button></div>}
+            {contextLoading && !hasContext ? <div className="muster-panel flex min-h-[360px] items-center justify-center text-sm muster-text-muted" role="status">Loading bounded connections…</div> : contextError && !hasContext ? <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center" role="alert"><p className="text-sm muster-text-danger">{contextError}</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { const entityId = context?.root.id || selectedEntity?.entity.id; if (entityId) void loadContextData(entityId, context?.root.knowledge_base.id || selectedEntity?.entity.kb_id); }}>Retry</button></div> : hasContext && displayedGraph.nodes.length > 0 ? <LazyBoundary label="Knowledge connections" resetKey={`${selectedKbId}:${context?.root.id || selectedEntity?.entity.id || 'scope'}`}><KnowledgeConnectionsGraph.Component data={displayedGraph} selectedEntityId={context?.root.id || selectedEntity?.entity.id} searchQuery={searchQuery} onSelectNode={handleSelectGraphNode} onRequestDepthTwo={context?.depth === 1 ? handleRequestDepthTwo : undefined} /></LazyBoundary> : <div className="muster-panel flex min-h-[240px] flex-col items-center justify-center text-center"><Network className="h-8 w-8 muster-text-faint" aria-hidden="true" /><p className="mt-2 text-sm font-medium muster-text-primary">Choose a subject before opening connections.</p><button type="button" className="muster-btn muster-btn-secondary mt-3 text-xs" onClick={() => { setShowConnections(false); setViewMode('entities'); }}>Show subjects</button></div>}
           </section>
         )}
       </section>

@@ -1,9 +1,8 @@
 // File: src/web/components/markdown-editor/CodeMirrorEditor.tsx
 //
-// The CodeMirror 6 half of MarkdownEditor. Loaded on demand (it pulls in the
-// vendor-editor chunk), so nothing here may be imported statically from the
-// app shell. Markdown stays plain text: the editor only highlights it, so what
-// agents write over MCP and what people type round-trip byte for byte.
+// The CodeMirror 6 editor behind MarkdownEditor. Markdown stays plain text:
+// the editor only highlights it, so what agents write over MCP and what people
+// type round-trip byte for byte.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Annotation, EditorState, type TransactionSpec } from '@codemirror/state';

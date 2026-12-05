@@ -11,7 +11,12 @@ import { knowledgeApi } from '../knowledge-api.js';
 import { KB_ENTITY_KINDS, kindLabel, type KbEntityKind } from '../../shared/kb-taxonomy.js';
 import type { KBHealthEntityRef, KBKnowledgeHealth, KBReadScopeInput } from '../types.js';
 
+import { rememberedCache } from '../remembered.js';
+
 export const HEALTH_LIST_LIMIT = 10;
+
+/** Shown at once the next time this scope's Health opens, while a fresh copy loads. */
+const rememberedHealth = rememberedCache<KBKnowledgeHealth>();
 
 export interface KnowledgeHealthProps {
   scope: KBReadScopeInput | null;
@@ -50,21 +55,23 @@ function KbTag({ show, name }: { show: boolean; name: string }) {
 }
 
 export function KnowledgeHealth({ scope, reloadKey, showKnowledgeBase, onOpenFact, onOpenEntity, onChanged }: KnowledgeHealthProps) {
-  const [health, setHealth] = useState<KBKnowledgeHealth | null>(null);
+  const scopeKey = scope ? `${scope.kb_id ?? ''}:${scope.project_id ?? ''}` : '';
+  const [health, setHealth] = useState<KBKnowledgeHealth | null>(() => rememberedHealth.get(scopeKey) ?? null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [kinds, setKinds] = useState<Record<string, KbEntityKind | ''>>({});
-  const scopeKey = scope ? `${scope.kb_id ?? ''}:${scope.project_id ?? ''}` : '';
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (!scope) return;
     setLoading(true);
     setError(null);
     try {
-      setHealth(await knowledgeApi.getKnowledgeHealth(scope, { limit: HEALTH_LIST_LIMIT }, signal));
+      const fresh = await knowledgeApi.getKnowledgeHealth(scope, { limit: HEALTH_LIST_LIMIT }, signal);
+      setHealth(fresh);
+      rememberedHealth.set(scopeKey, fresh);
     } catch (err) {
       if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : 'Health could not be loaded.');
