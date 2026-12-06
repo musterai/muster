@@ -63,25 +63,24 @@
   line-height: 20px;
 }
 
-/* Knowledge tables: a fixed height that leaves the page header in view on
- * larger screens; on a phone they fill what is left below the compact header
- * (KnowledgeBase makes that the only scrolling area). */
+/* Knowledge tables fill the height left below the view header, so the table
+ * is the one thing that scrolls (on a phone the card list does). */
 .muster-grid-phone-fill {
-  height: calc(100vh - 380px);
-  min-height: 360px;
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 320px;
 }
 
 @media (max-width: 639.98px) {
   .muster-grid-phone-fill {
-    flex: 1 1 auto;
-    height: auto;
     min-height: 240px;
   }
 
-  /* Cards have no columns to choose and a phone rarely wants a CSV; the
-   * question box above the answers searches them, so their toolbar goes
-   * entirely. Subjects keep the search box. */
-  .muster-grid-phone-lean .st-toolbar-btn,
+  /* Every grid shows cards on a phone: there are no columns to choose and a
+   * phone rarely wants a spreadsheet, so the column and export buttons go.
+   * The knowledge answers are searched by the question box above them, so
+   * their toolbar goes entirely; subjects keep their search box. */
+  .muster-grid .st-toolbar-btn,
   .muster-grid-phone-lean .st-toolbar-meta {
     display: none;
   }

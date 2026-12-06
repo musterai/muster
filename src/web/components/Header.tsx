@@ -128,10 +128,10 @@ export const Header: React.FC<HeaderProps> = ({
     : summary?.not_done_card_count ?? summary?.card_count;
 
   const tabs: { id: TabId; icon: React.ElementType; label: string }[] = [
-    { id: 'board', icon: Layout, label: `Kanban Board ${kanbanCount !== undefined ? `(${kanbanCount})` : ''}` },
-    { id: 'docs', icon: FileText, label: `Design Documents ${summary ? `(${summary.document_count})` : ''}` },
-    { id: 'kb', icon: Database, label: 'Knowledge Base' },
-    { id: 'activity', icon: Activity, label: 'Activity Log' },
+    { id: 'board', icon: Layout, label: `Board ${kanbanCount !== undefined ? `(${kanbanCount})` : ''}` },
+    { id: 'docs', icon: FileText, label: `Documents ${summary ? `(${summary.document_count})` : ''}` },
+    { id: 'kb', icon: Database, label: 'Knowledge' },
+    { id: 'activity', icon: Activity, label: 'Activity' },
     { id: 'agents', icon: Bot, label: `Agents ${summary ? `(${summary.active_agent_count}/${summary.agent_count})` : ''}` },
   ];
 

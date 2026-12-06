@@ -123,6 +123,10 @@ afterEach(async () => {
 const gridCell = (container: HTMLElement, text: string) =>
   Array.from(container.querySelectorAll<HTMLElement>('[role="gridcell"]')).find((cell) => cell.textContent?.includes(text));
 
+/** The view header's Filters toggle; the scope picker lives behind it. */
+const filtersButton = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent?.startsWith('Filters'))!;
+
 describe('KnowledgeBaseView reliability', () => {
   it('opens on a table of every answer and caches the overview while searching', async () => {
     vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
@@ -144,9 +148,8 @@ describe('KnowledgeBaseView reliability', () => {
     expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { limit: 100 });
     expect(getGraphTree).not.toHaveBeenCalled();
     expect(gridCell(container, 'Fast stream fact')).toBeDefined();
-    expect(container.textContent).toContain('48 answers in scope');
-    expect(container.textContent).toContain('18 subjects');
-    expect(container.textContent).toContain('22 connections');
+    expect(container.textContent).toContain('Answers (48)');
+    expect(container.textContent).toContain('Subjects (18)');
 
     const searchInput = container.querySelector('#knowledge-home-search') as HTMLInputElement;
     await act(async () => {
@@ -224,7 +227,7 @@ describe('KnowledgeBaseView reliability', () => {
       await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
       await settle();
       expect(gridCell(container, 'Alpha server')).toBeDefined();
-      expect(container.textContent).toContain('48 answers in scope');
+      expect(container.textContent).toContain('Answers (48)');
 
       await act(async () => {
         freshSubjects.resolve({ items: [{ ...subject, name: 'Alpha server (renamed)' }], page: { limit: 100, has_more: false, next_cursor: null } });
@@ -329,7 +332,8 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
     raceMode = true;
 
-    const selector = container.querySelector('select') as HTMLSelectElement;
+    await act(async () => { filtersButton(container).click(); });
+    const selector = container.querySelector('#knowledge-home-scope') as HTMLSelectElement;
     await act(async () => {
       selector.value = kbA.id;
       selector.dispatchEvent(new Event('change', { bubbles: true }));
@@ -568,7 +572,9 @@ describe('KnowledgeBaseView reliability', () => {
     expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { cursor: 'page-2', limit: 100 });
     expect(gridCell(container, 'First page answer')).toBeDefined();
     expect(gridCell(container, 'Second page answer')).toBeDefined();
-    expect(container.textContent).toContain('Ask the knowledge base');
+    expect(container.querySelector('#knowledge-home-search')).not.toBeNull();
+    // Filters stay folded away until asked for.
+    expect(container.querySelector('#knowledge-home-scope')).toBeNull();
     expect(container.textContent).not.toContain('Answer ledger');
     expect(container.textContent).not.toContain('Browse & filters');
     expect(container.textContent).not.toContain('Refine results');

@@ -5,6 +5,7 @@ import { api } from '../api.js';
 import { effectivePermissions } from '../../shared/permissions.js';
 import { PrincipalChip } from './PrincipalChip.js';
 import { AccessibleDialog } from './AccessibleDialog.js';
+import { ViewHeader } from './ViewHeader.js';
 
 function getOperatorName(users: User[], operatorUserId?: string | null): string | null {
   if (!operatorUserId) return null;
@@ -160,26 +161,16 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 font-sans space-y-6">
-
-      {/* Agents Header */}
-      <div className="flex-none flex items-center justify-between border-b border-muster-border pb-4">
-        <div>
-          <h2 className="text-lg font-sans font-bold muster-text-primary flex items-center">
-            <Bot className="w-5 h-5 mr-2 muster-accent" />
-            Registered Agents
-          </h2>
-          <p className="text-xs font-sans muster-text-muted mt-0.5">
-            AI agents registered on the platform
-          </p>
-        </div>
-        <button
-          onClick={onOpenRegisterAgent}
-          className="muster-btn muster-btn-primary"
-        >
-          <UserPlus className="w-3.5 h-3.5 mr-1.5" /> Register Agent
+    <div className="flex flex-col flex-1 h-full min-h-0 gap-3 sm:gap-4">
+      <ViewHeader
+        icon={Bot}
+        title="Agents"
+        meta={`${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} · ${agents.filter((agent) => agent.status === 'active').length} active`}
+      >
+        <button type="button" onClick={onOpenRegisterAgent} className="muster-btn muster-btn-primary">
+          <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />Register agent
         </button>
-      </div>
+      </ViewHeader>
 
       {/* Grid of Agents */}
       {agents.length === 0 ? (

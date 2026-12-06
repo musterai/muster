@@ -156,13 +156,18 @@ describe('grid views', () => {
     getEventsPage.mockResolvedValue(page([], null));
     await act(async () => root.render(<TacticalTerminal projectId="p" events={[]} agents={agents} cards={[]} documents={[]} />));
     await flush();
-    const select = container.querySelector('select') as HTMLSelectElement;
+    const filters = [...container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Filters'))!;
+    expect(filters.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { filters.click(); });
+    const select = container.querySelector('.muster-filter-bar select') as HTMLSelectElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'agent');
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await flush();
     expect(getEventsPage).toHaveBeenLastCalledWith('p', { entity_type: 'agent' }, { cursor: null, limit: ACTIVITY_PAGE_SIZE }, expect.any(AbortSignal));
+    // The Filters button says one filter narrows the list.
+    expect(filters.textContent).toContain('1 active');
   });
 
   it('card list hides archived cards and opens a card on row click', async () => {

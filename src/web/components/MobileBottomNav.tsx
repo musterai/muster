@@ -15,7 +15,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const items: { id: TabId; icon: React.ElementType; label: string }[] = [
     { id: 'board', icon: Layout, label: 'Board' },
     { id: 'docs', icon: FileText, label: 'Docs' },
-    { id: 'kb', icon: Database, label: 'KB' },
+    { id: 'kb', icon: Database, label: 'Knowledge' },
     { id: 'activity', icon: Activity, label: 'Activity' },
     { id: 'agents', icon: Bot, label: 'Agents' },
   ];

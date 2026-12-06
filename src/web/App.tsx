@@ -34,11 +34,11 @@ import { NewProjectModal, EditProjectModal, NewBoardModal, NewColumnModal, NewAg
 const parseLocation = readBrowserLocation;
 
 const ACTIVE_VIEW_TITLE: Record<TabType, string> = {
-  board: 'Kanban board',
+  board: 'Board',
   agents: 'Agents',
-  docs: 'Design documents',
-  activity: 'Activity log',
-  kb: 'Knowledge base',
+  docs: 'Documents',
+  activity: 'Activity',
+  kb: 'Knowledge',
   admin: 'Workspace settings',
 };
 

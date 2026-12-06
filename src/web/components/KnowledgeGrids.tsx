@@ -160,7 +160,8 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, o
         initialSortModel={ranked ? NO_SORT : FACT_SORT}
         theme={resolvedMode}
         density="compact"
-        globalSearch={{ placeholder: 'Search answers…', showResultCount: true }}
+        // The question box above the table searches answers; a second
+        // search box here would only filter what that one already found.
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
         columnChooser
         fitColumns

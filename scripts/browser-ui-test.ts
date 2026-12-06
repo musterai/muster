@@ -399,7 +399,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     console.log(`  ✓ Web UI Loaded! Title: "${pageTitle}"`);
 
     // Verify main brand heading
-    const headerTitle = await page.locator('header').textContent();
+    const headerTitle = await page.locator('header.muster-chrome').textContent();
     if (!headerTitle?.includes('Muster')) {
       throw new Error('Header title not found');
     }
@@ -482,7 +482,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     // View switch: navigate by keyboard, focus the new view's region, and
     // return through browser history without resetting the selected
     // project/board state held above the views.
-    const knowledgeTab = page.getByRole('button', { name: /Knowledge Base/ }).first();
+    const knowledgeTab = page.getByRole('button', { name: /^Knowledge$/ }).first();
     await knowledgeTab.focus();
     await knowledgeTab.press('Enter');
     const knowledgeRegion = page.locator('[data-lazy-view="knowledge-base"]');
@@ -619,7 +619,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     // Step 6: Agent Management View & Agent Removal
     console.log('\n[6/8] Testing Agents View, Registration & Removal (+ Agent)...');
     await page.click('button:has-text("Agents")');
-    await page.waitForSelector('text=Registered Agents');
+    await page.locator('main h2').filter({ hasText: /^Agents$/ }).waitFor();
 
     await page.click('button:has-text("+ User"), button:has-text("Register Agent")');
     await assertAccessibleDialog(page, 'Register Agent');
@@ -641,10 +641,10 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
 
     // Step 7: Design Document Vault
     console.log('\n[7/8] Testing Design Documents View (+ Doc & Approval Workflow)...');
-    await page.click('button:has-text("Design Documents")');
-    await page.waitForSelector('text=Design Documents');
+    await page.getByRole('button', { name: /^Documents( \(\d+\))?$/ }).first().click();
+    await page.locator('main h2').filter({ hasText: /^Documents$/ }).waitFor();
 
-    await page.getByRole('button', { name: 'Create Document', exact: true }).first().click();
+    await page.getByRole('button', { name: 'New document', exact: true }).click();
     await assertAccessibleDialog(page, 'Create Design Document');
     await assertNoSeriousAxeViolations(page, 'create document dialog');
 
@@ -676,7 +676,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
 
     // Step 8: Real-Time Activity Log
     console.log('\n[8/8] Testing Activity Log View (Real-Time Feed)...');
-    await page.click('button:has-text("Activity Log")');
+    await page.getByRole('button', { name: /^Activity$/ }).first().click();
     await page.waitForSelector('text=events');
     console.log('  ✓ Activity Log rendered cleanly.');
 
@@ -783,11 +783,12 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.keyboard.press('Escape');
     await invitationDialog.waitFor({ state: 'detached' });
     if (!await adminView.isVisible()) throw new Error('Invitation Escape left the workspace settings page');
-    await page.getByRole('button', { name: /Kanban Board/ }).first().click();
+    await page.getByRole('button', { name: /^Board( \(\d+\))?$/ }).first().click();
     await page.locator('[data-lazy-view="kanban-board"]').waitFor();
 
-    await page.getByRole('button', { name: /Knowledge Base/ }).click();
-    await page.getByRole('button', { name: 'Manage' }).click();
+    await page.getByRole('button', { name: /^Knowledge$/ }).first().click();
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('button', { name: 'Manage knowledge bases' }).click();
     const createKbDialog = await assertAccessibleDialog(page, 'Create New Knowledge Base');
     await assertNoSeriousAxeViolations(page, 'knowledge-base dialog');
     await createKbDialog.getByLabel('KB Name').fill('Browser Accessibility KB');
@@ -824,7 +825,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.getByRole('heading', { name: 'Context entities and relations' }).waitFor();
     await assertNoSeriousAxeViolations(page, 'knowledge connections');
 
-    await page.getByRole('button', { name: /Kanban Board/ }).click();
+    await page.getByRole('button', { name: /^Board( \(\d+\))?$/ }).click();
     // The direct document deep-link check above deliberately performs a full
     // reload on a route with no board slug, so the app reopens its default
     // board. Restore the board that owns the first card before exercising the

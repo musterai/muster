@@ -777,11 +777,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const drawerOpen = Boolean(cardDetails || isCreatingCard);
 
   return (
-    <section className="flex-1 flex flex-col h-full min-h-0 font-sans space-y-4" aria-labelledby="kanban-board-heading">
+    <section className="flex flex-1 flex-col h-full min-h-0 gap-3 font-sans sm:gap-4" aria-labelledby="kanban-board-heading">
       <h2 id="kanban-board-heading" className="sr-only">{board.name} Kanban board</h2>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{boardAnnouncement}</div>
       {cardActionError && !drawerOpen && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded border border-danger-600/40 bg-danger-950 px-3 py-2 text-xs text-danger-300">
+        <div role="alert" className="muster-badge muster-badge-danger flex w-full items-center justify-between gap-3 p-3 text-xs normal-case tracking-normal">
           <span>{cardActionError}</span>
           <button type="button" className="muster-btn muster-btn-ghost" onClick={() => setCardActionError(null)}>
             Dismiss
