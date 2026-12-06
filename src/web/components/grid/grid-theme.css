@@ -5,7 +5,7 @@
  * at the ramp on <html>; see DESIGN_LANGUAGE.md §2) instead of the grid's
  * built-in palette or the OS colour scheme. Wrap a grid in .muster-grid.
  *
- * Imported only by the lazily loaded grid components. Deliberately unlayered:
+ * Imported by the grid components. Deliberately unlayered:
  * Stramien ships its CSS in @layer stramien.*, and unlayered rules beat
  * layered ones without !important.
  */

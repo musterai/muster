@@ -1,20 +1,27 @@
 // File: src/web/components/kanban/CardListGrid.tsx
 //
 // The board's List view: every card of the board as a sortable, filterable
-// table. Loaded only through React.lazy from KanbanBoard, so the grid library
-// stays out of the startup bundle until someone picks List. Clicking a row
-// opens the same card drawer as the columns do.
+// table, or as cards on a phone. Clicking a row opens the same card drawer as
+// the columns do; a right-click offers Open card and Copy key as well.
 
 import '@stramien/core/styles.css';
 import '../grid/grid-theme.css';
-import React, { useMemo } from 'react';
-import { badgeColumn, relativeTimeColumn, StramienGrid, type ColDef } from '@stramien/react';
+import React, { useCallback, useMemo, useRef } from 'react';
+import {
+  badgeColumn,
+  relativeTimeColumn,
+  StramienGrid,
+  type ColDef,
+  type ContextMenuItemDef,
+  type GetContextMenuItemsParams,
+} from '@stramien/react';
 import type { Agent, Card, Column } from '../../types.js';
 import { useTheme } from '../../ThemeContext.js';
 import { useSyncedRowData } from '../grid/useSyncedRowData.js';
 import {
   COLUMN_ROLE_RANK,
   COLUMN_ROLE_TONES,
+  dueTone,
   PRIORITY_RANK,
   PRIORITY_TONES,
   toCardListRow,
@@ -44,6 +51,8 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
     width: 380,
     minWidth: 200,
     filter: 'text',
+    // On a phone the title, not the key, heads each card.
+    cardRole: 'title',
     cellSubtitle: ({ data }) => (data?.is_epic ? 'epic' : data?.epic ? `in ${data.epic}` : null),
   },
   {
@@ -70,14 +79,18 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
     headerName: 'Claimed by',
     width: 140,
     minWidth: 100,
+    cardHidden: true,
     valueFormatter: ({ value }) => (value ? String(value) : '—'),
   },
   {
     field: 'due_date',
     headerName: 'Due',
-    width: 110,
-    minWidth: 90,
+    width: 130,
+    minWidth: 120,
     valueFormatter: ({ value }) => (value ? new Date(String(value)).toLocaleDateString() : ''),
+    cellTone: ({ data }) => (data ? dueTone(data) : undefined),
+    // Muster's amber and red are close in light mode; the marker's shape tells them apart.
+    cellToneStyle: 'dot',
   },
   {
     ...relativeTimeColumn<CardListRow>({ style: 'short' }),
@@ -97,6 +110,8 @@ const GLOBAL_SEARCH = { placeholder: 'Search cards…', showResultCount: true };
 const getRowId = ({ data }: { data: CardListRow }) => data.id;
 const rowId = (row: CardListRow) => row.id;
 const gridStyle = { height: '100%' };
+// Key, (board,) column, priority, assignees, due and updated under the title.
+const CARD_LAYOUT = { fields: 7 };
 
 export default function CardListGrid({ cards, columns, agents, showBoard, boardId, onOpenCard }: CardListGridProps) {
   const { resolvedMode } = useTheme();
@@ -108,6 +123,18 @@ export default function CardListGrid({ cards, columns, agents, showBoard, boardI
   const columnDefs = useMemo(
     () => (showBoard ? [...COLUMN_DEFS.slice(0, 2), BOARD_COLUMN, ...COLUMN_DEFS.slice(2)] : COLUMN_DEFS),
     [showBoard],
+  );
+  // The board passes a new onOpenCard on every render; keep the menu function stable.
+  const openCardRef = useRef(onOpenCard);
+  openCardRef.current = onOpenCard;
+  const getContextMenuItems = useCallback(
+    ({ data, defaultItems }: GetContextMenuItemsParams<CardListRow>): ContextMenuItemDef<CardListRow>[] => [
+      { label: 'Open card', action: () => openCardRef.current(data.id) },
+      { label: `Copy key ${data.key}`, action: () => { navigator.clipboard?.writeText(data.key).catch(() => {}); } },
+      'separator',
+      ...defaultItems,
+    ],
+    [],
   );
 
   return (
@@ -127,6 +154,9 @@ export default function CardListGrid({ cards, columns, agents, showBoard, boardI
         csvExport={CSV_EXPORT}
         columnChooser
         fitColumns
+        cardLayout={CARD_LAYOUT}
+        contextMenu
+        getContextMenuItems={getContextMenuItems}
         ariaLabel="Cards"
         noRowsMessage="No cards on this board yet."
       />

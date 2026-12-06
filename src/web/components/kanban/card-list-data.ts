@@ -61,3 +61,24 @@ export function toCardListRow(card: Card, columns: Column[], agents: Agent[], no
     board: card.board_name ?? null,
   };
 }
+
+/** Local calendar day of `time` as YYYY-MM-DD, the shape due dates are stored in. */
+function localDay(time: number, addDays = 0): string {
+  const date = new Date(time);
+  date.setDate(date.getDate() + addDays);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/**
+ * How the Due cell is colored: red once the day has passed, amber when it is
+ * today or tomorrow. Finished cards (a terminal column) and cards without a
+ * due date get no color.
+ */
+export function dueTone(row: Pick<CardListRow, 'due_date' | 'column_role'>, now = Date.now()): 'danger' | 'warning' | undefined {
+  if (!row.due_date || row.column_role === 'terminal') return undefined;
+  const due = row.due_date.slice(0, 10);
+  if (due < localDay(now)) return 'danger';
+  if (due <= localDay(now, 1)) return 'warning';
+  return undefined;
+}

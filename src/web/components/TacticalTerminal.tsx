@@ -2,7 +2,7 @@
 //
 // The project Activity Log. Pages through the project's events with the
 // cursor API (filtered by entity type on the server), shows live events from
-// the SSE stream on top, and renders them in a lazily loaded Stramien grid.
+// the SSE stream on top, and renders them in a Stramien grid.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Event, Agent, Card, Document } from '../types.js';
 import { api, ApiError } from '../api.js';

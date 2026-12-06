@@ -230,6 +230,8 @@ describe('AuditLogGrid', () => {
     expect(text).toContain('Ada Admin');
     expect(text).toContain('token.revoke');
     expect(text).toContain('tok-9');
+    const buttons = [...container.querySelectorAll('button')].map((button) => button.textContent?.trim());
+    expect(buttons).toEqual(expect.arrayContaining(['Export CSV', 'Export Excel']));
   });
 
   it('appends rows on the same resetKey and replaces them on a new one', async () => {

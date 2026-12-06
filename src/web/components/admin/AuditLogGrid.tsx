@@ -1,9 +1,7 @@
 // File: src/web/components/admin/AuditLogGrid.tsx
 //
-// The Stramien grid behind the admin audit log. Loaded only through
-// React.lazy from AuditLogPanel, so the grid library and its stylesheet
-// (~85 KB gzip together) stay out of the startup bundle and out of the admin
-// chunk until someone opens the Audit Log tab.
+// The Stramien grid behind the admin audit log: exports to CSV and Excel, and
+// shows as cards on a phone.
 
 import '@stramien/core/styles.css';
 import '../grid/grid-theme.css';
@@ -59,6 +57,7 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
     headerName: 'Action',
     width: 210,
     minWidth: 160,
+    cardRole: 'title',
   } as ColDef<AuditGridRow>,
   { field: 'target_type', headerName: 'Target', width: 120, filter: 'set' },
   {
@@ -82,6 +81,8 @@ const DEFAULT_COL_DEF: Partial<ColDef<AuditGridRow>> = { sortable: true, resizab
 const INITIAL_SORT = [{ colId: 'created_at', sort: 'desc' as const }];
 
 const CSV_EXPORT = { fileName: 'muster-audit-log.csv', includeHiddenColumns: true };
+const EXCEL_EXPORT = { fileName: 'muster-audit-log.xlsx', sheetName: 'Audit log', includeHiddenColumns: true };
+const CARD_LAYOUT = true;
 
 const GLOBAL_SEARCH = { placeholder: 'Search loaded entries…', showResultCount: true };
 
@@ -142,11 +143,13 @@ export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }:
         density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
+        excelExport={EXCEL_EXPORT}
         columnChooser
         fitColumns
         masterDetail
         detailRowHeight={260}
         detailCellRenderer={AuditPayloadDetail}
+        cardLayout={CARD_LAYOUT}
         loading={loading && baseRows.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Audit log"

@@ -1,8 +1,7 @@
 // File: src/web/components/ActivityLogGrid.tsx
 //
-// The Stramien grid behind the project Activity Log. Loaded only through
-// React.lazy from TacticalTerminal, so the grid library stays out of the
-// startup bundle until someone opens the tab. Live events arrive at the top
+// The Stramien grid behind the project Activity Log, shown as cards on a
+// phone. Live events arrive at the top
 // and older pages at the bottom through transactions (useSyncedRowData), so
 // neither resets scroll, sort or open payload rows.
 
@@ -85,7 +84,7 @@ const COLUMN_DEFS: ColDef<ActivityRow>[] = [
     minWidth: 100,
     filter: 'set',
   } as ColDef<ActivityRow>,
-  { field: 'description', headerName: 'What happened', width: 520, minWidth: 220, filter: 'text' },
+  { field: 'description', headerName: 'What happened', width: 520, minWidth: 220, filter: 'text', cardRole: 'title' },
   {
     colId: 'payload',
     headerName: 'Payload',
@@ -101,6 +100,7 @@ const GLOBAL_SEARCH = { placeholder: 'Search loaded events…', showResultCount:
 const getRowId = ({ data }: { data: ActivityRow }) => data.id;
 const rowId = (row: ActivityRow) => row.id;
 const gridStyle = { height: '100%' };
+const CARD_LAYOUT = true;
 
 export function ActivityPayloadDetail({ data }: Pick<DetailCellRendererParams<ActivityRow>, 'data'>) {
   return (
@@ -139,6 +139,7 @@ export default function ActivityLogGrid({ rows, resetKey, loading, onRowsNearEnd
         masterDetail
         detailRowHeight={220}
         detailCellRenderer={ActivityPayloadDetail}
+        cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Activity log"

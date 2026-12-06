@@ -2,14 +2,14 @@
 //
 // The knowledge base tables: Answers (facts) and Subjects (entities). The
 // knowledge view loads the whole scope, or the server's answers to a question,
-// and leaves all further searching, sorting and filtering to these tables. Loaded only through React.lazy from
-// KnowledgeBase, so the grid library stays out of the startup bundle until
-// someone opens Browse. Clicking a row opens the answer or subject detail.
+// and leaves all further searching, sorting and filtering to these tables.
+// Clicking a row opens the answer or subject detail. On a phone the rows show
+// as cards.
 
 import '@stramien/core/styles.css';
 import './grid/grid-theme.css';
 import React, { useMemo, useRef } from 'react';
-import { percentColumn, relativeTimeColumn, StramienGrid, type ColDef } from '@stramien/react';
+import { percentColumn, relativeTimeColumn, StramienGrid, toneColumn, type ColDef } from '@stramien/react';
 import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
 import { kindLabel } from '../../shared/kb-taxonomy.js';
 import { useTheme } from '../ThemeContext.js';
@@ -100,7 +100,8 @@ const FACT_COLUMNS: ColDef<FactRow>[] = [
   { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set' },
   { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
-  { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
+  // Amber below 70%: an answer worth checking before relying on it.
+  { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 70: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
   { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100 } as ColDef<FactRow>,
   { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
   { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set' },
@@ -125,6 +126,7 @@ const FACT_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
 const NO_SORT: typeof FACT_SORT = [];
 const ENTITY_SORT = [{ colId: 'facts', sort: 'desc' as const }];
 const gridStyle = { height: '100%' };
+const CARD_LAYOUT = true;
 const byId = (row: { id: string }) => row.id;
 const getRowId = ({ data }: { data: { id: string } }) => data.id;
 
@@ -161,6 +163,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, o
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
         columnChooser
         fitColumns
+        cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Browse answers"
@@ -199,6 +202,7 @@ export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntit
         csvExport={{ fileName: 'muster-subjects.csv' }}
         columnChooser
         fitColumns
+        cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         ariaLabel="Knowledge subjects"
         noRowsMessage="No subjects are attached to this scope."

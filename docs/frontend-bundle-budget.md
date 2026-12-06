@@ -13,12 +13,12 @@ replaced the textarea. Muster is a self-hosted app that people keep open all
 day, so a few hundred kilobytes more on the first load is a better trade than
 flashes between every action.
 
-Measured with `npm run build:ui` on 2026-12-05:
+Measured with `npm run build:ui` on 2026-12-06, with Stramien 0.20:
 
 | Build | Minified JavaScript | Gzip JavaScript |
 | :-- | --: | --: |
-| Startup (entry and its static imports) | 1,193 KiB | 352 KiB |
-| Graph vendor, fetched when the Knowledge Base opens | 748 KiB | 191 KiB |
+| Startup (entry and its static imports) | 1,327 KiB | 392 KiB |
+| Graph vendor, fetched when the Knowledge Base opens | 748 KiB | 190 KiB |
 
 ## Serving
 
