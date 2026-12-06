@@ -683,7 +683,8 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     console.log('\n[A11y] Testing dialog focus, semantics, touch targets and motion preferences...');
     const overlayInventory = [
       ['src/web/components/TokensView.tsx', 2],
-      ['src/web/components/KnowledgeBase.tsx', 5],
+      // Five form dialogs plus the answer/subject sheet on phones and tablets.
+      ['src/web/components/KnowledgeBase.tsx', 6],
       ['src/web/components/admin/RolesPanel.tsx', 1],
       ['src/web/components/admin/InvitationsPanel.tsx', 1],
       ['src/web/components/AgentGrid.tsx', 1],

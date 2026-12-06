@@ -52,6 +52,45 @@
   letter-spacing: 0.06em;
 }
 
+/* A card title marked TWO_LINE_CARD_TITLE (card-title.ts) wraps onto
+ * the second line the grid reserves for it instead of being cut off. */
+.muster-grid .st-grid.st-card-layout .st-cell.st-card-title.st-card-two-line .st-cell-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 20px;
+}
+
+/* Knowledge tables: a fixed height that leaves the page header in view on
+ * larger screens; on a phone they fill what is left below the compact header
+ * (KnowledgeBase makes that the only scrolling area). */
+.muster-grid-phone-fill {
+  height: calc(100vh - 380px);
+  min-height: 360px;
+}
+
+@media (max-width: 639.98px) {
+  .muster-grid-phone-fill {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 240px;
+  }
+
+  /* Cards have no columns to choose and a phone rarely wants a CSV; the
+   * question box above the answers searches them, so their toolbar goes
+   * entirely. Subjects keep the search box. */
+  .muster-grid-phone-lean .st-toolbar-btn,
+  .muster-grid-phone-lean .st-toolbar-meta {
+    display: none;
+  }
+
+  .muster-grid-phone-lean:not(.muster-grid-phone-search) .st-toolbar {
+    display: none;
+  }
+}
+
 .muster-grid-mono {
   font-family: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
   font-size: 11px;

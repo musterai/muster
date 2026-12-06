@@ -94,10 +94,19 @@ async function settle() {
 
 let container: HTMLDivElement;
 let root: Root;
+/** Whether the window is laptop-wide (`lg`), where an opened answer sits beside the table. */
+let wide = true;
 
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  wide = true;
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 1024px)' ? wide : false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -563,5 +572,35 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).not.toContain('Answer ledger');
     expect(container.textContent).not.toContain('Browse & filters');
     expect(container.textContent).not.toContain('Refine results');
+  });
+
+  it('opens an answer in a sheet over the table on a phone, and closes it with Escape', async () => {
+    wide = false;
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
+      items: [browseSummary('summary-1', 'Fast stream fact')],
+      page: { limit: 24, has_more: false, next_cursor: null },
+    });
+    vi.spyOn(knowledgeApi, 'getKBFact').mockResolvedValue({ ...fact('summary-1', kbA.id, 'Fast stream fact'), content: 'The whole answer text.' });
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => gridCell(container, 'Fast stream fact')!.click());
+    await settle();
+
+    const sheet = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="knowledge-answer-detail-title"]');
+    expect(sheet).not.toBeNull();
+    expect(sheet!.textContent).toContain('The whole answer text.');
+    expect(container.querySelector('aside[aria-labelledby="knowledge-answer-detail-title"]')).toBeNull();
+
+    await act(async () => {
+      (document.activeElement ?? sheet!).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });

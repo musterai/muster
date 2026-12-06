@@ -17,6 +17,7 @@ import {
 } from '@stramien/react';
 import { useTheme } from '../ThemeContext.js';
 import { auditActionTone, formatPayload } from './admin/audit-log-data.js';
+import { TWO_LINE_CARD_TITLE } from './grid/card-title.js';
 import { useSyncedRowData } from './grid/useSyncedRowData.js';
 
 export interface ActivityRow {
@@ -84,7 +85,7 @@ const COLUMN_DEFS: ColDef<ActivityRow>[] = [
     minWidth: 100,
     filter: 'set',
   } as ColDef<ActivityRow>,
-  { field: 'description', headerName: 'What happened', width: 520, minWidth: 220, filter: 'text', cardRole: 'title' },
+  { field: 'description', headerName: 'What happened', width: 520, minWidth: 220, filter: 'text', cardRole: 'title', ...TWO_LINE_CARD_TITLE },
   {
     colId: 'payload',
     headerName: 'Payload',

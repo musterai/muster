@@ -14,6 +14,7 @@ import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
 import { kindLabel } from '../../shared/kb-taxonomy.js';
 import { useTheme } from '../ThemeContext.js';
 import { useSyncedRowData } from './grid/useSyncedRowData.js';
+import { TWO_LINE_CARD_TITLE } from './grid/card-title.js';
 
 export interface FactRow {
   id: string;
@@ -94,17 +95,17 @@ function useCachedRows<T extends object, R>(items: T[], map: (item: T) => R): R[
 
 const FACT_COLUMNS: ColDef<FactRow>[] = [
   // The hidden Excerpt column keeps the body searchable and in the CSV.
-  { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false },
+  { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false, ...TWO_LINE_CARD_TITLE },
   { field: 'category', headerName: 'Category', width: 130, minWidth: 100, filter: 'set' },
   { field: 'subject', headerName: 'Subject', width: 170, minWidth: 110, filter: 'text' },
-  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set' },
+  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set', cardHidden: true },
   { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set', cardHidden: true },
   // Amber below 70%: an answer worth checking before relying on it.
   { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 70: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100 } as ColDef<FactRow>,
-  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set' },
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100, cardHidden: true } as ColDef<FactRow>,
+  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right', cardHidden: true },
+  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set', cardHidden: true },
   { field: 'recorded_by', headerName: 'Recorded by', width: 140, minWidth: 90, filter: 'text', hide: true },
   { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
@@ -114,8 +115,8 @@ const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
   { field: 'name', headerName: 'Subject', width: 240, minWidth: 140, filter: 'text' },
   { field: 'kind', headerName: 'Kind', width: 120, minWidth: 90, filter: 'set' },
   { field: 'type', headerName: 'Type', width: 150, minWidth: 90, filter: 'set' },
-  { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono' },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
+  { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono', cardHidden: true },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set', cardHidden: true },
   { field: 'facts', headerName: 'Facts', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
   { field: 'links', headerName: 'Links', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
   { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<EntityRow>,
@@ -147,7 +148,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, o
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts]);
   return (
-    <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
+    <div className="muster-grid muster-grid-phone-fill muster-grid-phone-lean">
       <StramienGrid<FactRow>
         style={gridStyle}
         rowData={rowData}
@@ -186,7 +187,7 @@ export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntit
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(entities.map((entity) => [entity.id, entity])), [entities]);
   return (
-    <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
+    <div className="muster-grid muster-grid-phone-fill muster-grid-phone-lean muster-grid-phone-search">
       <StramienGrid<EntityRow>
         style={gridStyle}
         rowData={rowData}
