@@ -239,12 +239,14 @@ export class AgentService {
       );
       // Keep the principal and agent row so comments, documents and audit
       // records retain attribution. Null role/operator makes the tombstone
-      // cryptographically powerless; status keeps it out of active telemetry.
+      // cryptographically powerless; status keeps it out of active telemetry
+      // and removed_at keeps it off the roster.
       await tx.execute(
         `UPDATE agent
-         SET status = 'offline', operator_user_id = NULL, role_id = NULL, capabilities = NULL
+         SET status = 'offline', operator_user_id = NULL, role_id = NULL, capabilities = NULL,
+             removed_at = COALESCE(removed_at, ?)
          WHERE id = ?`,
-        [id],
+        [now, id],
       );
     })(adapter);
   }
@@ -332,6 +334,7 @@ export class AgentService {
       role_id: row.role_id,
       workspace_id: row.workspace_id,
       created_at: row.created_at,
+      removed_at: row.removed_at ?? null,
     };
   }
 
@@ -350,6 +353,7 @@ export class AgentService {
       role_id: row.role_id,
       workspace_id: row.workspace_id,
       created_at: row.created_at,
+      removed_at: row.removed_at ?? null,
     }));
   }
 
@@ -378,6 +382,7 @@ export class AgentService {
       role_id: row.role_id,
       workspace_id: row.workspace_id,
       created_at: row.created_at,
+      removed_at: row.removed_at ?? null,
     }));
     return toPage(agents, limit, row => encodeCursor(scope, [row.created_at, row.id]));
   }

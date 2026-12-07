@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { currentAgents } from '../agent-grid-data.js';
 import {
   Card,
   CardDetails,
@@ -461,7 +462,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                           {u.display_name}
                         </option>
                       ))}
-                      {agents.map((a) => (
+                      {currentAgents(agents).map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
                         </option>
@@ -704,7 +705,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                             {u.display_name}
                           </option>
                         ))}
-                        {agents.map((a) => (
+                        {currentAgents(agents).map((a) => (
                           <option key={a.id} value={a.id}>
                             {a.name}
                           </option>

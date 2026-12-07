@@ -256,6 +256,13 @@ describe('Domain Services Integration Tests', () => {
       role_id: null,
       capabilities: [],
     });
+    // Marked removed so the roster and counts leave it out, while history
+    // can still resolve its name.
+    expect(tombstone?.removed_at).toEqual(expect.any(String));
+    expect(tombstone?.name).toBe('Agent To Remove');
+    const firstRemoval = tombstone?.removed_at;
+    await agentService.unregister(agent.id);
+    expect((await agentService.getById(agent.id))?.removed_at).toBe(firstRemoval);
   });
 
   it('Bug 1.4: document creation and update succeed without version title error', async () => {

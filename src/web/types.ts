@@ -50,6 +50,8 @@ export interface Agent {
   operator_user_id?: string | null;
   role_id?: string | null;
   workspace_id?: string | null;
+  /** Set when the agent was removed: kept so history still shows its name. */
+  removed_at?: string | null;
 }
 
 /** A human workspace member — see the Agent/User split in DESIGN_LANGUAGE.md and design doc §4.1. */

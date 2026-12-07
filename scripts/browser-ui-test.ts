@@ -627,7 +627,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.fill('input[placeholder*="my-agent"]', 'Browser-Testing-Bot');
     await page.fill('input[placeholder*="code, testing"]', 'testing');
     await page.click('button[type="submit"]:has-text("Add User")');
-    await page.locator('h3').filter({ hasText: 'Browser-Testing-Bot' }).waitFor();
+    await page.getByRole('gridcell').filter({ hasText: 'Browser-Testing-Bot' }).first().waitFor();
     console.log('  ✓ New agent "Browser-Testing-Bot" registered and displayed in grid.');
 
     // Heartbeat test

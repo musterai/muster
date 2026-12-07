@@ -130,3 +130,11 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Row action buttons (actionsColumn) are touch targets on a phone or tablet. */
+@media (max-width: 639.98px), (pointer: coarse) {
+  .muster-grid .st-action-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+}

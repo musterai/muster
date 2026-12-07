@@ -1,47 +1,88 @@
-import React, { useEffect, useState } from 'react';
+import '@stramien/core/styles.css';
+import './grid/grid-theme.css';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { actionsColumn, relativeTimeColumn, StramienGrid, toneColumn, type ColDef } from '@stramien/react';
 import { Agent, Card, User, Role } from '../types.js';
-import { Bot, Clock, RefreshCw, UserPlus, Trash2, ShieldCheck, Edit3, Pencil, X, Save } from 'lucide-react';
+import { Bot, UserPlus, Edit3, X, Save } from 'lucide-react';
 import { api } from '../api.js';
-import { effectivePermissions } from '../../shared/permissions.js';
-import { PrincipalChip } from './PrincipalChip.js';
+import { useTheme } from '../ThemeContext.js';
 import { AccessibleDialog } from './AccessibleDialog.js';
 import { ViewHeader } from './ViewHeader.js';
+import { currentAgents, NO_OPERATOR, toAgentRow, type AgentRow } from './agent-grid-data.js';
+import { useSyncedRowData } from './grid/useSyncedRowData.js';
 
-function getOperatorName(users: User[], operatorUserId?: string | null): string | null {
-  if (!operatorUserId) return null;
-  const op = users.find(u => u.id === operatorUserId);
-  return op ? op.display_name : null;
+interface AgentActions {
+  edit: (id: string) => void;
+  ping: (id: string) => void;
+  remove: (row: AgentRow) => void;
 }
 
-/** Agents grouped under their operator — the relationship the permission
- * intersection (design doc §4) is computed from, so a flat roster would hide it. */
-function groupByOperator(agents: Agent[], users: User[]): { operator: User | null; agents: Agent[] }[] {
-  const byOperator = new Map<string, Agent[]>();
-  const unassigned: Agent[] = [];
-
-  for (const agent of agents) {
-    if (!agent.operator_user_id) {
-      unassigned.push(agent);
-      continue;
-    }
-    const bucket = byOperator.get(agent.operator_user_id) || [];
-    bucket.push(agent);
-    byOperator.set(agent.operator_user_id, bucket);
-  }
-
-  const groups = Array.from(byOperator.entries())
-    .map(([operatorId, groupAgents]) => ({
-      operator: users.find(u => u.id === operatorId) || null,
-      agents: groupAgents,
-    }))
-    .sort((a, b) => (a.operator?.display_name || '').localeCompare(b.operator?.display_name || ''));
-
-  if (unassigned.length > 0) {
-    groups.push({ operator: null, agents: unassigned });
-  }
-
-  return groups;
+/** One table for every agent: the operator column replaces the old per-operator
+ * groups, and the effective permissions show the operator intersection
+ * (design doc §4) with who reduced them. */
+function agentColumns(actions: React.MutableRefObject<AgentActions>): ColDef<AgentRow>[] {
+  return [
+    { field: 'name', headerName: 'Agent', width: 220, minWidth: 150, filter: 'text', cardRole: 'title' },
+    {
+      field: 'operator',
+      headerName: 'Operator',
+      width: 170,
+      minWidth: 120,
+      filter: 'set',
+      cellTone: ({ value }) => (value === NO_OPERATOR ? 'neutral' : null),
+    },
+    {
+      ...toneColumn<AgentRow>({ map: { active: 'success', idle: 'warning', offline: 'neutral' }, style: 'dot' }),
+      field: 'status',
+      headerName: 'Status',
+      width: 110,
+      minWidth: 90,
+      filter: 'set',
+      valueFormatter: ({ value }) => (typeof value === 'string' ? value.charAt(0).toUpperCase() + value.slice(1) : ''),
+    } as ColDef<AgentRow>,
+    {
+      ...relativeTimeColumn<AgentRow>({ style: 'short' }),
+      field: 'last_seen_at',
+      headerName: 'Last seen',
+      width: 120,
+      minWidth: 100,
+    } as ColDef<AgentRow>,
+    {
+      field: 'permissions',
+      headerName: 'Permissions',
+      width: 120,
+      minWidth: 100,
+      cellTone: ({ data }) => (data?.reduced_by ? 'warning' : null),
+      cellSubtitle: ({ data }) => (data?.reduced_by ? `reduced by ${data.reduced_by}` : null),
+    },
+    { field: 'capabilities', headerName: 'Capabilities', width: 260, minWidth: 140, filter: 'text' },
+    {
+      ...actionsColumn<AgentRow>({
+        align: 'right',
+        actions: [
+          { id: 'edit', label: 'Edit', icon: 'edit', title: 'Edit Agent Attributes', onClick: ({ data }) => data && actions.current.edit(data.id) },
+          { id: 'ping', label: 'Ping', title: 'Send heartbeat', onClick: ({ data }) => data && actions.current.ping(data.id) },
+          { id: 'remove', label: 'Remove agent', icon: 'delete', iconOnly: true, tone: 'danger', onClick: ({ data }) => data && actions.current.remove(data) },
+        ],
+      }),
+      colId: 'actions',
+      headerName: '',
+      width: 190,
+      minWidth: 170,
+      sortable: false,
+    } as ColDef<AgentRow>,
+  ];
 }
+
+const DEFAULT_COL_DEF: Partial<ColDef<AgentRow>> = { sortable: true, resizable: true, movable: true };
+const INITIAL_SORT = [{ colId: 'operator', sort: 'asc' as const }, { colId: 'name', sort: 'asc' as const }];
+const CSV_EXPORT = { fileName: 'muster-agents.csv' };
+const GLOBAL_SEARCH = { placeholder: 'Search agents…', showResultCount: true };
+// Operator, status, last seen, permissions and the actions under the name.
+const CARD_LAYOUT = { fields: 6 };
+const getRowId = ({ data }: { data: AgentRow }) => data.id;
+const rowId = (row: AgentRow) => row.id;
+const gridStyle = { height: '100%' };
 
 interface AgentGridProps {
   agents: Agent[];
@@ -70,22 +111,6 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
     if (!workspaceId) return;
     api.getRoles(workspaceId).then(setRoles).catch((err) => console.error('Failed to load roles:', err));
   }, [workspaceId]);
-
-  const roleById = new Map(roles.map(r => [r.id, r]));
-
-  /** effective = agent.role ∩ operator.role — design doc §4, "an agent can never exceed its operator". */
-  function effectiveFor(agent: Agent): { nominal: string[]; effective: string[]; reducedBy: string | null } {
-    const agentRole = agent.role_id ? roleById.get(agent.role_id) : undefined;
-    const nominal = agentRole?.permissions || [];
-    if (!agent.operator_user_id) return { nominal, effective: nominal, reducedBy: null };
-
-    const operator = users.find(u => u.id === agent.operator_user_id);
-    const operatorRole = operator ? roleById.get(operator.role_id) : undefined;
-    if (!operatorRole) return { nominal, effective: nominal, reducedBy: null };
-
-    const effective = effectivePermissions(nominal, operatorRole.permissions);
-    return { nominal, effective, reducedBy: effective.length < nominal.length ? operator!.display_name : null };
-  }
 
   // Edit Modal State
   const [editingAgent, setEditingAgent] = useState<Agent | null>(null);
@@ -124,201 +149,64 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
     }
   };
 
-  const getStatusBadge = (status: Agent['status']) => {
-    switch (status) {
-      case 'active':
-        return (
-          <span className="muster-badge muster-badge-success">
-            <span className="w-2 h-2 rounded-full bg-success-400 mr-1.5 animate-ping"></span>
-            Active
-          </span>
-        );
-      case 'idle':
-        return (
-          <span className="muster-badge muster-badge-warning">
-            <span className="w-2 h-2 rounded-full bg-warning-400 mr-1.5"></span>
-            Idle
-          </span>
-        );
-      case 'offline':
-      default:
-        return (
-          <span className="muster-badge muster-badge-neutral">
-            <span className="w-2 h-2 rounded-full bg-neutral-600 mr-1.5"></span>
-            Offline
-          </span>
-        );
-    }
-  };
+  const { resolvedMode } = useTheme();
+  const roster = useMemo(() => currentAgents(agents), [agents]);
+  const rows = useMemo(() => {
+    const roleById = new Map(roles.map((role) => [role.id, role]));
+    return roster.map((agent) => toAgentRow(agent, users, roleById));
+  }, [roster, users, roles]);
+  const { rowData, onGridReady } = useSyncedRowData(rows, rowId, workspaceId);
 
-  const formatLastSeen = (isoDate: string) => {
-    const diffMs = Date.now() - new Date(isoDate).getTime();
-    const secs = Math.floor(diffMs / 1000);
-    if (secs < 60) return `${secs}s ago`;
-    const mins = Math.floor(secs / 60);
-    if (mins < 60) return `${mins}m ago`;
-    return `${Math.floor(mins / 60)}h ago`;
+  // The grid's columns are built once; the actions read the latest handlers.
+  const actions = useRef<AgentActions>({ edit: () => {}, ping: () => {}, remove: () => {} });
+  actions.current = {
+    edit: (id) => { const agent = roster.find((candidate) => candidate.id === id); if (agent) handleOpenEdit(agent); },
+    ping: onHeartbeat,
+    remove: (row) => { if (confirm(`Remove agent "${row.name}"? Its tokens stop working. Its name stays on the work it did.`)) onUnregisterAgent(row.id); },
   };
+  const columnDefs = useMemo(() => agentColumns(actions), []);
+  const handleRowClicked = useCallback(({ data }: { data: AgentRow }) => actions.current.edit(data.id), []);
 
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 gap-3 sm:gap-4">
       <ViewHeader
         icon={Bot}
         title="Agents"
-        meta={`${agents.length} ${agents.length === 1 ? 'agent' : 'agents'} · ${agents.filter((agent) => agent.status === 'active').length} active`}
+        meta={`${roster.length} ${roster.length === 1 ? 'agent' : 'agents'} · ${roster.filter((agent) => agent.status === 'active').length} active`}
       >
         <button type="button" onClick={onOpenRegisterAgent} className="muster-btn muster-btn-primary">
           <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />Register agent
         </button>
       </ViewHeader>
 
-      {/* Grid of Agents */}
-      {agents.length === 0 ? (
-        <div className="text-center py-16 muster-panel">
-          <Bot className="w-12 h-12 muster-text-faint mx-auto mb-3" />
-          <h3 className="text-sm font-sans muster-text-secondary font-semibold">No Agents Registered</h3>
-          <p className="text-xs font-sans text-neutral-500 max-w-sm mx-auto mt-1 mb-4">
-            Connect AI agents via MCP.
-          </p>
-          <button
-            onClick={onOpenRegisterAgent}
-            className="muster-btn muster-btn-lg muster-btn-primary"
-          >
-            Register Agent
-          </button>
+      {roster.length === 0 ? (
+        <div className="muster-panel py-16 text-center">
+          <Bot className="mx-auto mb-3 h-12 w-12 muster-text-faint" aria-hidden="true" />
+          <h3 className="text-sm font-semibold muster-text-secondary">No agents yet</h3>
+          <p className="mx-auto mb-4 mt-1 max-w-sm text-xs muster-text-muted">Connect an AI agent over MCP, or register one here.</p>
+          <button type="button" onClick={onOpenRegisterAgent} className="muster-btn muster-btn-lg muster-btn-primary">Register agent</button>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto min-h-0 pr-1 space-y-6">
-          {groupByOperator(agents, users).map((group) => (
-            <div key={group.operator?.id || 'unassigned'}>
-              <div className="flex items-center space-x-2 mb-3">
-                {group.operator ? (
-                  <PrincipalChip name={group.operator.display_name} kind="user" />
-                ) : (
-                  <span className="muster-chip max-w-full text-neutral-500 italic">Unassigned</span>
-                )}
-                <span className="text-[11px] font-sans muster-text-muted">
-                  {group.agents.length} agent{group.agents.length === 1 ? '' : 's'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 auto-rows-max">
-                {group.agents.map((agent) => (
-                  <div
-                    key={agent.id}
-                    className="muster-panel p-5 hover:border-brand-500/40 transition-all group relative overflow-hidden flex flex-col justify-between"
-                  >
-                    <div>
-                      {/* Top Row */}
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center space-x-3">
-                          <div className="w-10 h-10 rounded-lg bg-neutral-900 border border-neutral-700 flex items-center justify-center muster-accent group-hover:border-brand-500/50 transition-colors">
-                            <Bot className="w-5 h-5" />
-                          </div>
-                          <div>
-                            <h3 className="text-sm font-sans font-bold muster-text-primary group-hover:text-brand-300 transition-colors">
-                              {agent.name}
-                            </h3>
-                            <div className="flex items-center space-x-2 mt-0.5 flex-wrap">
-                              <span className="text-[11px] font-sans muster-text-muted capitalize">Agent</span>
-                              {agent.operator_user_id && (
-                                <>
-                                  <span className="muster-divider w-1 h-1 rounded-full shrink-0" aria-hidden="true" />
-                                  <span className="inline-flex items-center text-[10px] font-mono font-medium muster-text-warning">
-                                    <ShieldCheck className="w-3 h-3 mr-0.5" /> Op by {getOperatorName(users, agent.operator_user_id) || 'Unknown'}
-                                  </span>
-                                </>
-                              )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {getStatusBadge(agent.status)}
-
-                      </div>
-
-                      {/* Capabilities */}
-                      <div className="mt-4 pt-3 border-t border-muster-border/60">
-                        <div className="text-[11px] font-sans muster-text-muted mb-1.5 font-medium">Capabilities:</div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {agent.capabilities && agent.capabilities.length > 0 ? (
-                            agent.capabilities.map((muster, idx) => (
-                              <span key={idx} className="px-2 py-0.5 bg-neutral-900 muster-text-secondary text-xs font-sans rounded border border-neutral-800">
-                                {muster}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-xs font-sans text-neutral-500 italic">General</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Effective permissions — the operator intersection, design doc §4 */}
-                      {agent.role_id && (() => {
-                        const { nominal, effective, reducedBy } = effectiveFor(agent);
-                        return (
-                          <div className="mt-3 pt-3 border-t border-muster-border/60">
-                            <div className="text-[11px] font-sans muster-text-muted mb-1 font-medium flex items-center justify-between">
-                              <span>Effective permissions:</span>
-                              <span
-                                className={reducedBy ? 'muster-text-warning font-semibold' : 'muster-text-secondary'}
-                                title={effective.join(', ') || 'none'}
-                              >
-                                {effective.length}/{nominal.length}
-                              </span>
-                            </div>
-                            {reducedBy && (
-                              <p className="text-[10px] muster-text-warning">
-                                Reduced by operator {reducedBy}'s role — the agent's nominal role grants more than {reducedBy} holds.
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Bottom Row */}
-                    <div className="mt-4 pt-3 border-t border-muster-border/60 flex items-center justify-between text-xs font-sans muster-text-muted">
-                      <div className="flex items-center muster-text-muted">
-                        <Clock className="w-3.5 h-3.5 mr-1 text-neutral-500" />
-                        <span>Last seen: {formatLastSeen(agent.last_seen_at)}</span>
-                      </div>
-
-                      <div className="flex items-center space-x-1.5">
-                        <button
-                          onClick={() => handleOpenEdit(agent)}
-                          title="Edit Agent Attributes"
-                          className="muster-btn muster-btn-secondary font-sans"
-                        >
-                          <Pencil className="w-3 h-3 mr-1" /> Edit
-                        </button>
-
-                        <button
-                          onClick={() => onHeartbeat(agent.id)}
-                          title="Send Heartbeat"
-                          className="muster-btn muster-btn-secondary font-sans"
-                        >
-                          <RefreshCw className="w-3 h-3 mr-1" /> Ping
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            if (confirm(`Are you sure you want to remove agent "${agent.name}"?`)) {
-                              onUnregisterAgent(agent.id);
-                            }
-                          }}
-                          title="Remove / Unregister Agent"
-                          className="muster-btn muster-btn-icon muster-btn-ghost-danger"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+        <div className="muster-grid flex-1 min-h-0">
+          <StramienGrid<AgentRow>
+            style={gridStyle}
+            rowData={rowData}
+            columnDefs={columnDefs}
+            defaultColDef={DEFAULT_COL_DEF}
+            getRowId={getRowId}
+            onGridReady={onGridReady}
+            onRowClicked={handleRowClicked}
+            initialSortModel={INITIAL_SORT}
+            theme={resolvedMode}
+            density="compact"
+            globalSearch={GLOBAL_SEARCH}
+            csvExport={CSV_EXPORT}
+            columnChooser
+            fitColumns
+            cardLayout={CARD_LAYOUT}
+            ariaLabel="Agents"
+            noRowsMessage="No agents match."
+          />
         </div>
       )}
 

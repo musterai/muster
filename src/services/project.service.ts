@@ -229,11 +229,11 @@ All AI agents and human operators collaborating within this project must observe
     );
     const not_done_card_count = Number(notDoneCards[0]?.count || 0);
 
-    const agents = await this.db.query<{ count: number }>('SELECT COUNT(*) as count FROM agent WHERE workspace_id = ?', [project.workspace_id]);
+    const agents = await this.db.query<{ count: number }>('SELECT COUNT(*) as count FROM agent WHERE workspace_id = ? AND removed_at IS NULL', [project.workspace_id]);
     const agent_count = Number(agents[0]?.count || 0);
 
     const activeAgents = await this.db.query<{ count: number }>(
-      'SELECT COUNT(*) as count FROM agent WHERE workspace_id = ? AND status = ?',
+      'SELECT COUNT(*) as count FROM agent WHERE workspace_id = ? AND status = ? AND removed_at IS NULL',
       [project.workspace_id, 'active']
     );
     const active_agent_count = Number(activeAgents[0]?.count || 0);
