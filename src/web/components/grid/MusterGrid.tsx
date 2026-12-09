@@ -18,7 +18,6 @@ import {
   filterPopoverModule,
   masterDetailModule,
   type ColDef,
-  type GridModule,
   type StramienGridProps,
 } from '@stramien/react/modular';
 import { useTheme } from '../../ThemeContext.js';
@@ -28,10 +27,9 @@ import { useTheme } from '../../ThemeContext.js';
  * pin, hide, column summary) and expandable detail rows. Read once, when a
  * grid is created.
  */
-// Typed `any` so one module list serves grids of every row type: Stramien
-// types a module list per row type (GridModule<TData>), and the exported
-// modules are GridModule<unknown>, which a typed grid does not accept.
-const MODULES: GridModule<any>[] = [filterPopoverModule, columnMenuModule, masterDetailModule];
+// Left to inference on purpose: an inferred list fits grids of every row
+// type, while one annotated as GridModule[] (row type unknown) does not.
+const MODULES = [filterPopoverModule, columnMenuModule, masterDetailModule];
 
 const DEFAULT_COL_DEF: Partial<ColDef<any>> = { sortable: true, resizable: true, movable: true };
 
