@@ -1161,10 +1161,32 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
     ? <aside className="muster-panel muster-accent-border max-h-full min-w-0 self-start overflow-y-auto p-4" aria-labelledby={titleId}>{children}</aside>
     : <AccessibleDialog onClose={onClose} titleId={titleId} className="muster-kb-sheet w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</AccessibleDialog>);
 
+  // The evidence and actions for the selected answer. Shown inside its
+  // expanded table row, or in the side panel when the row is not in the table.
+  const renderFactBody = () => selectedFact && (
+    <div className="space-y-3"><div className="flex flex-wrap gap-2 text-[11px] muster-text-muted"><span className="muster-chip">{selectedFact.knowledge_base.name}</span><span>{displayKnowledgeType(selectedFact.category)}</span><span>{Math.round(selectedFact.confidence * 100)}% confidence</span></div>{factDetailLoading ? <div role="status" className="space-y-2"><div className="h-3 animate-pulse rounded bg-muster-surface-hover" /><div className="h-3 animate-pulse rounded bg-muster-surface-hover" /><div className="h-3 w-2/3 animate-pulse rounded bg-muster-surface-hover" /></div> : factDetailError ? <div role="alert" className="text-xs muster-text-danger"><p>{factDetailError}</p><button type="button" onClick={() => void handleSelectFact(selectedFact)} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <p className="whitespace-pre-wrap text-sm leading-relaxed muster-text-secondary">{activeFactDetail?.content || selectedFact.excerpt}</p>}<p className="text-[11px] muster-text-muted">Updated {formatKnowledgeDate(selectedFact.updated_at || selectedFact.created_at)}</p>{activeFactDetail && <div className="flex flex-wrap gap-2"><button type="button" onClick={() => handleOpenEditFact(activeFactDetail)} className="muster-btn muster-btn-secondary text-xs"><Pencil className="h-3.5 w-3.5" />Edit</button><button type="button" onClick={() => void handleDeleteFact(activeFactDetail.id)} className="muster-btn muster-btn-danger-soft text-xs"><Trash2 className="h-3.5 w-3.5" />Delete</button></div>}<KnowledgeFactTrust fact={activeFactDetail ?? null} summary={selectedFact} replacements={replacementCandidates} projectSlug={currentProject?.slug} onChanged={handleFactTrustChanged} onOpenFact={(id) => void handleOpenFactById(id)} /></div>
+  );
+
   const renderFactDetail = () => selectedFact && renderDetailSurface('knowledge-answer-detail-title', closeFactDetail, <>
                 <div className="flex items-start justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-[0.14em] muster-accent">Evidence</p><h3 id="knowledge-answer-detail-title" className="mt-1 text-base font-bold muster-text-primary">{selectedFact.title}</h3></div><button type="button" onClick={closeFactDetail} className="muster-btn muster-btn-icon muster-btn-ghost" aria-label="Close evidence"><X className="h-4 w-4" /></button></div>
-                <div className="mt-3 space-y-3"><div className="flex flex-wrap gap-2 text-[11px] muster-text-muted"><span className="muster-chip">{selectedFact.knowledge_base.name}</span><span>{displayKnowledgeType(selectedFact.category)}</span><span>{Math.round(selectedFact.confidence * 100)}% confidence</span></div>{factDetailLoading ? <div role="status" className="space-y-2"><div className="h-3 animate-pulse rounded bg-muster-surface-hover" /><div className="h-3 animate-pulse rounded bg-muster-surface-hover" /><div className="h-3 w-2/3 animate-pulse rounded bg-muster-surface-hover" /></div> : factDetailError ? <div role="alert" className="text-xs muster-text-danger"><p>{factDetailError}</p><button type="button" onClick={() => void handleSelectFact(selectedFact)} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <p className="whitespace-pre-wrap text-sm leading-relaxed muster-text-secondary">{activeFactDetail?.content || selectedFact.excerpt}</p>}<p className="text-[11px] muster-text-muted">Updated {formatKnowledgeDate(selectedFact.updated_at || selectedFact.created_at)}</p>{activeFactDetail && <div className="flex flex-wrap gap-2"><button type="button" onClick={() => handleOpenEditFact(activeFactDetail)} className="muster-btn muster-btn-secondary text-xs"><Pencil className="h-3.5 w-3.5" />Edit</button><button type="button" onClick={() => void handleDeleteFact(activeFactDetail.id)} className="muster-btn muster-btn-danger-soft text-xs"><Trash2 className="h-3.5 w-3.5" />Delete</button></div>}<KnowledgeFactTrust fact={activeFactDetail ?? null} summary={selectedFact} replacements={replacementCandidates} projectSlug={currentProject?.slug} onChanged={handleFactTrustChanged} onOpenFact={(id) => void handleOpenFactById(id)} /></div>
+                <div className="mt-3">{renderFactBody()}</div>
   </>);
+
+  // Answers expand in place in the table; the grid reports each toggle.
+  const selectedFactIdRef = useRef<string | null>(null);
+  selectedFactIdRef.current = selectedFact?.id ?? null;
+  const handleToggleFact = (summary: KBFactBrowseSummary, expanded: boolean) => {
+    if (expanded) {
+      if (selectedFactIdRef.current !== summary.id) void handleSelectFact(summary);
+    } else if (selectedFactIdRef.current === summary.id) {
+      setSelectedFact(null);
+      updateKnowledgeUrl({ factId: null }, true);
+    }
+  };
+  const renderExpandedFact = (summary: KBFactBrowseSummary) =>
+    summary.id === selectedFact?.id
+      ? renderFactBody()
+      : <p className="whitespace-pre-wrap text-sm leading-relaxed muster-text-secondary">{summary.excerpt}</p>;
 
   const categoryOptions = (
     <>
@@ -1176,6 +1198,13 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
       <option value="general">General</option>
     </>
   );
+
+  // On a wide screen an answer in the Answers table opens inside its row;
+  // anywhere else (a phone, the Health view, a deep link to a row that is not
+  // loaded) in the side panel or, on a phone, a sheet over the table.
+  const factInTable = wideDetail && Boolean(selectedFact) && tableView === 'facts' && !showConnections
+    && (browseFacts ?? displayedFactSummaries).some((fact) => fact.id === selectedFact!.id);
+  const showFactAside = Boolean(selectedFact) && !factInTable;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -1244,14 +1273,14 @@ export const KnowledgeBaseView: React.FC<KnowledgeBaseProps> = ({
         {question && tableView === 'facts' && !showConnections && <p className="flex-none text-xs muster-text-muted">Answers for “{searchQuery.trim()}”, most relevant first.</p>}
 
         {!showConnections && (
-          <div className={wideDetail && (selectedFact || detailEntity) ? 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(280px,380px)] gap-4' : 'flex min-h-0 flex-1 flex-col'}>
+          <div className={wideDetail && (showFactAside || (!selectedFact && detailEntity)) ? 'grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(280px,380px)] gap-4' : 'flex min-h-0 flex-1 flex-col'}>
             <section className={tableView === 'health' ? 'min-h-0 min-w-0 flex-1 overflow-y-auto' : 'flex min-h-0 min-w-0 flex-1 flex-col'} aria-label={tableView === 'facts' ? 'Answers' : tableView === 'health' ? 'Knowledge health' : 'Knowledge subjects'}>
               {tableView === 'health' && <LazyBoundary label="Knowledge health" resetKey={selectedKbId}><KnowledgeHealth key={selectedKbId} reloadKey={JSON.stringify(overview?.health ?? null)} scope={selectedScope()} showKnowledgeBase={selectedKbId === 'all'} onOpenFact={(id) => void handleOpenFactById(id)} onOpenEntity={(entity) => handleSelectEntitySummary({ ...entity, kb_id: entity.knowledge_base.id } as unknown as KBEntitySummary)} onChanged={() => void refreshData({ fresh: true })} /></LazyBoundary>}
-              {tableView === 'facts' && <><KnowledgeFactsGrid key={question ? 'ranked' : 'all'} ranked={Boolean(question)} facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading && !browseFromCache : factsLoading} onOpenFact={(summary) => void handleSelectFact(summary)} />{browseFactsTruncated && <p className="mt-2 flex-none text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base or ask a question to narrow it.</p>}</>}
+              {tableView === 'facts' && <><KnowledgeFactsGrid key={question ? 'ranked' : 'all'} ranked={Boolean(question)} facts={browseFacts ?? displayedFactSummaries} resetKey={browseFacts ? browseFactsKey : 'legacy'} loading={browseFacts ? browseFactsLoading && !browseFromCache : factsLoading} expandedFactId={factInTable ? selectedFact!.id : null} onToggleFact={handleToggleFact} renderFactDetail={renderExpandedFact} inlineDetail={wideDetail} />{browseFactsTruncated && <p className="mt-2 flex-none text-xs muster-text-muted">Showing the first {BROWSE_LIMIT} answers. Choose a single knowledge base or ask a question to narrow it.</p>}</>}
               {tableView === 'entities' && (entitiesError && displayedEntities.length === 0 ? <div role="alert" className="muster-panel py-10 text-center text-sm muster-text-danger">{entitiesError}<button type="button" onClick={() => { const scope = selectedScope(); if (scope) void loadEntitiesData(scope); }} className="muster-btn muster-btn-secondary mt-3 text-xs">Retry</button></div> : <KnowledgeEntitiesGrid entities={displayedEntities} resetKey={selectedKbId} loading={entitiesLoading && !entitiesFromCache} onOpenEntity={handleSelectEntitySummary} />)}
             </section>
 
-            {selectedFact && renderFactDetail()}
+            {showFactAside && renderFactDetail()}
 
             {!selectedFact && detailEntity && renderDetailSurface('knowledge-subject-detail-title', handleCloseInspector, <>
                 <div className="flex items-start justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-[0.14em] muster-accent">Subject</p><h3 id="knowledge-subject-detail-title" className="mt-1 text-base font-bold muster-text-primary">{detailEntity.name}</h3><p className="mt-1 text-xs muster-text-secondary">{kindLabel(detailEntity.kind)}{detailEntity.type && detailEntity.type !== detailEntity.kind ? ` · ${detailEntity.type}` : ''}</p>{detailEntity.identifier && <p className="mt-1 font-mono text-xs muster-text-muted">{detailEntity.identifier}</p>}</div><button type="button" onClick={handleCloseInspector} className="muster-btn muster-btn-icon muster-btn-ghost" aria-label="Close subject detail"><X className="h-4 w-4" /></button></div>

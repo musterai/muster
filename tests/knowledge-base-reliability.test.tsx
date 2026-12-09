@@ -287,6 +287,41 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).not.toContain('Updating answers');
   });
 
+  it('expands an answer inside its row instead of opening a side panel', async () => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
+      items: [browseSummary('summary-1', 'Single CPU constraint'), browseSummary('summary-2', 'Mail server IP')],
+      page: { limit: 100, has_more: false, next_cursor: null },
+    });
+    const getKBFact = vi.spyOn(knowledgeApi, 'getKBFact').mockResolvedValue({
+      ...fact('summary-1', kbA.id, 'Single CPU constraint'),
+      content: 'The build host has one CPU; keep parallel jobs at 1.',
+    } as Awaited<ReturnType<typeof knowledgeApi.getKBFact>>);
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+
+    await act(async () => gridCell(container, 'Single CPU constraint')!.click());
+    await settle();
+    await settle();
+
+    expect(getKBFact).toHaveBeenCalledWith('summary-1');
+    const detail = container.querySelector('.muster-fact-detail');
+    expect(detail?.textContent).toContain('The build host has one CPU');
+    expect(Array.from(detail!.querySelectorAll('button')).some((button) => button.textContent?.includes('Edit'))).toBe(true);
+    // No side panel: the answer lives in the table.
+    expect(container.querySelector('[aria-labelledby="knowledge-answer-detail-title"]')).toBeNull();
+
+    // A second click on the row collapses it again.
+    await act(async () => gridCell(container, 'Single CPU constraint')!.click());
+    await settle();
+    expect(container.querySelector('.muster-fact-detail')).toBeNull();
+  });
+
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {
     const getKBs = vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
     const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockRejectedValue(new Error('empty search should not run'));

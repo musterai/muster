@@ -1,12 +1,11 @@
 // File: src/web/components/KanbanBoard.tsx
 import React, { useState, useEffect, useRef } from 'react';
-import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
+import { DragDropContext, DropResult } from '@hello-pangea/dnd';
 import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CardWorkLinkKind, CardWorkLinkProvider, User, AuthMe, MoveCardResult } from '../types.js';
 import { Layers, ChevronDown, ChevronRight } from 'lucide-react';
 import { api, ApiError, getLocalProxyToken } from '../api.js';
 import {
   DONE_LANE_PAGE_SIZE,
-  computeReorderedPosition,
   getLaneCards,
 } from '../kanban.js';
 import { EditColumnModal } from './Modals.js';
@@ -140,6 +139,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     onOpenNewBoard,
     onOpenNewColumn,
     onEditColumn: setEditingColumn,
+    // Lanes are reordered from Board Settings, not by dragging them.
+    canReorderColumns: canReorderColumns(selectedBoardId, board),
+    onMoveColumn,
     onDeleteBoard,
     onRefresh,
   });
@@ -732,20 +734,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   };
 
   const onDragEnd = (result: DropResult) => {
-    const { destination, source, draggableId, type } = result;
+    const { destination, source, draggableId } = result;
     if (!destination) return;
     if (destination.droppableId === source.droppableId && destination.index === source.index) return;
-
-    if (type === 'COLUMN') {
-      if (!canReorderColumns(selectedBoardId, board)) return;
-      const newPos = computeReorderedPosition(
-        columns,
-        source.index,
-        destination.index
-      );
-      onMoveColumn(draggableId, newPos);
-      return;
-    }
 
     const resolution = resolveCardDrop({
       draggableId,
@@ -773,7 +764,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
     );
   }
 
-  const columnsReorderable = canReorderColumns(selectedBoardId, board);
   const drawerOpen = Boolean(cardDetails || isCreatingCard);
 
   return (
@@ -807,65 +797,47 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
         />
       ) : boardViewMode === 'default' ? (
         <DragDropContext onDragEnd={onDragEnd}>
-          <Droppable droppableId="board-columns" type="COLUMN" direction="horizontal">
-            {(provided) => (
-              <div
-                ref={provided.innerRef}
-                {...provided.droppableProps}
-                className="flex-1 flex space-x-4 overflow-x-auto pb-4 min-h-0 select-none"
-              >
-                {displayColumns.map((column, colIdx) => {
-                  const doneLimit = doneVisibleLimits[column.id] ?? DONE_LANE_PAGE_SIZE;
-                  const { all: colCards, visible: visibleCards } = getLaneCards(
-                    cards,
-                    column.id,
-                    cardDateSortOrder,
-                    doneLimit,
-                    column.workflow_role,
-                    columnRoleMap,
-                  );
+          <div className="flex-1 flex space-x-4 overflow-x-auto pb-4 min-h-0 select-none">
+            {displayColumns.map((column, colIdx) => {
+              const doneLimit = doneVisibleLimits[column.id] ?? DONE_LANE_PAGE_SIZE;
+              const { all: colCards, visible: visibleCards } = getLaneCards(
+                cards,
+                column.id,
+                cardDateSortOrder,
+                doneLimit,
+                column.workflow_role,
+                columnRoleMap,
+              );
 
-                  return (
-                    <Draggable
-                      key={column.id}
-                      draggableId={column.id}
-                      index={colIdx}
-                      isDragDisabled={!columnsReorderable}
-                    >
-                      {(colDragProvided) => (
-                        <KanbanColumn
-                          column={column}
-                          columnIndex={colIdx}
-                          allColumns={displayColumns}
-                          columnCards={colCards}
-                          visibleColumnCards={visibleCards}
-                          focusedColumnIdx={focusedColumnIdx}
-                          focusedCardId={focusedCardId}
-                          copiedKeyCardId={copiedKeyCardId}
-                          doneVisibleLimit={doneLimit}
-                          columnDragProvided={colDragProvided}
-                          highlightEpicId={hoveredEpicId}
-                          showBoardName={isAggregateBoardView(selectedBoardId, board)}
-                          showParentEpic
-                          onOpenNewCardForm={handleOpenNewCardForm}
-                          onFocusCard={setFocusedCardId}
-                          onOpenCard={handleOpenCard}
-                          onCopyKey={handleCopyKey}
-                          onDeleteCard={handleDeleteCard}
-                          onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
-                          onSetDoneVisibleLimit={(cId, limit) =>
-                            setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
-                          }
-                          onHoverEpicId={setHoveredEpicId}
-                        />
-                      )}
-                    </Draggable>
-                  );
-                })}
-                {provided.placeholder}
-              </div>
-            )}
-          </Droppable>
+              return (
+                <KanbanColumn
+                  key={column.id}
+                  column={column}
+                  columnIndex={colIdx}
+                  allColumns={displayColumns}
+                  columnCards={colCards}
+                  visibleColumnCards={visibleCards}
+                  focusedColumnIdx={focusedColumnIdx}
+                  focusedCardId={focusedCardId}
+                  copiedKeyCardId={copiedKeyCardId}
+                  doneVisibleLimit={doneLimit}
+                  highlightEpicId={hoveredEpicId}
+                  showBoardName={isAggregateBoardView(selectedBoardId, board)}
+                  showParentEpic
+                  onOpenNewCardForm={handleOpenNewCardForm}
+                  onFocusCard={setFocusedCardId}
+                  onOpenCard={handleOpenCard}
+                  onCopyKey={handleCopyKey}
+                  onDeleteCard={handleDeleteCard}
+                  onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
+                  onSetDoneVisibleLimit={(cId, limit) =>
+                    setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
+                  }
+                  onHoverEpicId={setHoveredEpicId}
+                />
+              );
+            })}
+          </div>
         </DragDropContext>
       ) : (
         <DragDropContext onDragEnd={onDragEnd}>
@@ -967,11 +939,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                                   focusedCardId={focusedCardId}
                                   copiedKeyCardId={copiedKeyCardId}
                                   doneVisibleLimit={DONE_LANE_PAGE_SIZE}
-                                  columnDragProvided={{
-                                    draggableProps: {} as any,
-                                    dragHandleProps: null as any,
-                                    innerRef: () => {},
-                                  }}
                                   droppableId={`${column.id}:::${epic.id}`}
                                   showBoardName={isAggregateBoardView(selectedBoardId, board)}
                                   showParentEpic={false}
@@ -1024,11 +991,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
                               focusedCardId={focusedCardId}
                               copiedKeyCardId={copiedKeyCardId}
                               doneVisibleLimit={DONE_LANE_PAGE_SIZE}
-                              columnDragProvided={{
-                                draggableProps: {} as any,
-                                dragHandleProps: null as any,
-                                innerRef: () => {},
-                              }}
                               droppableId={`${column.id}:::unparented`}
                               showBoardName={isAggregateBoardView(selectedBoardId, board)}
                               showParentEpic={false}

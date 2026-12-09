@@ -518,6 +518,24 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       .getByRole('listitem')
       .filter({ hasText: 'Quality Assurance' });
     await qualityAssuranceLane.getByText('review', { exact: true }).waitFor();
+    // Lanes are reordered from Board Settings (the board has no lane drag handles).
+    const boardPage = page;
+    const laneOrder = () => boardPage.locator('[id^="kanban-column-heading-"]').allInnerTexts();
+    const orderBefore = await laneOrder();
+    if (await page.locator('[aria-label^="Drag to reorder"]').count() !== 0) {
+      throw new Error('Board lanes still render drag handles.');
+    }
+    await qualityAssuranceLane.getByRole('button', { name: 'Move Quality Assurance earlier' }).click();
+    await page.waitForFunction((before) => {
+      const now = Array.from(document.querySelectorAll('[id^="kanban-column-heading-"]')).map((h) => (h as HTMLElement).innerText);
+      return now.indexOf('QUALITY ASSURANCE') === before.indexOf('QUALITY ASSURANCE') - 1;
+    }, orderBefore);
+    await qualityAssuranceLane.getByRole('button', { name: 'Move Quality Assurance later' }).click();
+    await page.waitForFunction((before) => {
+      const now = Array.from(document.querySelectorAll('[id^="kanban-column-heading-"]')).map((h) => (h as HTMLElement).innerText);
+      return now.join('|') === before.join('|');
+    }, orderBefore);
+    console.log(`  ✓ Lane reordered from Board Settings and restored (${(await laneOrder()).length} lanes).`);
     await qualityAssuranceLane.getByRole('button', { name: 'Edit role' }).click();
     const editColumnDialog = await assertAccessibleDialog(page, 'Edit Column Settings');
     if (await editColumnDialog.getByLabel('Workflow role').inputValue() !== 'review') {
@@ -810,12 +828,16 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await addTargetDialog.getByRole('button', { name: 'Save Knowledge' }).click();
     await addTargetDialog.waitFor({ state: 'detached' });
     await page.getByText('Accessible overlay inventory', { exact: true }).waitFor();
+    // An answer expands inside its row; a second click collapses it.
     await page.getByText('Accessible overlay inventory', { exact: true }).click();
-    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    const expandedAnswer = page.locator('.muster-fact-detail');
+    await expandedAnswer.getByText('Every knowledge overlay uses the shared dialog boundary.').waitFor();
+    await expandedAnswer.getByRole('button', { name: 'Edit', exact: true }).click();
     const editFactDialog = await assertAccessibleDialog(page, 'Edit Gained Knowledge Fact');
     await page.keyboard.press('Escape');
     await editFactDialog.waitFor({ state: 'detached' });
-    await page.getByRole('button', { name: 'Close evidence' }).click();
+    await page.getByText('Accessible overlay inventory', { exact: true }).click();
+    await expandedAnswer.waitFor({ state: 'detached' });
     // Subjects live in their own table; a row opens that subject's connections.
     await page.getByRole('group', { name: 'Knowledge table' }).getByRole('button', { name: /^Subjects/ }).click();
     await page.getByRole('gridcell', { name: 'browser-node', exact: true }).click();

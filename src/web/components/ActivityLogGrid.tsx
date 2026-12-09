@@ -138,6 +138,8 @@ export default function ActivityLogGrid({ rows, resetKey, loading, onRowsNearEnd
         columnChooser
         fitColumns
         masterDetail
+        // A click anywhere on the row opens its payload; the chevron stays the keyboard path.
+        expandOnRowClick
         detailRowHeight={220}
         detailCellRenderer={ActivityPayloadDetail}
         cardLayout={CARD_LAYOUT}

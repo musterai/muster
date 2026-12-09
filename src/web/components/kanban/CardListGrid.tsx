@@ -154,6 +154,7 @@ export default function CardListGrid({ cards, columns, agents, showBoard, boardI
         csvExport={CSV_EXPORT}
         columnChooser
         fitColumns
+        // Below 600px of grid width, rows become cards: no sideways scrolling on a phone.
         cardLayout={CARD_LAYOUT}
         contextMenu
         getContextMenuItems={getContextMenuItems}

@@ -104,6 +104,20 @@
   min-height: 0;
 }
 
+/* An expanded answer sizes to its content (no detailRowHeight) up to a cap,
+   then scrolls, so a long answer cannot push the table off screen. */
+.muster-fact-detail {
+  height: auto;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 4px 4px 8px;
+}
+
+/* Replaced (superseded) answers stay findable but recede. */
+.muster-grid-row-replaced {
+  opacity: 0.6;
+}
+
 .muster-grid-detail-meta {
   display: flex;
   flex-wrap: wrap;
