@@ -1,11 +1,9 @@
-import '@stramien/core/styles.css';
-import './grid/grid-theme.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { actionsColumn, relativeTimeColumn, StramienGrid, toneColumn, type ColDef } from '@stramien/react';
+import { actionsColumn, relativeTimeColumn, toneColumn, type ColDef } from '@stramien/react/modular';
+import { MusterGrid } from './grid/MusterGrid.js';
 import { Agent, Card, User, Role } from '../types.js';
 import { Bot, UserPlus, Edit3, X, Save } from 'lucide-react';
 import { api } from '../api.js';
-import { useTheme } from '../ThemeContext.js';
 import { AccessibleDialog } from './AccessibleDialog.js';
 import { ViewHeader } from './ViewHeader.js';
 import { currentAgents, NO_OPERATOR, toAgentRow, type AgentRow } from './agent-grid-data.js';
@@ -22,11 +20,11 @@ interface AgentActions {
  * (design doc §4) with who reduced them. */
 function agentColumns(actions: React.MutableRefObject<AgentActions>): ColDef<AgentRow>[] {
   return [
-    { field: 'name', headerName: 'Agent', width: 220, minWidth: 150, filter: 'text', cardRole: 'title' },
+    { field: 'name', headerName: 'Agent', width: 180, minWidth: 150, filter: 'text', cardRole: 'title' },
     {
       field: 'operator',
       headerName: 'Operator',
-      width: 170,
+      width: 130,
       minWidth: 120,
       filter: 'set',
       cellTone: ({ value }) => (value === NO_OPERATOR ? 'neutral' : null),
@@ -44,18 +42,18 @@ function agentColumns(actions: React.MutableRefObject<AgentActions>): ColDef<Age
       ...relativeTimeColumn<AgentRow>({ style: 'short' }),
       field: 'last_seen_at',
       headerName: 'Last seen',
-      width: 120,
+      width: 100,
       minWidth: 100,
     } as ColDef<AgentRow>,
     {
       field: 'permissions',
       headerName: 'Permissions',
-      width: 120,
+      width: 100,
       minWidth: 100,
       cellTone: ({ data }) => (data?.reduced_by ? 'warning' : null),
       cellSubtitle: ({ data }) => (data?.reduced_by ? `reduced by ${data.reduced_by}` : null),
     },
-    { field: 'capabilities', headerName: 'Capabilities', width: 260, minWidth: 140, filter: 'text' },
+    { field: 'capabilities', headerName: 'Capabilities', flex: 1, minWidth: 140, filter: 'text' },
     {
       ...actionsColumn<AgentRow>({
         align: 'right',
@@ -67,14 +65,13 @@ function agentColumns(actions: React.MutableRefObject<AgentActions>): ColDef<Age
       }),
       colId: 'actions',
       headerName: '',
-      width: 190,
+      width: 170,
       minWidth: 170,
       sortable: false,
     } as ColDef<AgentRow>,
   ];
 }
 
-const DEFAULT_COL_DEF: Partial<ColDef<AgentRow>> = { sortable: true, resizable: true, movable: true };
 const INITIAL_SORT = [{ colId: 'operator', sort: 'asc' as const }, { colId: 'name', sort: 'asc' as const }];
 const CSV_EXPORT = { fileName: 'muster-agents.csv' };
 const GLOBAL_SEARCH = { placeholder: 'Search agents…', showResultCount: true };
@@ -82,7 +79,6 @@ const GLOBAL_SEARCH = { placeholder: 'Search agents…', showResultCount: true }
 const CARD_LAYOUT = { fields: 6 };
 const getRowId = ({ data }: { data: AgentRow }) => data.id;
 const rowId = (row: AgentRow) => row.id;
-const gridStyle = { height: '100%' };
 
 interface AgentGridProps {
   agents: Agent[];
@@ -148,8 +144,6 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
       setIsSaving(false);
     }
   };
-
-  const { resolvedMode } = useTheme();
   const roster = useMemo(() => currentAgents(agents), [agents]);
   const rows = useMemo(() => {
     const roleById = new Map(roles.map((role) => [role.id, role]));
@@ -188,21 +182,15 @@ export const AgentGrid: React.FC<AgentGridProps> = ({
         </div>
       ) : (
         <div className="muster-grid flex-1 min-h-0">
-          <StramienGrid<AgentRow>
-            style={gridStyle}
+          <MusterGrid<AgentRow>
             rowData={rowData}
             columnDefs={columnDefs}
-            defaultColDef={DEFAULT_COL_DEF}
             getRowId={getRowId}
             onGridReady={onGridReady}
             onRowClicked={handleRowClicked}
             initialSortModel={INITIAL_SORT}
-            theme={resolvedMode}
-            density="compact"
             globalSearch={GLOBAL_SEARCH}
             csvExport={CSV_EXPORT}
-            columnChooser
-            fitColumns
             cardLayout={CARD_LAYOUT}
             ariaLabel="Agents"
             noRowsMessage="No agents match."

@@ -10,7 +10,7 @@
 // new project) replaces the data wholesale instead.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GridApi } from '@stramien/react';
+import type { GridApi } from '@stramien/react/modular';
 
 export interface RowDiff<T> {
   top: T[];

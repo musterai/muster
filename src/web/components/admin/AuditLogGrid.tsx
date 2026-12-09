@@ -3,18 +3,15 @@
 // The Stramien grid behind the admin audit log: exports to CSV and Excel, and
 // shows as cards on a phone.
 
-import '@stramien/core/styles.css';
-import '../grid/grid-theme.css';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   badgeColumn,
   relativeTimeColumn,
-  StramienGrid,
   type ColDef,
   type DetailCellRendererParams,
   type GridApi,
-} from '@stramien/react';
-import { useTheme } from '../../ThemeContext.js';
+} from '@stramien/react/modular';
+import { MusterGrid } from '../grid/MusterGrid.js';
 import { auditActionTone, formatPayload, type AuditGridRow } from './audit-log-data.js';
 
 export interface AuditLogGridProps {
@@ -32,8 +29,8 @@ export interface AuditLogGridProps {
 }
 
 // Stable module-level definitions: the grid compares columnDefs by identity
-// and rebuilds every column when the array changes. With fitColumns the
-// widths are proportions of the grid's width, not pixels.
+// and rebuilds every column when the array changes. Target ID takes the room
+// the other columns leave.
 const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   {
     ...relativeTimeColumn<AuditGridRow>({ style: 'short' }),
@@ -63,7 +60,7 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   {
     field: 'target_id',
     headerName: 'Target ID',
-    width: 200,
+    flex: 1,
     minWidth: 120,
     cellClass: 'muster-grid-mono',
   },
@@ -76,7 +73,6 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   },
 ];
 
-const DEFAULT_COL_DEF: Partial<ColDef<AuditGridRow>> = { sortable: true, resizable: true, movable: true };
 
 const INITIAL_SORT = [{ colId: 'created_at', sort: 'desc' as const }];
 
@@ -104,7 +100,6 @@ export function AuditPayloadDetail({ data }: Pick<DetailCellRendererParams<Audit
 const getRowId = ({ data }: { data: AuditGridRow }) => data.id;
 
 export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }: AuditLogGridProps) {
-  const { resolvedMode } = useTheme();
   const apiRef = useRef<GridApi<AuditGridRow> | null>(null);
   // The array handed to the grid as rowData. It only changes on a reset;
   // appended pages go through applyTransaction instead (see resetKey).
@@ -125,27 +120,19 @@ export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }:
     }
   }, [rows, resetKey]);
 
-  const gridStyle = useMemo(() => ({ height: '100%' }), []);
-
   return (
     <div className="muster-grid h-full">
-      <StramienGrid<AuditGridRow>
-        style={gridStyle}
+      <MusterGrid<AuditGridRow>
         rowData={baseRows}
         columnDefs={COLUMN_DEFS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={(e) => {
           apiRef.current = e.api;
         }}
         initialSortModel={INITIAL_SORT}
-        theme={resolvedMode}
-        density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
         excelExport={EXCEL_EXPORT}
-        columnChooser
-        fitColumns
         masterDetail
         // A click anywhere on the row opens its payload; the chevron stays the keyboard path.
         expandOnRowClick
