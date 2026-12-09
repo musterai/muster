@@ -6,14 +6,12 @@
 // KnowledgeBase, so the grid library stays out of the startup bundle until
 // someone opens Browse. Clicking a row opens the answer or subject detail.
 
-import '@stramien/core/styles.css';
-import './grid/grid-theme.css';
-import React, { useMemo, useRef } from 'react';
-import { percentColumn, relativeTimeColumn, StramienGrid, type ColDef } from '@stramien/react';
+import React, { useMemo } from 'react';
+import { percentColumn, relativeTimeColumn, type ColDef } from '@stramien/react/modular';
 import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
 import { kindLabel } from '../../shared/kb-taxonomy.js';
-import { useTheme } from '../ThemeContext.js';
-import { useSyncedRowData } from './grid/useSyncedRowData.js';
+import { MusterGrid } from './grid/MusterGrid.js';
+import { useCachedRows, useSyncedRowData } from './grid/useSyncedRowData.js';
 
 export interface FactRow {
   id: string;
@@ -79,40 +77,27 @@ export function toEntityRow(entity: KBEntitySummary): EntityRow {
   };
 }
 
-/** Map items to rows once per item object, so a new page adds rows instead of updating all of them. */
-function useCachedRows<T extends object, R>(items: T[], map: (item: T) => R): R[] {
-  const cache = useRef(new WeakMap<T, R>());
-  return useMemo(() => items.map((item) => {
-    let row = cache.current.get(item);
-    if (row === undefined) {
-      row = map(item);
-      cache.current.set(item, row);
-    }
-    return row;
-  }), [items, map]);
-}
-
 const FACT_COLUMNS: ColDef<FactRow>[] = [
   // The hidden Excerpt column keeps the body searchable and in the CSV.
-  { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false },
-  { field: 'category', headerName: 'Category', width: 130, minWidth: 100, filter: 'set' },
-  { field: 'subject', headerName: 'Subject', width: 170, minWidth: 110, filter: 'text' },
-  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set' },
-  { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
-  { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100 } as ColDef<FactRow>,
-  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set' },
+  { field: 'title', headerName: 'Answer', flex: 1, minWidth: 220, filter: 'text' },
+  { field: 'category', headerName: 'Category', width: 110, minWidth: 90, filter: 'set' },
+  { field: 'subject', headerName: 'Subject', width: 140, minWidth: 110, filter: 'text' },
+  { field: 'subject_kind', headerName: 'Subject kind', width: 110, minWidth: 90, filter: 'set' },
+  { field: 'subject_type', headerName: 'Subject type', width: 110, minWidth: 90, filter: 'set', hide: true },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 120, minWidth: 100, filter: 'set' },
+  { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 90, minWidth: 80 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 100, minWidth: 90 } as ColDef<FactRow>,
+  { field: 'sources', headerName: 'Sources', width: 80, minWidth: 70, dataType: 'number', align: 'right' },
+  { field: 'status', headerName: 'Status', width: 90, minWidth: 80, filter: 'set' },
   { field: 'recorded_by', headerName: 'Recorded by', width: 140, minWidth: 90, filter: 'text', hide: true },
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 100, minWidth: 90 } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
 ];
 
 const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
-  { field: 'name', headerName: 'Subject', width: 240, minWidth: 140, filter: 'text' },
-  { field: 'kind', headerName: 'Kind', width: 120, minWidth: 90, filter: 'set' },
-  { field: 'type', headerName: 'Type', width: 150, minWidth: 90, filter: 'set' },
+  { field: 'name', headerName: 'Subject', flex: 1, minWidth: 180, filter: 'text' },
+  { field: 'kind', headerName: 'Kind', width: 110, minWidth: 90, filter: 'set' },
+  { field: 'type', headerName: 'Type', width: 130, minWidth: 90, filter: 'set' },
   { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono' },
   { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
   { field: 'facts', headerName: 'Facts', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
@@ -120,11 +105,9 @@ const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
   { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<EntityRow>,
 ];
 
-const DEFAULT_COL_DEF = { sortable: true, resizable: true, movable: true };
 const FACT_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
 const NO_SORT: typeof FACT_SORT = [];
 const ENTITY_SORT = [{ colId: 'facts', sort: 'desc' as const }];
-const gridStyle = { height: '100%' };
 const byId = (row: { id: string }) => row.id;
 const getRowId = ({ data }: { data: { id: string } }) => data.id;
 
@@ -140,27 +123,20 @@ export interface KnowledgeFactsGridProps {
 }
 
 export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, onOpenFact, onRowsNearEnd }: KnowledgeFactsGridProps) {
-  const { theme } = useTheme();
   const rows = useCachedRows(facts, toFactRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(facts.map((fact) => [fact.id, fact])), [facts]);
   return (
     <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
-      <StramienGrid<FactRow>
-        style={gridStyle}
+      <MusterGrid<FactRow>
         rowData={rowData}
         columnDefs={FACT_COLUMNS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const fact = byIdMap.get(data.id); if (fact) onOpenFact(fact); }}
         initialSortModel={ranked ? NO_SORT : FACT_SORT}
-        theme={theme.mode}
-        density="compact"
         globalSearch={{ placeholder: 'Search answers…', showResultCount: true }}
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
-        columnChooser
-        fitColumns
         loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Browse answers"
@@ -178,27 +154,20 @@ export interface KnowledgeEntitiesGridProps {
 }
 
 export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntity }: KnowledgeEntitiesGridProps) {
-  const { theme } = useTheme();
   const rows = useCachedRows(entities, toEntityRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(entities.map((entity) => [entity.id, entity])), [entities]);
   return (
     <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
-      <StramienGrid<EntityRow>
-        style={gridStyle}
+      <MusterGrid<EntityRow>
         rowData={rowData}
         columnDefs={ENTITY_COLUMNS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const entity = byIdMap.get(data.id); if (entity) onOpenEntity(entity); }}
         initialSortModel={ENTITY_SORT}
-        theme={theme.mode}
-        density="compact"
         globalSearch={{ placeholder: 'Search subjects…', showResultCount: true }}
         csvExport={{ fileName: 'muster-subjects.csv' }}
-        columnChooser
-        fitColumns
         loading={loading && rowData.length === 0}
         ariaLabel="Knowledge subjects"
         noRowsMessage="No subjects are attached to this scope."

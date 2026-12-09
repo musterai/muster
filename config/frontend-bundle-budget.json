@@ -4,7 +4,9 @@
     "maxGzipBytes": 81920
   },
   "initialRoute": {
-    "sources": ["components/KanbanBoard.tsx"],
+    "sources": [
+      "components/KanbanBoard.tsx"
+    ],
     "maxBytes": 614400,
     "maxGzipBytes": 184320
   },
@@ -30,7 +32,30 @@
         "node_modules/vis-network/",
         "node_modules/vis-data/"
       ],
-      "allowedImporterFacades": ["components/KnowledgeConnections.tsx"]
+      "allowedImporterFacades": [
+        "components/KnowledgeConnections.tsx"
+      ]
+    },
+    "gridVendor": {
+      "chunkName": "MusterGrid",
+      "maxBytes": 409600,
+      "maxGzipBytes": 112640,
+      "reason": "Stramien (modular build with three feature modules) and the MusterGrid component that configures it, loaded only when a table opens: the card list, the activity log, the knowledge base tables or the audit log. Stramien without any module is about 88 kB gzip, above the default chunk limit.",
+      "allowedModulePrefixes": [
+        "node_modules/@stramien/core/",
+        "node_modules/@stramien/react/",
+        "components/grid/"
+      ],
+      "requiredModulePrefixes": [
+        "node_modules/@stramien/core/",
+        "node_modules/@stramien/react/"
+      ],
+      "allowedImporterFacades": [
+        "components/ActivityLogGrid.tsx",
+        "components/KnowledgeGrids.tsx",
+        "components/admin/AuditLogGrid.tsx",
+        "components/kanban/CardListGrid.tsx"
+      ]
     }
   }
 }

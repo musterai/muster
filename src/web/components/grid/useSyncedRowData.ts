@@ -9,8 +9,27 @@
 // updated in place and missing ones removed. A new resetKey (new filters, a
 // new project) replaces the data wholesale instead.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { GridApi } from '@stramien/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { GridApi } from '@stramien/react/modular';
+
+/**
+ * Maps items to grid rows, once per item object, so that a new page or a live
+ * update yields new rows for the new items only and useSyncedRowData adds them
+ * instead of updating every row. A new `map` function (say, because the names
+ * it looks up changed) starts a fresh cache: pass a stable one (module-level
+ * or useCallback).
+ */
+export function useCachedRows<T extends object, R>(items: readonly T[], map: (item: T) => R): R[] {
+  const cache = useMemo(() => new WeakMap<T, R>(), [map]);
+  return useMemo(() => items.map((item) => {
+    let row = cache.get(item);
+    if (row === undefined) {
+      row = map(item);
+      cache.set(item, row);
+    }
+    return row;
+  }), [items, map, cache]);
+}
 
 export interface RowDiff<T> {
   top: T[];

@@ -12,6 +12,8 @@ import {
 } from './audit-log-data.js';
 
 // The grid library and its stylesheet load only when this tab opens.
+import { useCachedRows } from '../grid/useSyncedRowData.js';
+
 const AuditLogGrid = lazy(() => import('./AuditLogGrid.js'));
 
 /** Rows per request: the server's maximum page size. */
@@ -82,7 +84,10 @@ export const AuditLogPanel: React.FC<AuditLogPanelProps> = ({ workspaceId, users
     setResetKey((k) => k + 1);
   }, [users, agents]);
 
-  const rows = useMemo(() => records.map((r) => toAuditGridRow(r, users, agents)), [records, users, agents]);
+  // One row object per record while the name lookups stay the same, so a new
+  // page adds rows to the grid instead of updating all of them.
+  const toRow = useCallback((record: AuditRecord) => toAuditGridRow(record, users, agents), [users, agents]);
+  const rows = useCachedRows(records, toRow);
   const actions = useMemo(() => auditActionOptions(records, filters.action), [records, filters.action]);
   const setFilter = (key: keyof AuditFilters) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setFilters((prev) => ({ ...prev, [key]: e.target.value }));

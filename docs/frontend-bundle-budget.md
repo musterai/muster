@@ -37,7 +37,19 @@ Knowledge Base changes from invalidating the expensive vendor cache. Vite's
 generic warning ceiling matches this exception; the manifest check remains the
 stricter guard for every ordinary chunk.
 
-The exception is fail-closed. Exactly one Rollup chunk must have the configured
+`MusterGrid` is the second exception: 400 KiB / 110 KiB gzip. It holds Stramien
+(`@stramien/core` and `@stramien/react`, the modular build with only the three
+feature modules Muster uses) and `components/grid/`, where `MusterGrid`
+configures it. Stramien without any module is about 88 KiB gzip, so no table
+fits the default chunk limit. Only the four table components may import it (the
+card list, the activity log, the knowledge base tables and the audit log), each
+of them lazily, so it never loads at startup. Rollup names the chunk after
+`MusterGrid.tsx` by itself: assigning it with `manualChunks` would pull React
+and the theme into it and onto the startup path. Import grid helpers from
+`@stramien/react/modular`, never `@stramien/react`, or the full build lands in
+this chunk as well.
+
+The exceptions are fail-closed. Exactly one Rollup chunk must have the configured
 `vendor-graph` identity; every module must belong to the explicit graph-package
 allowlist; required `vis-network` and `vis-data` modules must remain present;
 and the only direct importer must be the Knowledge Base facade. The checker

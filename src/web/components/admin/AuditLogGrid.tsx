@@ -1,31 +1,21 @@
 // File: src/web/components/admin/AuditLogGrid.tsx
 //
-// The Stramien grid behind the admin audit log. Loaded only through
-// React.lazy from AuditLogPanel, so the grid library and its stylesheet
-// (~85 KB gzip together) stay out of the startup bundle and out of the admin
-// chunk until someone opens the Audit Log tab.
+// The grid behind the admin audit log. Loaded only through React.lazy from
+// AuditLogPanel, so the grid library stays out of the startup bundle and out
+// of the admin chunk until someone opens the Audit Log tab.
 
-import '@stramien/core/styles.css';
-import '../grid/grid-theme.css';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  badgeColumn,
-  relativeTimeColumn,
-  StramienGrid,
-  type ColDef,
-  type DetailCellRendererParams,
-  type GridApi,
-} from '@stramien/react';
-import { useTheme } from '../../ThemeContext.js';
+import React from 'react';
+import { badgeColumn, relativeTimeColumn, type ColDef, type DetailCellRendererParams } from '@stramien/react/modular';
+import { MusterGrid } from '../grid/MusterGrid.js';
+import { useSyncedRowData } from '../grid/useSyncedRowData.js';
 import { auditActionTone, formatPayload, type AuditGridRow } from './audit-log-data.js';
 
 export interface AuditLogGridProps {
   rows: AuditGridRow[];
   /**
    * Changes whenever `rows` is replaced rather than extended (new filters, a
-   * refresh). Between resets, rows only grow at the end and the new tail is
-   * added with applyTransaction, so scroll position, sort, search and open
-   * payload panels survive "Load more".
+   * refresh). Between resets new rows are added with a transaction, so scroll
+   * position, sort, search and open payload panels survive the next page.
    */
   resetKey: number;
   loading: boolean;
@@ -34,8 +24,7 @@ export interface AuditLogGridProps {
 }
 
 // Stable module-level definitions: the grid compares columnDefs by identity
-// and rebuilds every column when the array changes. With fitColumns the
-// widths are proportions of the grid's width, not pixels.
+// and rebuilds every column when the array changes.
 const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   {
     ...relativeTimeColumn<AuditGridRow>({ style: 'short' }),
@@ -64,7 +53,7 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
   {
     field: 'target_id',
     headerName: 'Target ID',
-    width: 200,
+    flex: 1,
     minWidth: 120,
     cellClass: 'muster-grid-mono',
   },
@@ -76,8 +65,6 @@ const COLUMN_DEFS: ColDef<AuditGridRow>[] = [
     valueGetter: ({ data }) => (data?.payload ? JSON.stringify(data.payload) : ''),
   },
 ];
-
-const DEFAULT_COL_DEF: Partial<ColDef<AuditGridRow>> = { sortable: true, resizable: true, movable: true };
 
 const INITIAL_SORT = [{ colId: 'created_at', sort: 'desc' as const }];
 
@@ -102,52 +89,24 @@ export function AuditPayloadDetail({ data }: Pick<DetailCellRendererParams<Audit
 
 const getRowId = ({ data }: { data: AuditGridRow }) => data.id;
 
+const rowId = (row: AuditGridRow) => row.id;
+
 export default function AuditLogGrid({ rows, resetKey, loading, onRowsNearEnd }: AuditLogGridProps) {
-  const { theme } = useTheme();
-  const apiRef = useRef<GridApi<AuditGridRow> | null>(null);
-  // The array handed to the grid as rowData. It only changes on a reset;
-  // appended pages go through applyTransaction instead (see resetKey).
-  const [baseRows, setBaseRows] = useState(rows);
-  const applied = useRef({ resetKey, count: rows.length });
-
-  useEffect(() => {
-    const prev = applied.current;
-    const api = apiRef.current;
-    if (prev.resetKey !== resetKey || !api || rows.length < prev.count) {
-      applied.current = { resetKey, count: rows.length };
-      setBaseRows(rows);
-      return;
-    }
-    if (rows.length > prev.count) {
-      api.applyTransaction({ add: rows.slice(prev.count) });
-      applied.current = { resetKey, count: rows.length };
-    }
-  }, [rows, resetKey]);
-
-  const gridStyle = useMemo(() => ({ height: '100%' }), []);
-
+  const { rowData, onGridReady } = useSyncedRowData(rows, rowId, resetKey);
   return (
     <div className="muster-grid h-full">
-      <StramienGrid<AuditGridRow>
-        style={gridStyle}
-        rowData={baseRows}
+      <MusterGrid<AuditGridRow>
+        rowData={rowData}
         columnDefs={COLUMN_DEFS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
-        onGridReady={(e) => {
-          apiRef.current = e.api;
-        }}
+        onGridReady={onGridReady}
         initialSortModel={INITIAL_SORT}
-        theme={theme.mode}
-        density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
-        columnChooser
-        fitColumns
         masterDetail
         detailRowHeight={260}
         detailCellRenderer={AuditPayloadDetail}
-        loading={loading && baseRows.length === 0}
+        loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Audit log"
         noRowsMessage="No audit records match these filters."

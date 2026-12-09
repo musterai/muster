@@ -5,12 +5,10 @@
 // stays out of the startup bundle until someone picks List. Clicking a row
 // opens the same card drawer as the columns do.
 
-import '@stramien/core/styles.css';
-import '../grid/grid-theme.css';
 import React, { useMemo } from 'react';
-import { badgeColumn, relativeTimeColumn, StramienGrid, type ColDef } from '@stramien/react';
+import { badgeColumn, relativeTimeColumn, type ColDef } from '@stramien/react/modular';
 import type { Agent, Card, Column } from '../../types.js';
-import { useTheme } from '../../ThemeContext.js';
+import { MusterGrid } from '../grid/MusterGrid.js';
 import { useSyncedRowData } from '../grid/useSyncedRowData.js';
 import {
   COLUMN_ROLE_RANK,
@@ -41,8 +39,8 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
   {
     field: 'title',
     headerName: 'Title',
-    width: 380,
-    minWidth: 200,
+    flex: 1,
+    minWidth: 220,
     filter: 'text',
     cellSubtitle: ({ data }) => (data?.is_epic ? 'epic' : data?.epic ? `in ${data.epic}` : null),
   },
@@ -50,7 +48,7 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
     ...badgeColumn<CardListRow>({ map: (_value, row) => (row.column_role ? COLUMN_ROLE_TONES[row.column_role] : undefined), defaultTone: 'neutral' }),
     field: 'column',
     headerName: 'Column',
-    width: 140,
+    width: 130,
     minWidth: 110,
     filter: 'set',
     comparator: byRank(COLUMN_ROLE_RANK, 'column_role'),
@@ -59,16 +57,16 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
     ...badgeColumn<CardListRow>({ map: PRIORITY_TONES, defaultTone: 'neutral' }),
     field: 'priority',
     headerName: 'Priority',
-    width: 110,
-    minWidth: 90,
+    width: 100,
+    minWidth: 96,
     filter: 'set',
     comparator: byRank(PRIORITY_RANK, 'priority'),
   } as ColDef<CardListRow>,
-  { field: 'assignees', headerName: 'Assignees', width: 170, minWidth: 110, filter: 'text' },
+  { field: 'assignees', headerName: 'Assignees', width: 160, minWidth: 110, filter: 'text' },
   {
     field: 'claimed_by',
     headerName: 'Claimed by',
-    width: 140,
+    width: 120,
     minWidth: 100,
     valueFormatter: ({ value }) => (value ? String(value) : '—'),
   },
@@ -77,29 +75,28 @@ const COLUMN_DEFS: ColDef<CardListRow>[] = [
     headerName: 'Due',
     width: 110,
     minWidth: 90,
+    // Rarely set; shown from the Columns menu when a board uses due dates.
+    hide: true,
     valueFormatter: ({ value }) => (value ? new Date(String(value)).toLocaleDateString() : ''),
   },
   {
     ...relativeTimeColumn<CardListRow>({ style: 'short' }),
     field: 'updated_at',
     headerName: 'Updated',
-    width: 120,
+    width: 110,
     minWidth: 100,
   } as ColDef<CardListRow>,
 ];
 
 const BOARD_COLUMN: ColDef<CardListRow> = { field: 'board', headerName: 'Board', width: 140, minWidth: 100, filter: 'set' };
 
-const DEFAULT_COL_DEF: Partial<ColDef<CardListRow>> = { sortable: true, resizable: true, movable: true };
 const INITIAL_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
 const CSV_EXPORT = { fileName: 'muster-cards.csv' };
 const GLOBAL_SEARCH = { placeholder: 'Search cards…', showResultCount: true };
 const getRowId = ({ data }: { data: CardListRow }) => data.id;
 const rowId = (row: CardListRow) => row.id;
-const gridStyle = { height: '100%' };
 
 export default function CardListGrid({ cards, columns, agents, showBoard, boardId, onOpenCard }: CardListGridProps) {
-  const { theme } = useTheme();
   const rows = useMemo(
     () => cards.filter((card) => !card.archived).map((card) => toCardListRow(card, columns, agents)),
     [cards, columns, agents],
@@ -112,21 +109,15 @@ export default function CardListGrid({ cards, columns, agents, showBoard, boardI
 
   return (
     <div className="muster-grid flex-1 min-h-0">
-      <StramienGrid<CardListRow>
-        style={gridStyle}
+      <MusterGrid<CardListRow>
         rowData={rowData}
         columnDefs={columnDefs}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
         onRowClicked={({ data }) => onOpenCard(data.id)}
         initialSortModel={INITIAL_SORT}
-        theme={theme.mode}
-        density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
-        columnChooser
-        fitColumns
         ariaLabel="Cards"
         noRowsMessage="No cards on this board yet."
       />

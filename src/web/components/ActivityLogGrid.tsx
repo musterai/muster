@@ -6,17 +6,9 @@
 // and older pages at the bottom through transactions (useSyncedRowData), so
 // neither resets scroll, sort or open payload rows.
 
-import '@stramien/core/styles.css';
-import './grid/grid-theme.css';
 import React from 'react';
-import {
-  badgeColumn,
-  relativeTimeColumn,
-  StramienGrid,
-  type ColDef,
-  type DetailCellRendererParams,
-} from '@stramien/react';
-import { useTheme } from '../ThemeContext.js';
+import { badgeColumn, relativeTimeColumn, type ColDef, type DetailCellRendererParams } from '@stramien/react/modular';
+import { MusterGrid } from './grid/MusterGrid.js';
 import { auditActionTone, formatPayload } from './admin/audit-log-data.js';
 import { useSyncedRowData } from './grid/useSyncedRowData.js';
 
@@ -85,7 +77,7 @@ const COLUMN_DEFS: ColDef<ActivityRow>[] = [
     minWidth: 100,
     filter: 'set',
   } as ColDef<ActivityRow>,
-  { field: 'description', headerName: 'What happened', width: 520, minWidth: 220, filter: 'text' },
+  { field: 'description', headerName: 'What happened', flex: 1, minWidth: 260, filter: 'text' },
   {
     colId: 'payload',
     headerName: 'Payload',
@@ -94,13 +86,11 @@ const COLUMN_DEFS: ColDef<ActivityRow>[] = [
   },
 ];
 
-const DEFAULT_COL_DEF: Partial<ColDef<ActivityRow>> = { sortable: true, resizable: true, movable: true };
 const INITIAL_SORT = [{ colId: 'created_at', sort: 'desc' as const }];
 const CSV_EXPORT = { fileName: 'muster-activity.csv', includeHiddenColumns: true };
 const GLOBAL_SEARCH = { placeholder: 'Search loaded events…', showResultCount: true };
 const getRowId = ({ data }: { data: ActivityRow }) => data.id;
 const rowId = (row: ActivityRow) => row.id;
-const gridStyle = { height: '100%' };
 
 export function ActivityPayloadDetail({ data }: Pick<DetailCellRendererParams<ActivityRow>, 'data'>) {
   return (
@@ -118,24 +108,17 @@ export function ActivityPayloadDetail({ data }: Pick<DetailCellRendererParams<Ac
 }
 
 export default function ActivityLogGrid({ rows, resetKey, loading, onRowsNearEnd }: ActivityLogGridProps) {
-  const { theme } = useTheme();
   const { rowData, onGridReady } = useSyncedRowData(rows, rowId, resetKey);
   return (
     <div className="muster-grid flex-1 min-h-0">
-      <StramienGrid<ActivityRow>
-        style={gridStyle}
+      <MusterGrid<ActivityRow>
         rowData={rowData}
         columnDefs={COLUMN_DEFS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
         initialSortModel={INITIAL_SORT}
-        theme={theme.mode}
-        density="compact"
         globalSearch={GLOBAL_SEARCH}
         csvExport={CSV_EXPORT}
-        columnChooser
-        fitColumns
         masterDetail
         detailRowHeight={220}
         detailCellRenderer={ActivityPayloadDetail}
