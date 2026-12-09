@@ -41,6 +41,7 @@ export const WORK_LINK_PROVIDER_LABELS: Record<CardWorkLinkProvider, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',
   other: 'Other',
+  local: 'Local',
 };
 
 export const PRIORITY_BADGE_CLASSES: Record<string, string> = {

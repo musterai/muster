@@ -301,3 +301,92 @@ describe('board loading state', () => {
     expect(container.textContent).toContain('Select a board to view tasks.');
   });
 });
+
+describe('card drawer links (MUS-46, MUS-48)', () => {
+  const epic = makeCard('epic-1', 'MUS-9', 'Epic: tidy the board', { is_epic: 1, column_id: 'doing' });
+  const relationSelect = () => document.querySelector<HTMLSelectElement>('select[aria-label="Card relation type"]')!;
+  const buttonNamed = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
+    .find((button) => button.textContent?.trim() === text)!;
+  const submit = (element: Element) =>
+    act(async () => { element.closest('form')!.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true })); });
+  const choose = async (select: HTMLSelectElement, value: string) => {
+    await act(async () => {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+
+  it('links from an epic as "Parent of" by default, and resets per card', async () => {
+    vi.spyOn(api, 'getCardDetails').mockImplementation(async (id) => details(id === 'epic-1' ? epic : cardA));
+    await act(async () => renderBoard({ cards: [cardA, epic] }));
+    await act(async () => openButton('MUS-9').click());
+    await flush();
+    expect(relationSelect().value).toBe('parent_of');
+
+    await act(async () => renderBoard({ cards: [cardA, epic], openCardRequest: { cardId: 'card-1', token: 1 } }));
+    await flush();
+    expect(drawerTitle()).toBe('MUS-1: Alpha task');
+    expect(relationSelect().value).toBe('relates_to');
+  });
+
+  it('creates a child card in the first lane and links it to the epic', async () => {
+    vi.spyOn(api, 'getCardDetails').mockResolvedValue(details(epic));
+    const created = makeCard('card-new', 'MUS-10', 'Hide finished epics');
+    const createCard = vi.spyOn(api, 'createCard').mockResolvedValue(created);
+    const linkCard = vi.spyOn(api, 'linkCard').mockResolvedValue(details(epic));
+    await act(async () => renderBoard({ cards: [cardA, epic] }));
+    await act(async () => openButton('MUS-9').click());
+    await flush();
+
+    await act(async () => buttonNamed('New card').click());
+    const title = document.querySelector<HTMLInputElement>('input[aria-label="Title of the new linked card"]')!;
+    await setValue(title, '  Hide finished epics ');
+    await submit(title);
+    await flush();
+
+    expect(createCard).toHaveBeenCalledWith('todo', { title: 'Hide finished epics', is_epic: false });
+    expect(linkCard).toHaveBeenCalledWith('epic-1', 'card-new', 'parent_of');
+    expect(document.querySelector('input[aria-label="Title of the new linked card"]')).toBeNull();
+  });
+
+  it('says which card it created when linking it fails, and keeps the title', async () => {
+    vi.spyOn(api, 'getCardDetails').mockResolvedValue(details(epic));
+    vi.spyOn(api, 'createCard').mockResolvedValue(makeCard('card-new', 'MUS-10', 'Orphan'));
+    vi.spyOn(api, 'linkCard').mockRejectedValue(new ApiError(403, 'Forbidden'));
+    await act(async () => renderBoard({ cards: [cardA, epic] }));
+    await act(async () => openButton('MUS-9').click());
+    await flush();
+
+    await act(async () => buttonNamed('New card').click());
+    const title = document.querySelector<HTMLInputElement>('input[aria-label="Title of the new linked card"]')!;
+    await setValue(title, 'Orphan');
+    await submit(title);
+    await flush();
+
+    expect(alertText()).toContain('Created MUS-10, but could not link it: Forbidden');
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Title of the new linked card"]')!.value).toBe('Orphan');
+  });
+
+  it('adds a local branch without a URL', async () => {
+    vi.spyOn(api, 'getCardDetails').mockResolvedValue(details(cardA));
+    const addWorkLink = vi.spyOn(api, 'addWorkLink').mockResolvedValue(details(cardA));
+    await act(async () => renderBoard());
+    await act(async () => openButton('MUS-1').click());
+    await flush();
+
+    const kind = document.querySelector<HTMLSelectElement>('select[aria-label="Work link kind"]')!;
+    await choose(kind, 'pull_request');
+    await choose(document.querySelector<HTMLSelectElement>('select[aria-label="Work link provider"]')!, 'local');
+
+    expect(document.querySelector('input[aria-label="Work link URL"]')).toBeNull();
+    expect(Array.from(kind.options).map((o) => o.value)).toEqual(['branch', 'commit']);
+    expect(kind.value).toBe('branch');
+
+    const name = document.querySelector<HTMLInputElement>('input[aria-label="Branch or commit name"]')!;
+    await setValue(name, 'muster/MUS-46');
+    await submit(name);
+    await flush();
+
+    expect(addWorkLink).toHaveBeenCalledWith('card-1', { kind: 'branch', provider: 'local', url: undefined, external_ref: 'muster/MUS-46' });
+  });
+});

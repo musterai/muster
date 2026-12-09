@@ -9,8 +9,7 @@ import {
   Agent,
   AuthMe,
   CardLinkRelationType,
-  CardWorkLinkKind,
-  CardWorkLinkProvider,
+  CreateCardWorkLink,
 } from '../../types.js';
 import {
   Layout,
@@ -78,8 +77,9 @@ interface CardDetailDrawerProps {
   onLinkDocument: (docId: string) => Promise<boolean>;
   onUnlinkDocument: (docId: string) => Promise<boolean>;
   onLinkCard: (targetCardId: string, relationType: CardLinkRelationType) => Promise<boolean>;
+  onCreateLinkedCard: (title: string, relationType: CardLinkRelationType) => Promise<boolean>;
   onUnlinkCard: (linkId: string, targetTitle: string) => Promise<boolean>;
-  onAddWorkLink: (data: { kind: CardWorkLinkKind; provider: CardWorkLinkProvider; url: string; external_ref?: string }) => Promise<void>;
+  onAddWorkLink: (data: CreateCardWorkLink) => Promise<void>;
   onRemoveWorkLink: (linkId: string) => Promise<boolean>;
   onOpenCard: (cardId: string) => void;
   onAddComment: (authorId: string, content: string) => Promise<boolean>;
@@ -127,6 +127,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
   onLinkDocument,
   onUnlinkDocument,
   onLinkCard,
+  onCreateLinkedCard,
   onUnlinkCard,
   onAddWorkLink,
   onRemoveWorkLink,
@@ -585,6 +586,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                 allCards={allCards}
                 onOpenCard={onOpenCard}
                 onLinkCard={onLinkCard}
+                onCreateLinkedCard={onCreateLinkedCard}
                 onUnlinkCard={onUnlinkCard}
               />
 

@@ -11,6 +11,7 @@ import { KB_FACT_SOURCE_KINDS, KB_FACT_STATUSES } from '../shared/types.js';
 import { sanitizeSameOriginPath } from '../shared/url-security.js';
 import { cardCreateInputSchema } from '../shared/card-input-schema.js';
 import { COLOR_PROFILE_IDS, MODE_PREFERENCE_IDS, THEME_STYLE_IDS } from '../shared/theme-preference.js';
+import { WORK_LINK_KINDS, WORK_LINK_PROVIDERS } from '../shared/work-links.js';
 
 const MAX_ID = 128;
 const MAX_NAME = 200;
@@ -83,8 +84,8 @@ const booleanLike = z.union([z.boolean(), z.number().int().min(0).max(1)]);
 const agentStatus = z.enum(['active', 'idle', 'offline']);
 const documentStatus = z.enum(['draft', 'in_review', 'approved', 'archived']);
 const cardLinkType = z.enum(['blocks', 'blocked_by', 'relates_to', 'duplicates', 'parent_of', 'child_of']);
-const workLinkKind = z.enum(['branch', 'pull_request', 'commit', 'pipeline']);
-const workLinkProvider = z.enum(['forgejo', 'github', 'gitlab', 'other']);
+const workLinkKind = z.enum(WORK_LINK_KINDS);
+const workLinkProvider = z.enum(WORK_LINK_PROVIDERS);
 export const columnWorkflowRoleSchema = z.enum(['backlog', 'ready', 'active', 'review', 'terminal']);
 const paginationQuery = {
   cursor: z.string().trim().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/).optional(),
@@ -222,7 +223,8 @@ export const cardLinkSchema = strictObject({ target_card_id: id, relation_type: 
 export const cardWorkLinkSchema = strictObject({
   kind: workLinkKind,
   provider: workLinkProvider,
-  url: urlSchema,
+  // Required unless provider is 'local'; the service checks the combination.
+  url: urlSchema.optional(),
   external_ref: textSchema(MAX_QUERY, 0).optional(),
   title: textSchema(MAX_NAME, 0).optional(),
   status: textSchema(MAX_LABEL, 0).optional(),

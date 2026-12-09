@@ -268,8 +268,9 @@ export async function workCard(ctx: WorkerContext, work: Work): Promise<CardOutc
     }
 
     if (run.status === 'completed') {
-      if (project.branch_url && summary.commits.length) {
-        await board.branchLink(card.id, project.branch_url.replace('{branch}', encodeURIComponent(branch)), branch).catch((err) => log(`work link failed: ${err.message}`));
+      if (summary.commits.length) {
+        const branchUrl = project.branch_url?.replace('{branch}', encodeURIComponent(branch));
+        await board.branchLink(card.id, branch, branchUrl).catch((err) => log(`work link failed: ${err.message}`));
       }
       await board.comment(card.id, [
         `**${config.agent} finished in ${minutes} min.** The branch is local to the worker machine and not pushed.`,

@@ -241,6 +241,7 @@ describe('muster worker against the MCP server', () => {
     expect(after.claimed_by).toBeNull();
     expect(after.assignees.map((a) => a.id)).toContain(agentId);
     expect(after.work_links.map((l) => l.external_ref)).toEqual([`muster/${card.key}`]);
+    expect(after.work_links[0]).toMatchObject({ provider: 'other', url: `https://forge.test/r/src/branch/muster%2F${card.key}` });
 
     const branch = `muster/${card.key}`;
     expect(git(repo, 'log', '--format=%s', `main..${branch}`).split('\n')).toEqual([
@@ -255,6 +256,23 @@ describe('muster worker against the MCP server', () => {
     expect(text).toContain('committed changes the agent left uncommitted');
     expect(text).not.toContain('test-token');
     expect(fs.readdirSync(tmp).filter((f) => f.startsWith(`${card.key}-`))).toEqual([]);
+  });
+
+  it('links the branch as local work when the project has no branch page (MUS-46)', async () => {
+    await writeFakeAgent(`
+      import fs from 'node:fs';
+      import { execFileSync } from 'node:child_process';
+      fs.writeFileSync('feature.txt', 'done\\n');
+      execFileSync('git', ['add', 'feature.txt']);
+      execFileSync('git', ['commit', '-q', '-m', 'Add feature']);
+    `);
+    const card = await readyCard('add a feature without a forge');
+    const ctx = context({ projects: { [prefix()]: { repo, base: 'main' } } });
+    expect(await workCard(ctx, (await findWork(ctx))!)).toBe('review');
+
+    const after = await services.cardService.getById(card.id);
+    expect(after.work_links).toHaveLength(1);
+    expect(after.work_links[0]).toMatchObject({ kind: 'branch', provider: 'local', url: null, external_ref: `muster/${card.key}` });
   });
 
   it('hands a failed run back to ready with its output, and releases the claim', async () => {

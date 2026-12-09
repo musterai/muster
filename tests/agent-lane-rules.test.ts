@@ -104,6 +104,19 @@ describe('agent lane rules', () => {
     expect((await card(id)).column_id).toBe(lanes.review);
   });
 
+  it('accepts a local branch, with no URL, as evidence over MCP (MUS-46)', async () => {
+    const id = await newCard('Work on an unpushed branch');
+    await withMcp(async (mcp) => {
+      await mcp.callJson('move_card', { card_id: id, target_column_id: lanes.active, agent_id: A });
+      const linked = await mcp.callJson('add_work_link', {
+        card_id: id, kind: 'branch', provider: 'local', external_ref: 'muster/local-only', agent_id: A,
+      });
+      expect(linked.work_links).toEqual([expect.objectContaining({ provider: 'local', url: null, external_ref: 'muster/local-only' })]);
+      await mcp.callJson('move_card', { card_id: id, target_column_id: lanes.review, agent_id: A });
+    });
+    expect((await card(id)).column_id).toBe(lanes.review);
+  });
+
   it('lets another agent or a person finish a review, never the author', async () => {
     const id = await newCard();
     await withMcp(async (mcp) => {

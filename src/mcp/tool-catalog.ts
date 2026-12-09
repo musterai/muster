@@ -76,7 +76,7 @@ export const MCP_TOOL_SECTIONS: readonly McpToolSection[] = [
       unlink_document_from_card: write('Unlink a document from a card.'),
       link_card: write('Relate two cards: blocks, blocked_by, relates_to, duplicates, parent_of or child_of. Open blockers keep a card out of active lanes.'),
       unlink_card: write('Remove a card relation (link_id from get_card).'),
-      add_work_link: write('Attach a branch, pull request, commit or pipeline URL to a card. Do this before moving it to review.'),
+      add_work_link: write('Attach a branch, pull request, commit or pipeline URL to a card. Do this before moving it to review. For a branch or commit that is not pushed anywhere, use provider "local" with its name in external_ref and no url.'),
       remove_work_link: write('Remove a work link from a card.'),
       list_work_links: read('List the work links (branches, PRs, commits, pipelines) on a card.'),
       create_label: write('Create a label on a board.'),

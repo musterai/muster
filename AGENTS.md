@@ -281,7 +281,7 @@ Muster exposes **84 MCP tools** over `POST /mcp` (Streamable HTTP, JSON-RPC 2.0)
 | `unlink_document_from_card` | Unlink a document from a card. |  |
 | `link_card` | Relate two cards: blocks, blocked_by, relates_to, duplicates, parent_of or child_of. Open blockers keep a card out of active lanes. |  |
 | `unlink_card` | Remove a card relation (link_id from get_card). |  |
-| `add_work_link` | Attach a branch, pull request, commit or pipeline URL to a card. Do this before moving it to review. |  |
+| `add_work_link` | Attach a branch, pull request, commit or pipeline URL to a card. Do this before moving it to review. For a branch or commit that is not pushed anywhere, use provider "local" with its name in external_ref and no url. |  |
 | `remove_work_link` | Remove a work link from a card. |  |
 | `list_work_links` | List the work links (branches, PRs, commits, pipelines) on a card. | read-only |
 | `create_label` | Create a label on a board. |  |

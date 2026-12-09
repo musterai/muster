@@ -16,6 +16,7 @@ import {
 import { cardWithCommentPage, compactCardResult, DEFAULT_CARD_COMMENTS_LIMIT, withCardPageWebUrls } from '../card-links.js';
 import { jsonResult } from '../tool-result.js';
 import { actingAgent, NEXT, withGuidance } from '../agent-work.js';
+import { WORK_LINK_KINDS, WORK_LINK_PROVIDERS } from '../../shared/work-links.js';
 
 export function registerCardTools({ server, services, auth }: McpToolContext): void {
   server.tool('list_cards', {
@@ -202,9 +203,10 @@ export function registerCardTools({ server, services, auth }: McpToolContext): v
 
   server.tool('add_work_link', {
     card_id: cardReferenceSchema,
-    kind: z.enum(['branch', 'pull_request', 'commit', 'pipeline']),
-    provider: z.enum(['forgejo', 'github', 'gitlab', 'other']),
-    url: z.string(),
+    kind: z.enum(WORK_LINK_KINDS),
+    // 'local': work with no page (an unpushed branch); name it in external_ref and leave out url.
+    provider: z.enum(WORK_LINK_PROVIDERS),
+    url: z.string().optional(),
     external_ref: z.string().optional(),
     title: z.string().optional(),
     status: z.string().optional(),

@@ -15,7 +15,7 @@ import type {
   CardWorkLink,
   CreateCardWorkLink,
 } from '../shared/types.js';
-import { assertHttpUrl } from '../shared/url.js';
+import { toWorkLink, workLinkStorageUrl } from '../shared/work-links.js';
 import { CardRuleError } from '../shared/errors.js';
 import { boardRulesForColumn } from './card-agent-rules.js';
 import { resolveActorKind } from './card-claim.guard.js';
@@ -222,7 +222,7 @@ export class CardRelationOperations {
     actorId?: string,
     auth: AuthContext = OPEN_AUTH_CONTEXT,
   ): Promise<CardWorkLink> {
-    assertHttpUrl(data.url);
+    const storedUrl = workLinkStorageUrl(data);
     return this.db.transaction(async tx => {
       const cardId = await resolveCardId(tx, idOrKey);
       await assertResourceWorkspace(tx, auth, 'card', cardId);
@@ -231,8 +231,8 @@ export class CardRelationOperations {
         card_id: cardId,
         kind: data.kind,
         provider: data.provider,
-        url: data.url,
-        external_ref: data.external_ref ?? null,
+        url: storedUrl || null,
+        external_ref: data.external_ref?.trim() || null,
         title: data.title ?? null,
         status: data.status ?? null,
         created_at: new Date().toISOString(),
@@ -246,7 +246,7 @@ export class CardRelationOperations {
           link.card_id,
           link.kind,
           link.provider,
-          link.url,
+          storedUrl,
           link.external_ref,
           link.title,
           link.status,
@@ -259,7 +259,7 @@ export class CardRelationOperations {
           cardId,
           'work_link_added',
           actorId,
-          { kind: data.kind, provider: data.provider, url: data.url },
+          { kind: data.kind, provider: data.provider, url: link.url, external_ref: link.external_ref },
         );
       }
       return link;
@@ -298,10 +298,11 @@ export class CardRelationOperations {
   ): Promise<CardWorkLink[]> {
     const cardId = await resolveCardId(db, idOrKey);
     await assertResourceWorkspace(db, auth, 'card', cardId);
-    return db.query<CardWorkLink>(
+    const rows = await db.query<CardWorkLink>(
       'SELECT * FROM card_work_link WHERE card_id = ? ORDER BY created_at ASC',
       [cardId],
     );
+    return rows.map(toWorkLink);
   }
 
   async listWorkLinksPage(
@@ -323,7 +324,7 @@ export class CardRelationOperations {
     }
     sql += ' ORDER BY created_at ASC, id ASC LIMIT ?';
     params.push(limit + 1);
-    const rows = await db.query<CardWorkLink>(sql, params);
+    const rows = (await db.query<CardWorkLink>(sql, params)).map(toWorkLink);
     return toPage(rows, limit, row => encodeCursor(scope, [row.created_at, row.id]));
   }
 

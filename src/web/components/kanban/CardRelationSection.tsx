@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Card, CardDetails, CardLinkRelationType } from '../../types.js';
-import { Link2, Unlink } from 'lucide-react';
+import { Link2, Plus, Unlink } from 'lucide-react';
 import { CardSearch } from '../CardSearch.js';
 import { CARD_LINK_BADGE_CLASSES, CARD_LINK_RELATION_LABELS } from '../../utils/card-helpers.js';
 
@@ -9,6 +9,8 @@ interface CardRelationModalProps {
   allCards: Card[];
   onOpenCard: (cardId: string) => void;
   onLinkCard: (targetCardId: string, relationType: CardLinkRelationType) => Promise<unknown>;
+  /** Creates a card with this title and links it with the relation; resolves true on success. */
+  onCreateLinkedCard: (title: string, relationType: CardLinkRelationType) => Promise<boolean>;
   onUnlinkCard: (linkId: string, targetTitle: string) => Promise<unknown>;
 }
 
@@ -17,9 +19,36 @@ export const CardRelationSection: React.FC<CardRelationModalProps> = ({
   allCards,
   onOpenCard,
   onLinkCard,
+  onCreateLinkedCard,
   onUnlinkCard,
 }) => {
-  const [relationType, setRelationType] = useState<CardLinkRelationType>('relates_to');
+  const [relationType, setRelationType] = useState<CardLinkRelationType>(() => defaultRelationType(cardDetails));
+  const [isCreating, setIsCreating] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // The drawer keeps this section mounted while you move between cards, so
+  // reset the form to the new card's default.
+  useEffect(() => {
+    setRelationType(defaultRelationType(cardDetails));
+    setIsCreating(false);
+    setNewTitle('');
+  }, [cardDetails.id, cardDetails.is_epic]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const title = newTitle.trim();
+    if (!title || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      if (await onCreateLinkedCard(title, relationType)) {
+        setNewTitle('');
+        setIsCreating(false);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <div>
@@ -84,14 +113,51 @@ export const CardRelationSection: React.FC<CardRelationModalProps> = ({
           <option value="parent_of">Parent of</option>
           <option value="child_of">Child of</option>
         </select>
-        <CardSearch
-          cards={allCards}
-          excludeCardId={cardDetails.id}
-          placeholder="Search cards to link..."
-          onSelectCard={(targetCard) => onLinkCard(targetCard.id, relationType)}
-          className="flex-1 min-w-0"
-        />
+        {isCreating ? (
+          <form onSubmit={handleCreate} className="flex gap-1.5 flex-1 min-w-0">
+            <input
+              type="text"
+              autoFocus
+              required
+              aria-label="Title of the new linked card"
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setIsCreating(false); } }}
+              placeholder={relationType === 'parent_of' ? 'Title of the new child card' : 'Title of the new card'}
+              className="muster-input text-xs py-1 flex-1 min-w-0"
+            />
+            <button type="submit" disabled={!newTitle.trim() || isSubmitting} className="muster-btn muster-btn-primary py-1 px-3 flex-shrink-0 text-xs">
+              Create
+            </button>
+            <button type="button" onClick={() => setIsCreating(false)} className="muster-btn muster-btn-ghost py-1 px-2 flex-shrink-0 text-xs">
+              Cancel
+            </button>
+          </form>
+        ) : (
+          <>
+            <CardSearch
+              cards={allCards}
+              excludeCardId={cardDetails.id}
+              placeholder="Search cards to link..."
+              onSelectCard={(targetCard) => onLinkCard(targetCard.id, relationType)}
+              className="flex-1 min-w-0"
+            />
+            <button
+              type="button"
+              onClick={() => setIsCreating(true)}
+              className="muster-btn muster-btn-secondary py-1 px-2.5 flex-shrink-0 text-xs"
+              title="Create a new card and link it"
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" /> New card
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
 };
+
+/** An epic's links are mostly its child cards; other cards default to a plain relation. */
+function defaultRelationType(card: Pick<CardDetails, 'is_epic'>): CardLinkRelationType {
+  return card.is_epic ? 'parent_of' : 'relates_to';
+}

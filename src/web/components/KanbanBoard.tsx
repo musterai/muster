@@ -1,8 +1,7 @@
 // File: src/web/components/KanbanBoard.tsx
 import React, { useState, useEffect, useRef } from 'react';
 import { DragDropContext, DropResult } from '@hello-pangea/dnd';
-import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CardWorkLinkKind, CardWorkLinkProvider, User, AuthMe, MoveCardResult } from '../types.js';
-import { Layers, ChevronDown, ChevronRight } from 'lucide-react';
+import { Board, Column, Card, Agent, CardDetails, Document, CardLinkRelationType, CreateCardWorkLink, User, AuthMe, MoveCardResult } from '../types.js';
 import { api, ApiError, getLocalProxyToken } from '../api.js';
 import {
   DONE_LANE_PAGE_SIZE,
@@ -11,11 +10,12 @@ import {
 import { EditColumnModal } from './Modals.js';
 import { DocumentReaderModal } from './DocumentReaderModal.js';
 import { KanbanColumn } from './kanban/KanbanColumn.js';
+import { SwimlaneView } from './kanban/SwimlaneView.js';
 import { CardDetailDrawer } from './kanban/CardDetailDrawer.js';
 import { BoardSettingsDialog } from './kanban/BoardSettingsDialog.js';
 import { KanbanToolbar } from './kanban/KanbanToolbar.js';
 import { MobileLaneSwitcher } from './kanban/MobileLaneSwitcher.js';
-import { buildDisplayColumns, canReorderColumns, cardMatchesDisplayColumn, isAggregateBoardView, resolveCardDrop, resolveTargetColumnId } from '../kanban-view.js';
+import { buildDisplayColumns, canReorderColumns, isAggregateBoardView, resolveCardDrop, resolveTargetColumnId } from '../kanban-view.js';
 import { useKanbanChromeController } from '../hooks/useKanbanChromeController.js';
 
 // The List view's grid library loads only when someone picks List.
@@ -127,7 +127,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const [boardAnnouncement, setBoardAnnouncement] = useState('');
 
   const [hoveredEpicId, setHoveredEpicId] = useState<string | null>(null);
-  const [collapsedEpics, setCollapsedEpics] = useState<Record<string, boolean>>({});
 
   const chrome = useKanbanChromeController({
     boards,
@@ -692,10 +691,29 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
   const handleLinkCard = (targetCardId: string, relationType: CardLinkRelationType) =>
     runCardMutation('Could not link card', (cardId) => api.linkCard(cardId, targetCardId, relationType));
 
+  // MUS-48: create a card and link it to the open one in one step. The new
+  // card starts in the first lane of the open card's board; a new parent
+  // ('child_of') is made an epic, since only epics get a swimlane.
+  const handleCreateLinkedCard = (title: string, relationType: CardLinkRelationType) =>
+    runCardMutation('Could not create linked card', async (cardId) => {
+      const boardId = columns.find((col) => col.id === cardDetails?.column_id)?.board_id;
+      const firstLane = columns
+        .filter((col) => col.board_id === boardId)
+        .sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0))[0];
+      if (!firstLane) throw new Error('This board has no lanes.');
+      const created = await api.createCard(firstLane.id, { title, is_epic: relationType === 'child_of' });
+      try {
+        await api.linkCard(cardId, created.id, relationType);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new Error(`Created ${created.key}, but could not link it: ${reason}`);
+      }
+    });
+
   const handleUnlinkCard = (linkId: string) =>
     runCardMutation('Could not unlink card', (cardId) => api.unlinkCard(cardId, linkId));
 
-  const handleAddWorkLink = async (data: { kind: CardWorkLinkKind; provider: CardWorkLinkProvider; url: string; external_ref?: string }) => {
+  const handleAddWorkLink = async (data: CreateCardWorkLink) => {
     if (!cardDetails) return;
     const cardId = cardDetails.id;
     // WorkLinkSection shows this error inline, so let it propagate.
@@ -840,181 +858,24 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           </div>
         </DragDropContext>
       ) : (
-        <DragDropContext onDragEnd={onDragEnd}>
-          <div className="flex-1 overflow-y-auto space-y-6 pb-6 min-h-0 select-none pr-1">
-            {(() => {
-              const epics = cards.filter((c) => c.is_epic && !c.archived);
-              const unparentedCards = cards.filter((c) => !c.is_epic && !c.parent_epic_id && !c.archived);
-              const terminalColIds = new Set(columns.filter((col) => col.workflow_role === 'terminal').map((col) => col.id));
-
-              if (epics.length === 0) {
-                return (
-                  <div className="p-8 rounded-xl border border-dashed border-muster-border text-center muster-text-muted font-sans text-xs space-y-2">
-                    <Layers className="w-8 h-8 mx-auto text-brand-400 opacity-60 mb-2" />
-                    <p className="font-semibold text-sm muster-text-primary">No Epics defined on this board yet</p>
-                    <p>Create a card and mark it as an <strong>EPIC</strong> to group child tasks into swimlanes.</p>
-                  </div>
-                );
-              }
-
-              return (
-                <>
-                  {epics.map((epic) => {
-                    const children = cards.filter((c) => c.parent_epic_id === epic.id && !c.archived);
-                    const doneCount = children.filter((c) => terminalColIds.has(c.column_id)).length;
-                    const pct = children.length > 0 ? Math.round((doneCount / children.length) * 100) : 0;
-                    const isCompleted = children.length > 0 && doneCount === children.length;
-                    const isCollapsed = collapsedEpics[epic.id] ?? isCompleted;
-
-                    return (
-                      <div
-                        key={epic.id}
-                        className="muster-well rounded-xl hover:border-brand-500/40 transition-all"
-                      >
-                        {/* Epic Swimlane Header Bar */}
-                        <div className="p-3.5 border-b border-muster-border flex flex-wrap items-center justify-between gap-3 bg-neutral-900/60 rounded-t-xl">
-                          <div className="flex items-center space-x-2 min-w-0">
-                            <button
-                              onClick={() =>
-                                setCollapsedEpics((prev) => ({ ...prev, [epic.id]: !isCollapsed }))
-                              }
-                              className="p-1 hover:bg-neutral-800 rounded muster-text-muted hover:muster-text-primary transition-colors cursor-pointer"
-                              title={isCollapsed ? 'Expand Swimlane' : 'Collapse Swimlane'}
-                            >
-                              {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                            </button>
-                            <span className="muster-badge muster-badge-accent flex items-center shrink-0">
-                              <Layers className="w-3 h-3 mr-1" />
-                              {epic.key}
-                            </span>
-                            <button
-                              onClick={() => handleOpenCard(epic.id)}
-                              className="font-sans font-bold text-xs sm:text-sm muster-text-primary hover:text-brand-300 truncate max-w-[220px] sm:max-w-md text-left cursor-pointer"
-                              title={`View Epic ${epic.key}`}
-                            >
-                              {epic.title}
-                            </button>
-                            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-950 muster-text-muted border border-muster-border">
-                              {children.length} {children.length === 1 ? 'task' : 'tasks'}
-                            </span>
-                            {isCompleted && (
-                              <span className="muster-chip muster-badge-success text-[10px] py-0.5 px-2 font-semibold">
-                                Completed
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center space-x-4">
-                            {/* Epic Progress Bar */}
-                            <div className="flex items-center space-x-2">
-                              <span className="text-[10px] font-mono text-neutral-400">
-                                Progress: <strong className="muster-text-primary">{doneCount}/{children.length}</strong> ({pct}%)
-                              </span>
-                              <div className="w-24 sm:w-32 bg-neutral-950 h-2 rounded-full overflow-hidden border border-muster-border">
-                                <div
-                                  className="bg-brand-500 h-full transition-all duration-300"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Epic Swimlane Columns */}
-                        {!isCollapsed && (
-                          <div className="p-3 flex space-x-4 overflow-x-auto">
-                            {displayColumns.map((column, colIdx) => {
-                              const laneCards = children.filter((c) => {
-                                return cardMatchesDisplayColumn(c, column, columnRoleMap);
-                              });
-                              return (
-                                <KanbanColumn
-                                  key={`${column.id}:::${epic.id}`}
-                                  column={column}
-                                  columnIndex={colIdx}
-                                  allColumns={displayColumns}
-                                  columnCards={laneCards}
-                                  visibleColumnCards={laneCards}
-                                  focusedColumnIdx={focusedColumnIdx}
-                                  focusedCardId={focusedCardId}
-                                  copiedKeyCardId={copiedKeyCardId}
-                                  doneVisibleLimit={DONE_LANE_PAGE_SIZE}
-                                  droppableId={`${column.id}:::${epic.id}`}
-                                  showBoardName={isAggregateBoardView(selectedBoardId, board)}
-                                  showParentEpic={false}
-                                  onOpenNewCardForm={handleOpenNewCardForm}
-                                  onFocusCard={setFocusedCardId}
-                                  onOpenCard={handleOpenCard}
-                                  onCopyKey={handleCopyKey}
-                                  onDeleteCard={handleDeleteCard}
-                                  onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
-                                  onSetDoneVisibleLimit={(cId, limit) =>
-                                    setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
-                                  }
-                                />
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-
-                  {/* Unparented Cards Swimlane */}
-                  {unparentedCards.length > 0 && (
-                    <div className="muster-well rounded-xl">
-                      <div className="p-3.5 border-b border-muster-border flex items-center justify-between bg-neutral-900/40 rounded-t-xl">
-                        <div className="flex items-center space-x-2">
-                          <h4 className="font-sans font-bold text-xs uppercase tracking-wider text-neutral-400">
-                            Standard Tasks (No Epic)
-                          </h4>
-                          <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-neutral-950 muster-text-muted border border-muster-border">
-                            {unparentedCards.length}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="p-3 flex space-x-4 overflow-x-auto">
-                        {displayColumns.map((column, colIdx) => {
-                          const laneCards = unparentedCards.filter((c) => {
-                            return cardMatchesDisplayColumn(c, column, columnRoleMap);
-                          });
-                          return (
-                            <KanbanColumn
-                              key={`${column.id}:::unparented`}
-                              column={column}
-                              columnIndex={colIdx}
-                              allColumns={displayColumns}
-                              columnCards={laneCards}
-                              visibleColumnCards={laneCards}
-                              focusedColumnIdx={focusedColumnIdx}
-                              focusedCardId={focusedCardId}
-                              copiedKeyCardId={copiedKeyCardId}
-                              doneVisibleLimit={DONE_LANE_PAGE_SIZE}
-                              droppableId={`${column.id}:::unparented`}
-                              showBoardName={isAggregateBoardView(selectedBoardId, board)}
-                              showParentEpic={false}
-                              onOpenNewCardForm={handleOpenNewCardForm}
-                              onFocusCard={setFocusedCardId}
-                              onOpenCard={handleOpenCard}
-                              onCopyKey={handleCopyKey}
-                              onDeleteCard={handleDeleteCard}
-                              onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
-                              onSetDoneVisibleLimit={(cId, limit) =>
-                                setDoneVisibleLimits((curr) => ({ ...curr, [cId]: limit }))
-                              }
-                              onHoverEpicId={setHoveredEpicId}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </>
-              );
-            })()}
-          </div>
-        </DragDropContext>
+        <SwimlaneView
+          cards={cards}
+          columns={columns}
+          displayColumns={displayColumns}
+          columnRoleMap={columnRoleMap}
+          focusedColumnIdx={focusedColumnIdx}
+          focusedCardId={focusedCardId}
+          copiedKeyCardId={copiedKeyCardId}
+          showBoardName={isAggregateBoardView(selectedBoardId, board)}
+          onDragEnd={onDragEnd}
+          onOpenNewCardForm={handleOpenNewCardForm}
+          onFocusCard={setFocusedCardId}
+          onOpenCard={handleOpenCard}
+          onCopyKey={handleCopyKey}
+          onDeleteCard={handleDeleteCard}
+          onMoveCard={async (cId, tId) => { await handleMoveCardWithResolution(cId, tId); }}
+          onHoverEpicId={setHoveredEpicId}
+        />
       )}
 
       {/* Card Details / Drawer Modal */}
@@ -1071,6 +932,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           onLinkDocument={handleLinkDocument}
           onUnlinkDocument={handleUnlinkDocument}
           onLinkCard={handleLinkCard}
+          onCreateLinkedCard={handleCreateLinkedCard}
           onUnlinkCard={(lId, _title) => handleUnlinkCard(lId)}
           onAddWorkLink={handleAddWorkLink}
           onRemoveWorkLink={handleRemoveWorkLink}
