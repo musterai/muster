@@ -6,13 +6,11 @@
 // Clicking an answer expands it in place; clicking a subject opens its
 // detail. On a phone the rows show as cards.
 
-import '@stramien/core/styles.css';
-import './grid/grid-theme.css';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { percentColumn, relativeTimeColumn, StramienGrid, toneColumn, type ColDef, type DetailCellRendererParams, type RowClassParams, type RowDetailToggledEvent } from '@stramien/react';
+import { percentColumn, relativeTimeColumn, toneColumn, type ColDef, type DetailCellRendererParams, type RowClassParams, type RowDetailToggledEvent } from '@stramien/react/modular';
+import { MusterGrid } from './grid/MusterGrid.js';
 import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
 import { kindLabel } from '../../shared/kb-taxonomy.js';
-import { useTheme } from '../ThemeContext.js';
 import { useSyncedRowData } from './grid/useSyncedRowData.js';
 import { TWO_LINE_CARD_TITLE } from './grid/card-title.js';
 
@@ -94,39 +92,42 @@ function useCachedRows<T extends object, R>(items: T[], map: (item: T) => R): R[
 }
 
 const FACT_COLUMNS: ColDef<FactRow>[] = [
-  // The hidden Excerpt column keeps the body searchable and in the CSV.
-  { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false, ...TWO_LINE_CARD_TITLE },
-  { field: 'category', headerName: 'Category', width: 130, minWidth: 100, filter: 'set' },
-  { field: 'subject', headerName: 'Subject', width: 170, minWidth: 110, filter: 'text' },
-  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set', cardHidden: true },
-  { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set', cardHidden: true },
+  // Sized to fit a 1024 px window without sideways scrolling; Answer takes
+  // the room that is left. The hidden Excerpt column keeps the body
+  // searchable and in the CSV.
+  { field: 'title', headerName: 'Answer', flex: 1, minWidth: 200, filter: 'text', wrapText: false, ...TWO_LINE_CARD_TITLE },
+  { field: 'category', headerName: 'Category', width: 100, minWidth: 90, filter: 'set' },
+  { field: 'subject', headerName: 'Subject', width: 120, minWidth: 100, filter: 'text' },
+  { field: 'subject_kind', headerName: 'Subject kind', width: 100, minWidth: 90, filter: 'set', cardHidden: true },
+  { field: 'subject_type', headerName: 'Subject type', width: 110, minWidth: 90, filter: 'set', hide: true },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 110, minWidth: 100, filter: 'set', cardHidden: true },
   // Amber below 70%: an answer worth checking before relying on it.
-  { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 70: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100, cardHidden: true } as ColDef<FactRow>,
-  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right', cardHidden: true },
-  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set', cardHidden: true },
+  { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 70: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 86, minWidth: 80 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 96, minWidth: 90, cardHidden: true } as ColDef<FactRow>,
+  { field: 'sources', headerName: 'Sources', width: 76, minWidth: 70, dataType: 'number', align: 'right', cardHidden: true },
+  // Filled only for replaced answers ("Show replaced"), which are also dimmed;
+  // shown from the Columns menu.
+  { field: 'status', headerName: 'Status', width: 90, minWidth: 80, filter: 'set', cardHidden: true, hide: true },
   { field: 'recorded_by', headerName: 'Recorded by', width: 140, minWidth: 90, filter: 'text', hide: true },
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 100, minWidth: 90, hide: true } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
 ];
 
 const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
-  { field: 'name', headerName: 'Subject', width: 240, minWidth: 140, filter: 'text' },
-  { field: 'kind', headerName: 'Kind', width: 120, minWidth: 90, filter: 'set' },
-  { field: 'type', headerName: 'Type', width: 150, minWidth: 90, filter: 'set' },
-  { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono', cardHidden: true },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set', cardHidden: true },
-  { field: 'facts', headerName: 'Facts', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { field: 'links', headerName: 'Links', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<EntityRow>,
+  // Sized to fit a 1024 px window without sideways scrolling.
+  { field: 'name', headerName: 'Subject', flex: 1, minWidth: 180, filter: 'text' },
+  { field: 'kind', headerName: 'Kind', width: 100, minWidth: 90, filter: 'set' },
+  { field: 'type', headerName: 'Type', width: 120, minWidth: 90, filter: 'set' },
+  { field: 'identifier', headerName: 'Identifier', width: 140, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono', cardHidden: true },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 110, minWidth: 100, filter: 'set', cardHidden: true },
+  { field: 'facts', headerName: 'Facts', width: 70, minWidth: 64, dataType: 'number', align: 'right' },
+  { field: 'links', headerName: 'Links', width: 70, minWidth: 64, dataType: 'number', align: 'right' },
+  { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 100, minWidth: 90 } as ColDef<EntityRow>,
 ];
 
-const DEFAULT_COL_DEF = { sortable: true, resizable: true, movable: true };
 const FACT_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
 const NO_SORT: typeof FACT_SORT = [];
 const ENTITY_SORT = [{ colId: 'facts', sort: 'desc' as const }];
-const gridStyle = { height: '100%' };
 const CARD_LAYOUT = true;
 const byId = (row: { id: string }) => row.id;
 const getRowId = ({ data }: { data: { id: string } }) => data.id;
@@ -178,7 +179,6 @@ const FACT_ROW_CLASS_RULES = {
 };
 
 export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, expandedFactId, onToggleFact, renderFactDetail, inlineDetail = true, onRowsNearEnd }: KnowledgeFactsGridProps) {
-  const { resolvedMode } = useTheme();
   const rows = useCachedRows(facts, toFactRow);
   const { rowData, onGridReady: onSyncedGridReady, apiRef } = useSyncedRowData(rows, byId, resetKey);
   // The expansion sync below needs the grid API, which arrives after the
@@ -217,11 +217,9 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, e
   return (
     <div className="muster-grid muster-grid-phone-fill muster-grid-phone-lean">
       <FactDetailContext.Provider value={detailContext}>
-      <StramienGrid<FactRow>
-        style={gridStyle}
+      <MusterGrid<FactRow>
         rowData={rowData}
         columnDefs={FACT_COLUMNS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
         // A click expands the answer in place; the chevron column is the
@@ -233,13 +231,9 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, e
         onRowClicked={inlineDetail ? undefined : ({ data }) => { const fact = byIdMap.get(data.id); if (fact) onToggleFact(fact, true); }}
         rowClassRules={FACT_ROW_CLASS_RULES}
         initialSortModel={ranked ? NO_SORT : FACT_SORT}
-        theme={resolvedMode}
-        density="compact"
         // The question box above the table searches answers; a second
         // search box here would only filter what that one already found.
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
-        columnChooser
-        fitColumns
         cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
@@ -259,27 +253,20 @@ export interface KnowledgeEntitiesGridProps {
 }
 
 export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntity }: KnowledgeEntitiesGridProps) {
-  const { resolvedMode } = useTheme();
   const rows = useCachedRows(entities, toEntityRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(entities.map((entity) => [entity.id, entity])), [entities]);
   return (
     <div className="muster-grid muster-grid-phone-fill muster-grid-phone-lean muster-grid-phone-search">
-      <StramienGrid<EntityRow>
-        style={gridStyle}
+      <MusterGrid<EntityRow>
         rowData={rowData}
         columnDefs={ENTITY_COLUMNS}
-        defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const entity = byIdMap.get(data.id); if (entity) onOpenEntity(entity); }}
         initialSortModel={ENTITY_SORT}
-        theme={resolvedMode}
-        density="compact"
         globalSearch={{ placeholder: 'Search subjects…', showResultCount: true }}
         csvExport={{ fileName: 'muster-subjects.csv' }}
-        columnChooser
-        fitColumns
         cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         ariaLabel="Knowledge subjects"
