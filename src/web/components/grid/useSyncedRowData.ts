@@ -60,5 +60,5 @@ export function useSyncedRowData<T>(rows: T[], getId: (row: T) => string, resetK
     apiRef.current = event.api;
   }, []);
 
-  return { rowData, onGridReady };
+  return { rowData, onGridReady, apiRef };
 }
