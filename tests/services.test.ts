@@ -674,6 +674,24 @@ describe('Domain Services Integration Tests', () => {
       url: 'data:text/html,<script>alert(1)</script>',
     })).rejects.toThrow();
 
+    // MUS-46: a branch that only exists on one machine is a local link, with
+    // no URL; it must name the branch, and can't be a pull request or pipeline.
+    const localLink = await cardService.addWorkLink(card.id, {
+      kind: 'branch', provider: 'local', external_ref: ' muster/MUS-46 ',
+    });
+    expect(localLink).toMatchObject({ provider: 'local', url: null, external_ref: 'muster/MUS-46' });
+    expect((await cardService.listWorkLinks(card.id)).find(l => l.id === localLink.id)?.url).toBeNull();
+    expect((await cardService.listWorkLinksPage(card.id)).items.find(l => l.id === localLink.id)?.url).toBeNull();
+    await expect(cardService.addWorkLink(card.id, { kind: 'branch', provider: 'local' }))
+      .rejects.toThrow(/external_ref/);
+    await expect(cardService.addWorkLink(card.id, { kind: 'pull_request', provider: 'local', external_ref: '#1' }))
+      .rejects.toThrow(/branch or a commit/);
+    await expect(cardService.addWorkLink(card.id, { kind: 'branch', provider: 'local', external_ref: 'x', url: 'https://forge.example/x' }))
+      .rejects.toThrow(/no URL/);
+    await expect(cardService.addWorkLink(card.id, { kind: 'branch', provider: 'github', external_ref: 'x' }))
+      .rejects.toThrow(/needs a URL/);
+    await cardService.removeWorkLink(card.id, localLink.id);
+
     // Removing a link drops it from the list
     await cardService.removeWorkLink(card.id, branchLink.id);
     const afterRemove = await cardService.getById(card.id);

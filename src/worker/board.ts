@@ -141,9 +141,11 @@ export class MusterBoard {
     await this.call('add_comment', { card_id: cardId, content, agent_id: this.agentId });
   }
 
-  async branchLink(cardId: string, url: string, branch: string): Promise<void> {
+  /** Links the card to its branch: a page when the project has one, else a local link naming the branch. */
+  async branchLink(cardId: string, branch: string, url?: string): Promise<void> {
     await this.call('add_work_link', {
-      card_id: cardId, kind: 'branch', provider: 'other', url, external_ref: branch, title: branch, agent_id: this.agentId,
+      card_id: cardId, kind: 'branch', provider: url ? 'other' : 'local', ...(url ? { url } : {}),
+      external_ref: branch, title: branch, agent_id: this.agentId,
     });
   }
 }

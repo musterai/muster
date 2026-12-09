@@ -442,14 +442,16 @@ export interface CardDetails extends Card {
 }
 
 export type CardWorkLinkKind = 'branch' | 'pull_request' | 'commit' | 'pipeline';
-export type CardWorkLinkProvider = 'forgejo' | 'github' | 'gitlab' | 'other';
+/** `local`: work with no page, such as an unpushed branch (see shared/work-links.ts). */
+export type CardWorkLinkProvider = 'forgejo' | 'github' | 'gitlab' | 'other' | 'local';
 
 export interface CardWorkLink {
   id: string;
   card_id: string;
   kind: CardWorkLinkKind;
   provider: CardWorkLinkProvider;
-  url: string;
+  /** Null for a local link, which names its branch or commit in external_ref. */
+  url: string | null;
   external_ref: string | null;
   title: string | null;
   status: string | null;
@@ -459,7 +461,8 @@ export interface CardWorkLink {
 export interface CreateCardWorkLink {
   kind: CardWorkLinkKind;
   provider: CardWorkLinkProvider;
-  url: string;
+  /** Required unless provider is 'local', which takes none. */
+  url?: string;
   external_ref?: string;
   title?: string;
   status?: string;

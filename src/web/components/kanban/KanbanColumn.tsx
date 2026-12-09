@@ -3,8 +3,7 @@ import { Droppable } from '@hello-pangea/dnd';
 import { Card, Column } from '../../types.js';
 import { Plus } from 'lucide-react';
 import { CardItem } from './CardItem.js';
-
-const DONE_LANE_PAGE_SIZE = 10;
+import { DONE_LANE_PAGE_SIZE } from '../../kanban.js';
 
 interface KanbanColumnProps {
   column: Column;
@@ -16,6 +15,8 @@ interface KanbanColumnProps {
   focusedCardId: string | null;
   copiedKeyCardId: string | null;
   doneVisibleLimit?: number;
+  /** How many Done cards one "Show more" adds, and how many "Show fewer" keeps. */
+  donePageSize?: number;
   droppableId?: string;
   highlightEpicId?: string | null;
   showBoardName?: boolean;
@@ -40,7 +41,8 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   focusedColumnIdx,
   focusedCardId,
   copiedKeyCardId,
-  doneVisibleLimit = DONE_LANE_PAGE_SIZE,
+  donePageSize = DONE_LANE_PAGE_SIZE,
+  doneVisibleLimit = donePageSize,
   droppableId,
   highlightEpicId,
   showBoardName = false,
@@ -147,7 +149,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
             ))}
             {provided.placeholder}
 
-            {column.workflow_role === 'terminal' && columnCards.length > DONE_LANE_PAGE_SIZE && (
+            {column.workflow_role === 'terminal' && columnCards.length > donePageSize && (
               <div className="muster-panel p-3 space-y-2 text-center">
                 <p className="text-[10px] font-sans muster-text-muted">
                   Showing {visibleColumnCards.length} of {columnCards.length} cards
@@ -156,16 +158,16 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
                   {hiddenCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => onSetDoneVisibleLimit(column.id, doneVisibleLimit + DONE_LANE_PAGE_SIZE)}
+                      onClick={() => onSetDoneVisibleLimit(column.id, doneVisibleLimit + donePageSize)}
                       className="muster-btn muster-btn-soft"
                     >
-                      Show {Math.min(DONE_LANE_PAGE_SIZE, hiddenCount)} more
+                      Show {Math.min(donePageSize, hiddenCount)} more
                     </button>
                   )}
-                  {doneVisibleLimit > DONE_LANE_PAGE_SIZE && (
+                  {doneVisibleLimit > donePageSize && (
                     <button
                       type="button"
-                      onClick={() => onSetDoneVisibleLimit(column.id, DONE_LANE_PAGE_SIZE)}
+                      onClick={() => onSetDoneVisibleLimit(column.id, donePageSize)}
                       className="muster-btn muster-btn-ghost"
                     >
                       Show fewer
