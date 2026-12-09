@@ -6,6 +6,8 @@ const FOCUSABLE = [
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
+  // The markdown editor (CodeMirror) edits through a contenteditable element.
+  '[contenteditable="true"]',
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
@@ -86,12 +88,20 @@ function syncDialogIsolation(focusTop = false): void {
   originalRootAriaHidden = null;
 }
 
+function isTextEntry(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(target.type);
+}
+
 function handleDialogKeyDown(event: KeyboardEvent): void {
   const top = dialogStack.at(-1);
   const surface = top?.surface;
   if (!top || !surface) return;
 
-  if (event.key === '?' || (event.shiftKey && event.key === '/')) {
+  // '?' toggles the shortcuts help, except while typing: it is also a character.
+  if ((event.key === '?' || (event.shiftKey && event.key === '/')) && !isTextEntry(event.target)) {
     event.preventDefault();
     event.stopPropagation();
     if (top.cancelOnShortcutToggle) top.onCancel();

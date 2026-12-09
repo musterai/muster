@@ -11,7 +11,7 @@ vi.mock('../src/web/api.js', () => ({
 }));
 
 import { diffRows } from '../src/web/components/grid/useSyncedRowData.js';
-import { activeClaimHolder, toCardListRow } from '../src/web/components/kanban/card-list-data.js';
+import { activeClaimHolder, dueTone, toCardListRow } from '../src/web/components/kanban/card-list-data.js';
 import { ACTIVITY_PAGE_SIZE, TacticalTerminal, mergeActivity } from '../src/web/components/TacticalTerminal.js';
 import CardListGrid from '../src/web/components/kanban/CardListGrid.js';
 import { toEntityRow, toFactRow } from '../src/web/components/KnowledgeGrids.js';
@@ -71,6 +71,20 @@ describe('card list rows', () => {
     const now = Date.parse('2026-12-01T10:00:00Z');
     expect(activeClaimHolder(card('1', { claimed_by: 'a-1', claim_expires_at: '2026-12-01T09:59:00Z' }), agents, now)).toBeNull();
     expect(toCardListRow(card('2', { column_name: 'Elsewhere', column_role: 'review' }), columns, agents).column).toBe('Elsewhere');
+  });
+});
+
+describe('due date colors', () => {
+  const now = new Date(2026, 11, 6, 9, 0).getTime();
+  it('marks past due red and today or tomorrow amber', () => {
+    expect(dueTone({ due_date: '2026-12-05', column_role: 'active' }, now)).toBe('danger');
+    expect(dueTone({ due_date: '2026-12-06', column_role: 'active' }, now)).toBe('warning');
+    expect(dueTone({ due_date: '2026-12-07', column_role: null }, now)).toBe('warning');
+    expect(dueTone({ due_date: '2026-12-08', column_role: 'active' }, now)).toBeUndefined();
+  });
+  it('leaves finished cards and cards without a date alone', () => {
+    expect(dueTone({ due_date: '2026-11-01', column_role: 'terminal' }, now)).toBeUndefined();
+    expect(dueTone({ due_date: null, column_role: 'active' }, now)).toBeUndefined();
   });
 });
 
@@ -142,13 +156,18 @@ describe('grid views', () => {
     getEventsPage.mockResolvedValue(page([], null));
     await act(async () => root.render(<TacticalTerminal projectId="p" events={[]} agents={agents} cards={[]} documents={[]} />));
     await flush();
-    const select = container.querySelector('select') as HTMLSelectElement;
+    const filters = [...container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Filters'))!;
+    expect(filters.getAttribute('aria-expanded')).toBe('false');
+    await act(async () => { filters.click(); });
+    const select = container.querySelector('.muster-filter-bar select') as HTMLSelectElement;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'agent');
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await flush();
     expect(getEventsPage).toHaveBeenLastCalledWith('p', { entity_type: 'agent' }, { cursor: null, limit: ACTIVITY_PAGE_SIZE }, expect.any(AbortSignal));
+    // The Filters button says one filter narrows the list.
+    expect(filters.textContent).toContain('1 active');
   });
 
   it('card list hides archived cards and opens a card on row click', async () => {
@@ -161,6 +180,28 @@ describe('grid views', () => {
     expect(container.textContent).not.toContain('MUS-2');
     const cell = [...container.querySelectorAll('[role="gridcell"]')].find((el) => el.textContent === 'MUS-1') as HTMLElement;
     await act(async () => cell.click());
+    expect(onOpenCard).toHaveBeenCalledWith('1');
+  });
+
+  it('card list right-click offers Open card and Copy key', async () => {
+    const onOpenCard = vi.fn();
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await act(async () => root.render(
+      <CardListGrid cards={[card('1')]} columns={columns} agents={agents} showBoard={false} boardId="b" onOpenCard={onOpenCard} />,
+    ));
+    await flush();
+    const openMenu = async () => {
+      const cell = [...container.querySelectorAll('[role="gridcell"]')].find((el) => el.textContent === 'MUS-1') as HTMLElement;
+      await act(async () => cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
+      return [...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[];
+    };
+    let items = await openMenu();
+    expect(items.map((item) => item.textContent?.trim())).toEqual(expect.arrayContaining(['Open card', 'Copy key MUS-1']));
+    await act(async () => items.find((item) => item.textContent?.includes('Copy key'))!.click());
+    expect(writeText).toHaveBeenCalledWith('MUS-1');
+    items = await openMenu();
+    await act(async () => items.find((item) => item.textContent?.includes('Open card'))!.click());
     expect(onOpenCard).toHaveBeenCalledWith('1');
   });
 });

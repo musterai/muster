@@ -353,8 +353,8 @@ export const KnowledgeGraphCanvas: React.FC<KnowledgeGraphCanvasProps> = ({
   reducedMotion,
   showAccessibleList = true,
 }) => {
-  const { theme } = useTheme();
-  const isDark = theme.mode === 'dark';
+  const { resolvedMode } = useTheme();
+  const isDark = resolvedMode === 'dark';
   const [systemReducedMotion, setSystemReducedMotion] = useState(readReducedMotionPreference);
   const [zoomScale, setZoomScale] = useState(1);
   const [focusedEdgeIds, setFocusedEdgeIds] = useState<Set<string>>(new Set());

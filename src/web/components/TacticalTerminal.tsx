@@ -2,13 +2,13 @@
 //
 // The project Activity Log. Pages through the project's events with the
 // cursor API (filtered by entity type on the server), shows live events from
-// the SSE stream on top, and renders them in a lazily loaded Stramien grid.
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// the SSE stream on top, and renders them in a Stramien grid.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Event, Agent, Card, Document } from '../types.js';
 import { api, ApiError } from '../api.js';
 import type { ActivityRow } from './ActivityLogGrid.js';
 import {
-  Activity, Filter, RefreshCw,
+  Activity, RefreshCw,
   CreditCard, Bot, FileText, Layout, FolderOpen,
   ArrowRight, Plus, Pencil, Trash2, UserPlus, UserMinus,
   Link2, CheckCircle, Database, ShieldAlert,
@@ -24,7 +24,8 @@ interface TacticalTerminalProps {
   documents: Document[];
 }
 
-const ActivityLogGrid = lazy(() => import('./ActivityLogGrid.js'));
+import ActivityLogGrid from './ActivityLogGrid.js';
+import { ViewHeader } from './ViewHeader.js';
 
 export const ACTIVITY_PAGE_SIZE = 100;
 
@@ -408,57 +409,42 @@ export const TacticalTerminal: React.FC<TacticalTerminalProps> = ({
   }, [events, paged, filterEntity, rowCache, agents, cards, documents]);
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 font-sans space-y-4">
-      <div className="flex-none flex items-center justify-between border-b border-muster-border pb-3">
-        <div className="flex items-center space-x-3">
-          <Activity className="w-5 h-5 muster-text-success animate-pulse" />
-          <h2 className="text-base font-bold muster-text-primary uppercase tracking-wide">
-            Activity Log
-          </h2>
-          <span className="text-xs font-mono text-neutral-500 bg-muster-surface border border-muster-border px-2 py-0.5 rounded" aria-live="polite">
-            {rows.length} events{nextCursor ? ' · more available' : ''}
-          </span>
-        </div>
-
-        <div className="flex items-center space-x-3">
-          <label className="flex items-center space-x-2">
-            <Filter className="w-3.5 h-3.5 text-neutral-500" />
-            <span className="sr-only">Entity type</span>
-            <select
-              value={filterEntity}
-              onChange={(e) => setFilterEntity(e.target.value)}
-              className="muster-input text-xs rounded px-2.5 py-1"
-            >
-              {ENTITY_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-
-          <button
-            onClick={reload}
-            className="p-1.5 bg-muster-surface hover:bg-neutral-800 muster-text-muted hover:text-success-400 border border-muster-border rounded transition-colors cursor-pointer"
-            title="Refresh"
-            aria-label="Refresh"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
+    <div className="flex flex-col flex-1 h-full min-h-0 gap-3 sm:gap-4">
+      <ViewHeader
+        icon={Activity}
+        title="Activity"
+        meta={`${rows.length} events${nextCursor ? ' · more available' : ''}`}
+        filters={{
+          activeCount: filterEntity === 'all' ? 0 : 1,
+          onReset: () => setFilterEntity('all'),
+          content: (
+            <label className="flex flex-col gap-1">
+              <span className="muster-label">Type</span>
+              <select value={filterEntity} onChange={(e) => setFilterEntity(e.target.value)} className="muster-input text-xs">
+                {ENTITY_FILTERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+          ),
+        }}
+      >
+        <button type="button" onClick={reload} className="muster-btn muster-btn-ghost muster-btn-icon" title="Refresh" aria-label="Refresh">
+          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+        </button>
+      </ViewHeader>
 
       {error && (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded border border-danger-600/40 bg-danger-950 px-3 py-2 text-xs text-danger-300">
+        <div role="alert" className="muster-badge muster-badge-danger flex w-full items-center justify-between gap-3 p-3 text-xs normal-case tracking-normal">
           <span>{error}</span>
-          <button type="button" className="muster-btn muster-btn-ghost" onClick={reload}>Retry</button>
+          <button type="button" className="muster-btn muster-btn-danger-soft" onClick={reload}>Retry</button>
         </div>
       )}
 
-      <Suspense fallback={<div role="status" className="text-center py-16 muster-text-muted text-sm">Loading activity log…</div>}>
-        <ActivityLogGrid
-          rows={rows}
-          resetKey={`${projectId}:${filterEntity}:${generation}`}
-          loading={loading}
-          onRowsNearEnd={loadMore}
-        />
-      </Suspense>
+      <ActivityLogGrid
+        rows={rows}
+        resetKey={`${projectId}:${filterEntity}:${generation}`}
+        loading={loading}
+        onRowsNearEnd={loadMore}
+      />
     </div>
   );
 };

@@ -1,6 +1,8 @@
 node_modules/
 dist/
-public/
+# Build output (vite outDir). Only the root one: src/web/public holds
+# static files that Vite copies into it, such as theme-boot.js.
+/public/
 data/
 scratch/
 *.db

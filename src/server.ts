@@ -23,6 +23,7 @@ import { corsMiddleware, openModeRequestGuard, securityHeadersMiddleware } from 
 import { createRateLimiter } from './api/middleware/generic-rate-limiter.js';
 import { createTransportRuntime } from './application/transport-runtime.js';
 import { bootstrapWorkspaceId as resolveBootstrapWorkspaceId } from './services/helpers/workspace-scope.helper.js';
+import { createAssetHandler, setStaticCacheHeaders } from './static-assets.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -143,7 +144,8 @@ export async function startServer(options?: { db?: string }): Promise<void> {
 
   const publicDir = config.publicDir;
   if (fs.existsSync(publicDir)) {
-    app.use(express.static(publicDir));
+    app.use('/assets', createAssetHandler(publicDir));
+    app.use(express.static(publicDir, { setHeaders: setStaticCacheHeaders }));
   }
 
   // Per-principal once authenticated (so one noisy agent doesn't throttle

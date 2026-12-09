@@ -17,7 +17,6 @@ export interface BundleBudgetResult {
   failures: string[];
   entryFile: string;
   initialEntry: BundleSize;
-  initialRoute: BundleSize;
   chunks: Array<BundleSize & { file: string }>;
 }
 

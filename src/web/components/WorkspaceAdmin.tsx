@@ -14,8 +14,19 @@ import { MembersPanel } from './admin/MembersPanel.js';
 import { RolesPanel } from './admin/RolesPanel.js';
 import { InvitationsPanel } from './admin/InvitationsPanel.js';
 import { AuditLogPanel } from './admin/AuditLogPanel.js';
+import { rememberedCache } from '../remembered.js';
 
 type AdminTab = 'members' | 'roles' | 'invitations' | 'audit';
+
+interface AdminData {
+  users: User[];
+  roles: Role[];
+  agents: Agent[];
+  invitations: Invitation[];
+}
+
+/** Shown at once on the next visit, while a fresh copy loads. */
+const rememberedAdmin = rememberedCache<AdminData>(4);
 
 interface WorkspaceAdminProps {
   workspaceId: string;
@@ -25,12 +36,13 @@ interface WorkspaceAdminProps {
 
 export const WorkspaceAdmin: React.FC<WorkspaceAdminProps> = ({ workspaceId, currentUser, authMode }) => {
   const [tab, setTab] = useState<AdminTab>('members');
-  const [users, setUsers] = useState<User[]>([]);
-  const [roles, setRoles] = useState<Role[]>([]);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [remembered] = useState(() => rememberedAdmin.get(workspaceId));
+  const [users, setUsers] = useState<User[]>(remembered?.users ?? []);
+  const [roles, setRoles] = useState<Role[]>(remembered?.roles ?? []);
+  const [agents, setAgents] = useState<Agent[]>(remembered?.agents ?? []);
+  const [invitations, setInvitations] = useState<Invitation[]>(remembered?.invitations ?? []);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!remembered);
 
   const loadAll = useCallback(async () => {
     try {
@@ -40,10 +52,12 @@ export const WorkspaceAdmin: React.FC<WorkspaceAdminProps> = ({ workspaceId, cur
         api.getAgents(),
         api.getInvitations(workspaceId),
       ]);
+      const sortedRoles = rolesData.sort((a, b) => b.rank - a.rank);
       setUsers(usersData);
-      setRoles(rolesData.sort((a, b) => b.rank - a.rank));
+      setRoles(sortedRoles);
       setAgents(agentsData);
       setInvitations(invitationsData);
+      rememberedAdmin.set(workspaceId, { users: usersData, roles: sortedRoles, agents: agentsData, invitations: invitationsData });
       setError(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to load workspace admin data');
@@ -69,7 +83,7 @@ export const WorkspaceAdmin: React.FC<WorkspaceAdminProps> = ({ workspaceId, cur
         <div>
           <h2 className="text-lg font-sans font-bold muster-text-primary flex items-center">
             <ShieldCheck className="w-5 h-5 mr-2 muster-accent" />
-            Workspace Admin
+            Workspace settings
           </h2>
           <p className="text-xs font-sans muster-text-muted mt-0.5">
             Who is on this team, what they may do, and who is waiting to join

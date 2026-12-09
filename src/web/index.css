@@ -977,6 +977,10 @@ html.light {
   }
 
   .muster-segmented-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
     padding: 0.375rem 0.75rem;
     border-radius: var(--radius-md);
     font-size: 0.75rem;
@@ -989,9 +993,92 @@ html.light {
     color: var(--color-text-primary);
     background-color: var(--color-surface-hover);
   }
-  .muster-segmented-item[aria-selected='true'] {
+  .muster-segmented-item[aria-selected='true'],
+  .muster-segmented-item[aria-pressed='true'] {
     background-color: var(--color-accent-subtle);
     color: var(--color-accent);
+  }
+
+  /* ── View header (ViewHeader.tsx) ─────────────────────────
+     Every top-level view opens with the same row: accent icon, title,
+     a muted count, then its actions with at most one primary button.
+     Filters fold away behind a Filters button into .muster-filter-bar. */
+  .muster-view-header {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    min-height: 2.75rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--color-border-subtle);
+  }
+
+  .muster-view-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    font-size: 1rem;
+    line-height: 1.5rem;
+    font-weight: 700;
+    color: var(--color-text-primary);
+  }
+
+  .muster-view-title-icon {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    color: var(--color-accent);
+  }
+
+  .muster-view-meta {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+  }
+
+  .muster-view-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-left: auto;
+  }
+
+  /* The count of active filters on the Filters button. */
+  .muster-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.125rem;
+    height: 1.125rem;
+    padding: 0 0.3125rem;
+    border-radius: 9999px;
+    background-color: var(--color-accent-solid);
+    color: var(--color-on-accent);
+    font-size: 0.625rem;
+    font-weight: 700;
+  }
+
+  .muster-filter-bar {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-surface-panel);
+  }
+
+  .muster-filter-bar > * {
+    min-width: 0;
   }
 
   /* ── Navigation tabs ─────────────────────────────────────── */
@@ -1307,12 +1394,20 @@ html.light {
   }
 
   .muster-btn-icon,
+  .muster-segmented-item,
   .muster-card-action {
     min-width: 2.75rem;
   }
 
   .muster-card-detail-target {
     min-width: 2.75rem;
+  }
+
+  /* At 44px a card's header cannot fit edit and delete beside the key and
+     priority, so on phones and touch screens they live only in the card
+     drawer, which a tap on the card opens. */
+  .muster-card-face-action {
+    display: none;
   }
 
   .muster-scrim {

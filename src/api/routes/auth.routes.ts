@@ -28,6 +28,7 @@ import { validateRequest } from '../middleware/validate.js';
 import {
   authCallbackQuerySchema,
   authLocalSchema,
+  authMeUpdateSchema,
   authLoginQuerySchema,
   collectionQuerySchema,
   idParamsSchema,
@@ -269,14 +270,53 @@ export function createAuthRouter(
         [auth.principal.id],
       );
 
+      const preferences = userRows[0] ? await userService.getPreferences(auth.principal.id) : {};
       res.json({
         authenticated: true,
         admitted,
         user: userRows[0] || null,
+        preferences,
         role: auth.role_name,
         workspace,
         auth_mode: config.auth.mode,
       });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // The signed-in user's own name and UI preferences. Self-service, so any
+  // admitted member may call it (update_own_profile is WORKSPACE_READ); in
+  // open mode that check is skipped, so the handler insists on a real user
+  // principal itself: the anonymous open context has no profile to change.
+  router.patch('/auth/me', ...validateRequest({ body: authMeUpdateSchema }), async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const auth = req.authContext;
+      if (!auth?.principal || auth.principal.kind !== 'user' || !auth.is_workspace_member) {
+        res.status(401).json({ error: 'unauthorized', message: 'Sign in to change your profile.' });
+        return;
+      }
+      const userId = auth.principal.id;
+      const workspaceId = auth.workspace_id ?? null;
+      const result = await db.transaction(async tx => {
+        const updated = await userService.updateOwnProfile(userId, {
+          display_name: req.body.display_name,
+          preferences: req.body.preferences,
+        }, { uniqueDisplayName: config.auth.mode === 'open', workspaceId }, tx);
+        if (updated.renamedFrom !== null) {
+          await auditService.log({
+            workspace_id: workspaceId,
+            actor: { id: userId, kind: 'user' },
+            action: 'user.rename',
+            target_type: 'user',
+            target_id: userId,
+            payload: { from: updated.renamedFrom, to: updated.user.display_name },
+            ip: req.ip || null,
+          }, tx);
+        }
+        return updated;
+      });
+      res.json({ user: result.user, preferences: result.preferences });
     } catch (err) {
       next(err);
     }
@@ -344,7 +384,7 @@ export function createAuthRouter(
         maxAgeSeconds: SESSION_TTL_MS / 1000,
       }));
 
-      res.status(201).json({ user });
+      res.status(201).json({ user, preferences: await userService.getPreferences(user.id) });
     } catch (err) {
       next(err);
     }

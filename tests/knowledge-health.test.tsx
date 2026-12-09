@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   deleteEntity: vi.fn(),
   renameRelationLabel: vi.fn(),
 }));
-vi.mock('../src/web/api.js', () => ({ api: mocks, ApiError: class ApiError extends Error {} }));
+vi.mock('../src/web/knowledge-api.js', () => ({ knowledgeApi: mocks }));
 
 import { KnowledgeHealth, healthProblemCount } from '../src/web/components/KnowledgeHealth.js';
 
@@ -78,6 +78,17 @@ describe('KnowledgeHealth', () => {
     ));
     await flush();
   };
+
+  it('shows the last health at once when opened again, while a fresh copy loads', async () => {
+    await render();
+    expect(container.textContent).toContain('The NAS mirrors two disks');
+    act(() => root.unmount());
+    root = createRoot(container);
+    mocks.getKnowledgeHealth.mockReturnValue(new Promise(() => {}));
+    await render();
+    expect(container.textContent).not.toContain('Checking the knowledge');
+    expect(container.textContent).toContain('The NAS mirrors two disks');
+  });
 
   it('counts every weak spot for the tab', () => {
     expect(healthProblemCount(health().totals)).toBe(17);

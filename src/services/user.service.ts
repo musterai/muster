@@ -7,7 +7,8 @@
 import { ulid } from 'ulid';
 import { DatabaseAdapter } from '../db/adapter.js';
 import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPage } from '../shared/pagination.js';
-import { ValidationError } from '../shared/errors.js';
+import { ConflictError, ValidationError } from '../shared/errors.js';
+import type { UserPreferences } from '../shared/theme-preference.js';
 import type { AuthContext } from '../shared/auth-context.js';
 import { assertResourceWorkspace, assertWorkspace } from './helpers/workspace-scope.helper.js';
 
@@ -88,6 +89,74 @@ export class UserService {
       [id],
     );
     return rows[0] || null;
+  }
+
+  /** Saved UI preferences; an unreadable value counts as none saved. */
+  async getPreferences(userId: string, adapter: DatabaseAdapter = this.db): Promise<UserPreferences> {
+    const rows = await adapter.query<{ preferences: string | null }>('SELECT preferences FROM app_user WHERE id = ?', [userId]);
+    const raw = rows[0]?.preferences;
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as UserPreferences : {};
+    } catch {
+      return {};
+    }
+  }
+
+  /**
+   * Self-service profile update: the user's own display name and UI
+   * preferences. Preferences merge by key, so saving the theme never drops
+   * another saved preference.
+   *
+   * In open mode the display name doubles as the identity selector
+   * (POST /auth/local finds users by it), so a rename onto another user's
+   * name is refused there, under the same lock first-use creation takes.
+   */
+  async updateOwnProfile(
+    userId: string,
+    changes: { display_name?: string; preferences?: UserPreferences },
+    options: { uniqueDisplayName: boolean; workspaceId: string | null },
+    adapter?: DatabaseAdapter,
+  ): Promise<{ user: AppUser; preferences: UserPreferences; renamedFrom: string | null }> {
+    if (!adapter) return this.db.transaction(tx => this.updateOwnProfile(userId, changes, options, tx));
+
+    const user = await this.findById(userId, adapter);
+    if (!user) throw new ValidationError('No such user');
+
+    let renamedFrom: string | null = null;
+    if (changes.display_name !== undefined) {
+      const name = changes.display_name.trim();
+      if (name.length === 0 || name.length > 80) {
+        throw new ValidationError('display_name must be between 1 and 80 characters');
+      }
+      if (name !== user.display_name) {
+        if (options.uniqueDisplayName) {
+          if (adapter.dialect === 'postgres') {
+            if (options.workspaceId) {
+              await adapter.query('SELECT id FROM workspace WHERE id = ? FOR UPDATE', [options.workspaceId]);
+            } else {
+              await adapter.query('LOCK TABLE app_user IN SHARE ROW EXCLUSIVE MODE');
+            }
+          }
+          const holder = await this.findByDisplayName(name, adapter);
+          if (holder && holder.id !== userId) {
+            throw new ConflictError('Another user already has that name.', { field: 'display_name' });
+          }
+        }
+        await adapter.execute('UPDATE app_user SET display_name = ? WHERE id = ?', [name, userId]);
+        renamedFrom = user.display_name;
+        user.display_name = name;
+      }
+    }
+
+    let preferences = await this.getPreferences(userId, adapter);
+    if (changes.preferences !== undefined) {
+      preferences = { ...preferences, ...changes.preferences };
+      await adapter.execute('UPDATE app_user SET preferences = ? WHERE id = ?', [JSON.stringify(preferences), userId]);
+    }
+
+    return { user, preferences, renamedFrom };
   }
 
   async findByDisplayName(displayName: string, adapter: DatabaseAdapter = this.db): Promise<AppUser | null> {

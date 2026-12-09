@@ -71,6 +71,8 @@ export interface Agent {
   role_id: string | null;
   workspace_id: string | null;
   created_at: string;
+  /** Set when the agent was removed; the row stays for attribution. */
+  removed_at?: string | null;
 }
 
 export interface RegisterAgent {

@@ -2,87 +2,81 @@ import React from 'react';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Layers, Layout, List, Settings } from 'lucide-react';
 import type { KanbanToolbarController } from '../../hooks/useKanbanChromeController.js';
 import { CardSearch } from '../CardSearch.js';
+import { ViewHeader } from '../ViewHeader.js';
 
 interface KanbanToolbarProps {
   controller: KanbanToolbarController;
 }
 
+const VIEW_MODES = [
+  { mode: 'default', label: 'Columns', title: 'Column view', icon: Layout },
+  { mode: 'swimlanes', label: 'Swimlanes', title: 'Epic swimlanes', icon: Layers },
+  { mode: 'list', label: 'List', title: 'List view', icon: List },
+] as const;
+
+/** The board's view header: the board picker stands in for the title. */
 export const KanbanToolbar: React.FC<KanbanToolbarProps> = ({ controller }) => {
   const { boards, board, selectedBoardId, boardViewMode, cards, cardDateSortOrder } = controller.model;
   const { selectBoard, openNewBoard, openBoardSettings, setBoardViewMode, openCard, toggleSort } = controller.actions;
   return (
-  <div className="flex-none flex items-center justify-between border-b border-muster-border pb-3 gap-2 sm:gap-3">
-    <div className="flex items-center space-x-2 sm:space-x-2.5 shrink-0 min-w-0">
-      <Layout className="w-5 h-5 muster-accent shrink-0" />
-      <div className="flex items-center space-x-1 shrink-0 min-w-0">
-          <div className="relative flex items-center shrink-0 min-w-0">
-            <select
-              value={selectedBoardId || board.id}
-              onChange={(event) => event.target.value === '__NEW_BOARD__' ? openNewBoard?.() : selectBoard(event.target.value)}
-              className="muster-input muster-touch-target text-sm sm:text-base font-bold py-1 pl-2 w-auto bg-transparent hover:bg-muster-surface-hover border-transparent hover:border-muster-border rounded-lg cursor-pointer font-sans muster-text-primary focus:ring-1 focus:ring-brand-500 max-w-[160px] xs:max-w-[220px] sm:max-w-[340px] truncate"
-              aria-label="Select board"
-            >
-              <option value="all" className="bg-muster-surface text-xs font-bold py-1 muster-accent">🌐 All Boards (All Cards)</option>
-              {boards.map((candidate) => (
-                <option key={candidate.id} value={candidate.id} className="bg-muster-surface text-xs font-semibold py-1">{candidate.name}</option>
-              ))}
-              {openNewBoard && (
-                <option value="__NEW_BOARD__" className="bg-muster-surface text-xs font-semibold py-1 muster-accent font-bold">+ Create New Board...</option>
-              )}
-            </select>
-          </div>
+    <ViewHeader
+      icon={Layout}
+      title={
+        <>
+          <select
+            value={selectedBoardId || board.id}
+            onChange={(event) => event.target.value === '__NEW_BOARD__' ? openNewBoard?.() : selectBoard(event.target.value)}
+            className="muster-input min-w-0 max-w-[11rem] cursor-pointer truncate border-transparent bg-transparent pl-2 text-base font-semibold muster-text-primary hover:border-muster-border hover:bg-muster-surface-hover sm:max-w-[340px]"
+            aria-label="Select board"
+          >
+            <option value="all">All boards</option>
+            {boards.map((candidate) => (
+              <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
+            ))}
+            {openNewBoard && <option value="__NEW_BOARD__">+ New board…</option>}
+          </select>
           {board.id !== 'all' && (
             <button
+              type="button"
               onClick={openBoardSettings}
-              className="muster-touch-target p-1 muster-text-muted hover:muster-text-primary rounded transition-colors shrink-0"
-              title="Board Settings"
+              className="muster-btn muster-btn-icon muster-btn-ghost"
+              title="Board settings"
               aria-label="Board settings"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="h-4 w-4" aria-hidden="true" />
             </button>
           )}
+        </>
+      }
+    >
+      <div className="muster-segmented" role="group" aria-label="Board layout">
+        {VIEW_MODES.map(({ mode, label, title, icon: Icon }) => (
+          <button
+            key={mode}
+            type="button"
+            onClick={() => setBoardViewMode(mode)}
+            aria-pressed={boardViewMode === mode}
+            className="muster-segmented-item"
+            title={title}
+            aria-label={title}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" /><span className="hidden lg:inline">{label}</span>
+          </button>
+        ))}
       </div>
-    </div>
-
-    <div className="flex items-center space-x-2 min-w-0">
-      <div className="flex items-center bg-muster-surface p-0.5 rounded-lg border border-muster-border shrink-0">
-        <button
-          onClick={() => setBoardViewMode('default')}
-          aria-pressed={boardViewMode === 'default'}
-          className={`muster-touch-target px-2 py-1 text-xs font-sans rounded-md flex items-center space-x-1.5 transition-colors cursor-pointer ${boardViewMode === 'default' ? 'bg-brand-950 text-brand-300 font-semibold border border-brand-500/40 shadow-sm' : 'muster-text-muted hover:muster-text-primary'}`}
-          title="Standard Column View"
-        >
-          <Layout className="w-3.5 h-3.5" /><span className="hidden sm:inline">Columns</span>
-        </button>
-        <button
-          onClick={() => setBoardViewMode('swimlanes')}
-          aria-pressed={boardViewMode === 'swimlanes'}
-          className={`muster-touch-target px-2 py-1 text-xs font-sans rounded-md flex items-center space-x-1.5 transition-colors cursor-pointer ${boardViewMode === 'swimlanes' ? 'bg-brand-950 text-brand-300 font-semibold border border-brand-500/40 shadow-sm' : 'muster-text-muted hover:muster-text-primary'}`}
-          title="Epic Swimlanes View"
-        >
-          <Layers className="w-3.5 h-3.5" /><span className="hidden sm:inline">Epic Swimlanes</span>
-        </button>
-        <button
-          onClick={() => setBoardViewMode('list')}
-          aria-pressed={boardViewMode === 'list'}
-          className={`muster-touch-target px-2 py-1 text-xs font-sans rounded-md flex items-center space-x-1.5 transition-colors cursor-pointer ${boardViewMode === 'list' ? 'bg-brand-950 text-brand-300 font-semibold border border-brand-500/40 shadow-sm' : 'muster-text-muted hover:muster-text-primary'}`}
-          title="List View"
-        >
-          <List className="w-3.5 h-3.5" /><span className="hidden sm:inline">List</span>
-        </button>
-      </div>
-      <CardSearch cards={cards} placeholder="Search card..." onSelectCard={(card) => openCard(card.id)} className="w-36 sm:w-60 min-w-0" />
+      {/* The list has its own search box; a second one would only confuse. */}
+      {boardViewMode !== 'list' && <CardSearch cards={cards} placeholder="Find a card…" onSelectCard={(card) => openCard(card.id)} className="w-32 min-w-0 sm:w-56" />}
       <button
+        type="button"
         onClick={toggleSort}
-        className="muster-btn muster-btn-icon muster-btn-secondary p-1.5 shrink-0"
+        className="muster-btn muster-btn-icon muster-btn-secondary"
         title={`Sort cards: ${cardDateSortOrder === 'newest' ? 'Newest updated first (click for oldest first)' : 'Oldest updated first (click for newest first)'}`}
         aria-label="Toggle card sort order by date updated"
       >
         {cardDateSortOrder === 'newest'
-          ? <ArrowDownWideNarrow className="w-4 h-4 muster-accent" />
-          : <ArrowUpNarrowWide className="w-4 h-4 muster-accent" />}
+          ? <ArrowDownWideNarrow className="h-4 w-4" aria-hidden="true" />
+          : <ArrowUpNarrowWide className="h-4 w-4" aria-hidden="true" />}
       </button>
-    </div>
-  </div>
+    </ViewHeader>
   );
 };

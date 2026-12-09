@@ -80,7 +80,6 @@ function fixture() {
   };
   const budget = {
     initialEntry: { maxBytes: 100, maxGzipBytes: 100 },
-    initialRoute: { sources: ['components/KanbanBoard.tsx'], maxBytes: 1000, maxGzipBytes: 1000 },
     defaultChunk: { maxBytes: 100, maxGzipBytes: 100 },
     chunkOverrides: {
       graphVendor: {
@@ -122,8 +121,8 @@ function fixture() {
 
 // The checker (scripts/check-frontend-bundle.mjs) also runs against the real
 // build in CI via build:ui. These fixture cases cover the regressions it
-// exists to catch: a bloated startup path, the graph vendor leaking into the
-// default route or absorbing unrelated code, a stale exception, and fonts
+// exists to catch: a bloated startup path, the graph vendor leaking into
+// startup or absorbing unrelated code, a stale exception, and fonts
 // emitted as files from node_modules.
 describe('frontend bundle budget', () => {
   it('accepts the expected split build', () => {
@@ -137,6 +136,17 @@ describe('frontend bundle budget', () => {
     expect(checkBundleBudget(data).failures.join('\n')).toMatch(/exceeds/);
   });
 
+  it('holds the entry chunk to the initial-entry limit, and lazy chunks to the default', () => {
+    const data = fixture();
+    data.budget.initialEntry = { maxBytes: 200, maxGzipBytes: 200 };
+    const sizeOf = data.sizeOf;
+    data.sizeOf = (file: string) => (file === files.entry || file === files.agents ? { bytes: 150, gzipBytes: 150 } : sizeOf(file));
+    expect(checkBundleBudget(data).failures).toEqual([
+      expect.stringContaining(`chunk ${files.agents}: `),
+      expect.stringContaining(`chunk ${files.agents}: `),
+    ]);
+  });
+
   it('accepts fonts emitted as asset files from node_modules', () => {
     const data = fixture();
     const source = '../../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2';
@@ -144,14 +154,14 @@ describe('frontend bundle budget', () => {
     expect(checkBundleBudget(data).failures).toEqual([]);
   });
 
-  it('rejects the graph vendor becoming reachable from the default board route', () => {
+  it('rejects the graph vendor becoming part of startup', () => {
     const data = fixture();
-    const board = data.metadata.chunks.find((chunk) => chunk.file === files.board)!;
-    board.imports.push(files.graph);
-    data.manifest['components/KanbanBoard.tsx'].imports.push('_vendor-graph.js');
+    const entry = data.metadata.chunks.find((chunk) => chunk.file === files.entry)!;
+    entry.imports.push(files.graph);
+    (data.manifest['index.html'].imports as string[]).push('_vendor-graph.js');
     const failures = checkBundleBudget(data).failures.join('\n');
     expect(failures).toMatch(/importers must be exactly components\/KnowledgeConnections\.tsx/);
-    expect(failures).toMatch(/reachable from the default startup route/);
+    expect(failures).toMatch(/reachable from startup/);
   });
 
   it('rejects unrelated modules pulled into the graph exception', () => {

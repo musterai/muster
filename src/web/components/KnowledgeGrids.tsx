@@ -2,10 +2,9 @@
 //
 // The knowledge base tables: Answers (facts) and Subjects (entities). The
 // knowledge view loads the whole scope, or the server's answers to a question,
-// and leaves all further searching, sorting and filtering to these tables. Loaded only through React.lazy from
-// KnowledgeBase, so the grid library stays out of the startup bundle until
-// someone opens Browse. Clicking an answer expands it in place; clicking a
-// subject opens its detail.
+// and leaves all further searching, sorting and filtering to these tables.
+// Clicking an answer expands it in place; clicking a subject opens its
+// detail. On a phone the rows show as cards.
 
 import '@stramien/core/styles.css';
 import './grid/grid-theme.css';
@@ -15,6 +14,7 @@ import type { KBEntitySummary, KBFactBrowseSummary } from '../types.js';
 import { kindLabel } from '../../shared/kb-taxonomy.js';
 import { useTheme } from '../ThemeContext.js';
 import { useSyncedRowData } from './grid/useSyncedRowData.js';
+import { TWO_LINE_CARD_TITLE } from './grid/card-title.js';
 
 export interface FactRow {
   id: string;
@@ -95,17 +95,17 @@ function useCachedRows<T extends object, R>(items: T[], map: (item: T) => R): R[
 
 const FACT_COLUMNS: ColDef<FactRow>[] = [
   // The hidden Excerpt column keeps the body searchable and in the CSV.
-  { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false },
+  { field: 'title', headerName: 'Answer', width: 380, minWidth: 200, filter: 'text', wrapText: false, ...TWO_LINE_CARD_TITLE },
   { field: 'category', headerName: 'Category', width: 130, minWidth: 100, filter: 'set' },
   { field: 'subject', headerName: 'Subject', width: 170, minWidth: 110, filter: 'text' },
-  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set' },
+  { field: 'subject_kind', headerName: 'Subject kind', width: 130, minWidth: 90, filter: 'set', cardHidden: true },
   { field: 'subject_type', headerName: 'Subject type', width: 120, minWidth: 90, filter: 'set', hide: true },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
-  // Low confidence reads as a warning before anyone acts on the answer.
-  { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 50: 'danger', 75: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100 } as ColDef<FactRow>,
-  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set' },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set', cardHidden: true },
+  // Amber below 70%: an answer worth checking before relying on it.
+  { ...percentColumn<FactRow>(), ...toneColumn<FactRow>({ below: { 70: 'warning' } }), field: 'confidence', headerName: 'Confidence', width: 110, minWidth: 90 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 120, minWidth: 100, cardHidden: true } as ColDef<FactRow>,
+  { field: 'sources', headerName: 'Sources', width: 90, minWidth: 70, dataType: 'number', align: 'right', cardHidden: true },
+  { field: 'status', headerName: 'Status', width: 100, minWidth: 80, filter: 'set', cardHidden: true },
   { field: 'recorded_by', headerName: 'Recorded by', width: 140, minWidth: 90, filter: 'text', hide: true },
   { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
@@ -115,8 +115,8 @@ const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
   { field: 'name', headerName: 'Subject', width: 240, minWidth: 140, filter: 'text' },
   { field: 'kind', headerName: 'Kind', width: 120, minWidth: 90, filter: 'set' },
   { field: 'type', headerName: 'Type', width: 150, minWidth: 90, filter: 'set' },
-  { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono' },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
+  { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono', cardHidden: true },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set', cardHidden: true },
   { field: 'facts', headerName: 'Facts', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
   { field: 'links', headerName: 'Links', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
   { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<EntityRow>,
@@ -127,6 +127,7 @@ const FACT_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
 const NO_SORT: typeof FACT_SORT = [];
 const ENTITY_SORT = [{ colId: 'facts', sort: 'desc' as const }];
 const gridStyle = { height: '100%' };
+const CARD_LAYOUT = true;
 const byId = (row: { id: string }) => row.id;
 const getRowId = ({ data }: { data: { id: string } }) => data.id;
 
@@ -143,6 +144,12 @@ export interface KnowledgeFactsGridProps {
   onToggleFact: (summary: KBFactBrowseSummary, expanded: boolean) => void;
   /** The body of an expanded answer: its evidence and actions. */
   renderFactDetail: (summary: KBFactBrowseSummary) => React.ReactNode;
+  /**
+   * Expand answers inside their rows (default). When false, as on a phone
+   * where rows are cards, a click reports the answer through onToggleFact
+   * and the caller shows it elsewhere.
+   */
+  inlineDetail?: boolean;
   onRowsNearEnd?: () => void;
 }
 
@@ -170,8 +177,8 @@ const FACT_ROW_CLASS_RULES = {
   'muster-grid-row-replaced': ({ data }: RowClassParams<FactRow>) => data?.status === 'Replaced',
 };
 
-export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, expandedFactId, onToggleFact, renderFactDetail, onRowsNearEnd }: KnowledgeFactsGridProps) {
-  const { theme } = useTheme();
+export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, expandedFactId, onToggleFact, renderFactDetail, inlineDetail = true, onRowsNearEnd }: KnowledgeFactsGridProps) {
+  const { resolvedMode } = useTheme();
   const rows = useCachedRows(facts, toFactRow);
   const { rowData, onGridReady: onSyncedGridReady, apiRef } = useSyncedRowData(rows, byId, resetKey);
   // The expansion sync below needs the grid API, which arrives after the
@@ -208,7 +215,7 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, e
   };
 
   return (
-    <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
+    <div className="muster-grid muster-grid-phone-fill muster-grid-phone-lean">
       <FactDetailContext.Provider value={detailContext}>
       <StramienGrid<FactRow>
         style={gridStyle}
@@ -217,20 +224,23 @@ export function KnowledgeFactsGrid({ facts, resetKey, loading, ranked = false, e
         defaultColDef={DEFAULT_COL_DEF}
         getRowId={getRowId}
         onGridReady={onGridReady}
-        // A click expands the answer in place, so it is never off screen the
-        // way a side panel is on a phone. The chevron column is the keyboard path.
-        masterDetail
-        expandOnRowClick
+        // A click expands the answer in place; the chevron column is the
+        // keyboard path. Without inline detail a click only reports the answer.
+        masterDetail={inlineDetail}
+        expandOnRowClick={inlineDetail}
         detailCellRenderer={FactDetailPanel}
         onRowDetailToggled={handleDetailToggled}
+        onRowClicked={inlineDetail ? undefined : ({ data }) => { const fact = byIdMap.get(data.id); if (fact) onToggleFact(fact, true); }}
         rowClassRules={FACT_ROW_CLASS_RULES}
         initialSortModel={ranked ? NO_SORT : FACT_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
-        globalSearch={{ placeholder: 'Search answers…', showResultCount: true }}
+        // The question box above the table searches answers; a second
+        // search box here would only filter what that one already found.
         csvExport={{ fileName: 'muster-knowledge.csv', includeHiddenColumns: true }}
         columnChooser
         fitColumns
+        cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         onRowsNearEnd={onRowsNearEnd}
         ariaLabel="Browse answers"
@@ -249,12 +259,12 @@ export interface KnowledgeEntitiesGridProps {
 }
 
 export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntity }: KnowledgeEntitiesGridProps) {
-  const { theme } = useTheme();
+  const { resolvedMode } = useTheme();
   const rows = useCachedRows(entities, toEntityRow);
   const { rowData, onGridReady } = useSyncedRowData(rows, byId, resetKey);
   const byIdMap = useMemo(() => new Map(entities.map((entity) => [entity.id, entity])), [entities]);
   return (
-    <div className="muster-grid h-[calc(100vh-380px)] min-h-[360px]">
+    <div className="muster-grid muster-grid-phone-fill muster-grid-phone-lean muster-grid-phone-search">
       <StramienGrid<EntityRow>
         style={gridStyle}
         rowData={rowData}
@@ -264,12 +274,13 @@ export function KnowledgeEntitiesGrid({ entities, resetKey, loading, onOpenEntit
         onGridReady={onGridReady}
         onRowClicked={({ data }) => { const entity = byIdMap.get(data.id); if (entity) onOpenEntity(entity); }}
         initialSortModel={ENTITY_SORT}
-        theme={theme.mode}
+        theme={resolvedMode}
         density="compact"
         globalSearch={{ placeholder: 'Search subjects…', showResultCount: true }}
         csvExport={{ fileName: 'muster-subjects.csv' }}
         columnChooser
         fitColumns
+        cardLayout={CARD_LAYOUT}
         loading={loading && rowData.length === 0}
         ariaLabel="Knowledge subjects"
         noRowsMessage="No subjects are attached to this scope."

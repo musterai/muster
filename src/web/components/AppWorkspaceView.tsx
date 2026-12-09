@@ -1,4 +1,4 @@
-import React, { lazy } from 'react';
+import React from 'react';
 import {
   useActivityWorkspace,
   useAdminWorkspace,
@@ -10,13 +10,14 @@ import {
 } from '../WorkspaceViewContext.js';
 import { LazyBoundary, LazyViewRegion } from './LazyBoundary.js';
 
-const AgentGrid = lazy(() => import('./AgentGrid.js').then((module) => ({ default: module.AgentGrid })));
-const KanbanBoard = lazy(() => import('./KanbanBoard.js').then((module) => ({ default: module.KanbanBoard })));
-const DocumentVault = lazy(() => import('./DocumentVault.js').then((module) => ({ default: module.DocumentVault })));
-const TacticalTerminal = lazy(() => import('./TacticalTerminal.js').then((module) => ({ default: module.TacticalTerminal })));
-const KnowledgeBaseView = lazy(() => import('./KnowledgeBase.js').then((module) => ({ default: module.KnowledgeBaseView })));
-const TokensView = lazy(() => import('./TokensView.js').then((module) => ({ default: module.TokensView })));
-const WorkspaceAdmin = lazy(() => import('./WorkspaceAdmin.js').then((module) => ({ default: module.WorkspaceAdmin })));
+// The views are bundled with the app shell rather than loaded per view, so
+// switching views never stops on a "Loading…" placeholder.
+import { AgentGrid } from './AgentGrid.js';
+import { KanbanBoard } from './KanbanBoard.js';
+import { DocumentVault } from './DocumentVault.js';
+import { TacticalTerminal } from './TacticalTerminal.js';
+import { KnowledgeBaseView } from './KnowledgeBase.js';
+import { WorkspaceAdmin } from './WorkspaceAdmin.js';
 
 const BoardWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion }) => {
   const { data, requests, actions } = useBoardWorkspace();
@@ -133,16 +134,6 @@ export const AppWorkspaceView: React.FC = React.memo(() => {
       {activeTab === 'docs' && <DocumentWorkspaceView focusVersion={viewFocusVersion} />}
       {activeTab === 'kb' && <KnowledgeWorkspaceView focusVersion={viewFocusVersion} />}
       {activeTab === 'activity' && <ActivityWorkspaceView focusVersion={viewFocusVersion} />}
-      {activeTab === 'tokens' && (
-        <LazyBoundary label="API Tokens" resetKey="tokens">
-          <LazyViewRegion label="API Tokens" focusVersion={viewFocusVersion}>
-            <div className="muster-panel p-6 max-w-4xl mx-auto my-8 space-y-4">
-              <h2 className="text-sm font-bold muster-text-primary">API Tokens Management</h2>
-              <TokensView />
-            </div>
-          </LazyViewRegion>
-        </LazyBoundary>
-      )}
       {activeTab === 'admin' && <AdminWorkspaceView focusVersion={viewFocusVersion} />}
     </main>
   );

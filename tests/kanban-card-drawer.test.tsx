@@ -9,6 +9,14 @@ import { api, ApiError } from '../src/web/api.js';
 import { KanbanBoard } from '../src/web/components/KanbanBoard.js';
 import type { AuthMe, Board, Card, CardDetails, Column, MoveCardResult } from '../src/web/types.js';
 
+// The real editor is CodeMirror; these tests are about the drawer, so a plain
+// textarea with the same props keeps them simple.
+vi.mock('../src/web/components/markdown-editor/MarkdownEditor.js', () => ({
+  MarkdownEditor: ({ value, onChange, label, placeholder }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string }) => (
+    <textarea aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
+}));
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const board: Board = {

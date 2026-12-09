@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { currentAgents } from '../agent-grid-data.js';
 import {
   Card,
   CardDetails,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import { PrincipalChip } from '../PrincipalChip.js';
 import { renderMarkdown } from '../../markdown.js';
+import { MarkdownEditor } from '../markdown-editor/MarkdownEditor.js';
 import { CardRelationSection } from './CardRelationSection.js';
 import { WorkLinkSection } from './WorkLinkSection.js';
 import { PRIORITY_BADGE_CLASSES } from '../../utils/card-helpers.js';
@@ -163,6 +165,9 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
     if (await onLinkDocument(linkDocumentId)) setLinkDocumentId('');
   };
 
+  const commentFormRef = useRef<HTMLFormElement>(null);
+  const editCommentFormRef = useRef<HTMLFormElement>(null);
+
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!commentText.trim()) return;
@@ -193,13 +198,14 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
           {cardDetails ? 'View and edit card details, assignments, links, and comments.' : 'Enter details for the new card.'}
         </p>
         {/* Drawer Header */}
-        <div className="p-4 border-b border-muster-border flex items-center justify-between bg-muster-surface flex-shrink-0">
-          <div className="flex items-center space-x-3 min-w-0">
+        <div className="p-4 border-b border-muster-border flex items-start justify-between gap-2 bg-muster-surface flex-shrink-0">
+          {/* Key, lane and badges wrap onto a second line on narrow screens; the actions keep the top-right corner. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 min-w-0 flex-1 min-h-[2.75rem]">
             {cardDetails ? (
               <>
                 <button
                   onClick={(e) => onCopyKey(cardDetails.key, cardDetails.id, e)}
-                  className="muster-card-detail-target flex items-center space-x-1 font-mono text-xs muster-accent font-bold hover:opacity-75"
+                  className="muster-card-detail-target flex items-center space-x-1 shrink-0 whitespace-nowrap font-mono text-xs muster-accent font-bold hover:opacity-75"
                   title="Copy card key"
                 >
                   <span>{cardDetails.key}</span>
@@ -257,22 +263,26 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center space-x-2">
+          <div className="flex items-center gap-2 shrink-0">
             {cardDetails && (
               <>
                 <button
                   onClick={onStartEditingCard}
-                  className="muster-card-detail-target inline-flex items-center px-2.5 py-1 bg-brand-950/80 hover:bg-brand-900 text-brand-300 border border-brand-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
+                  className="muster-card-detail-target inline-flex items-center justify-center px-2.5 py-1 bg-brand-950/80 hover:bg-brand-900 text-brand-300 border border-brand-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
                   title="Edit Task Text & Properties"
+                  aria-label="Edit task"
                 >
-                  <Edit2 className="w-3.5 h-3.5 mr-1" /> Edit Task
+                  <Edit2 className="w-3.5 h-3.5 sm:mr-1" aria-hidden="true" />
+                  <span className="hidden sm:inline">Edit Task</span>
                 </button>
                 <button
                   onClick={() => onDeleteCard(cardDetails.id, cardDetails.title)}
-                  className="muster-card-detail-target inline-flex items-center px-2.5 py-1 bg-danger-950/80 hover:bg-danger-900 text-danger-300 border border-danger-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
+                  className="muster-card-detail-target inline-flex items-center justify-center px-2.5 py-1 bg-danger-950/80 hover:bg-danger-900 text-danger-300 border border-danger-500/40 rounded text-xs font-semibold transition-all cursor-pointer"
                   title="Delete Task"
+                  aria-label="Delete task"
                 >
-                  <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete Task
+                  <Trash2 className="w-3.5 h-3.5 sm:mr-1" aria-hidden="true" />
+                  <span className="hidden sm:inline">Delete Task</span>
                 </button>
               </>
             )}
@@ -360,13 +370,15 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
               </label>
 
               <div>
-                <label className="muster-label">Description (Markdown)</label>
-                <textarea
-                  rows={5}
+                <span id="card-description-label" className="muster-label">Description</span>
+                <MarkdownEditor
                   value={editCardDescription}
-                  onChange={(e) => setEditCardDescription(e.target.value)}
+                  onChange={setEditCardDescription}
+                  label="Description"
+                  labelledBy="card-description-label"
                   placeholder="Task description (markdown supported)..."
-                  className="w-full bg-muster-base border border-muster-border muster-text-primary font-sans text-xs rounded p-2.5 focus:border-brand-500 focus:outline-none resize-y"
+                  minHeight="7rem"
+                  maxHeight="20rem"
                 />
               </div>
 
@@ -450,7 +462,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                           {u.display_name}
                         </option>
                       ))}
-                      {agents.map((a) => (
+                      {currentAgents(agents).map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}
                         </option>
@@ -628,19 +640,24 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                         <form
                           onSubmit={async (e) => {
                             e.preventDefault();
+                            // Ctrl/Cmd+Enter submits without the Save button's disabled check.
+                            if (!editingCommentText.trim() || savingCommentId === c.id) return;
                             setSavingCommentId(c.id);
                             const saved = await onUpdateComment(c.id, editingCommentText);
                             if (saved) setEditingCommentId(null);
                             setSavingCommentId(null);
                           }}
                           className="space-y-2"
+                          ref={editCommentFormRef}
                         >
-                          <textarea
+                          <MarkdownEditor
                             autoFocus
-                            rows={3}
+                            compact
                             value={editingCommentText}
-                            onChange={(e) => setEditingCommentText(e.target.value)}
-                            className="muster-input text-xs p-3 leading-relaxed w-full resize-y"
+                            onChange={setEditingCommentText}
+                            label="Edit your comment"
+                            minHeight="4.5rem"
+                            onSubmit={() => editCommentFormRef.current?.requestSubmit()}
                           />
                           <div className="flex justify-end gap-2">
                             <button
@@ -669,7 +686,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                   ))}
                 </div>
 
-                <form onSubmit={handleCommentSubmit} className="flex flex-col space-y-2">
+                <form ref={commentFormRef} onSubmit={handleCommentSubmit} className="flex flex-col space-y-2">
                   {currentUser ? (
                     <div className="flex items-center space-x-1.5 text-[11px] muster-text-muted">
                       <span>Commenting as</span>
@@ -688,7 +705,7 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                             {u.display_name}
                           </option>
                         ))}
-                        {agents.map((a) => (
+                        {currentAgents(agents).map((a) => (
                           <option key={a.id} value={a.id}>
                             {a.name}
                           </option>
@@ -696,14 +713,20 @@ export const CardDetailDrawer: React.FC<CardDetailDrawerProps> = ({
                       </select>
                     </div>
                   )}
-                  <div className="flex space-x-2 items-start">
-                    <textarea
-                      rows={2}
-                      value={commentText}
-                      onChange={(e) => setCommentText(e.target.value)}
-                      placeholder="Add comment (Markdown supported)..."
-                      className="muster-input text-xs p-3 leading-relaxed flex-1 resize-y"
-                    />
+                  <MarkdownEditor
+                    compact
+                    value={commentText}
+                    onChange={setCommentText}
+                    label="Comment"
+                    placeholder="Add comment (Markdown supported)..."
+                    minHeight="3.5rem"
+                    maxHeight="14rem"
+                    onSubmit={() => commentFormRef.current?.requestSubmit()}
+                  />
+                  <div className="flex items-center justify-end gap-3">
+                    <span className="hidden sm:inline text-[11px] muster-text-muted">
+                      {typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'}+Enter to post
+                    </span>
                     <button
                       type="submit"
                       disabled={!commentText.trim() || (!currentUser && !selectedAuthorId)}

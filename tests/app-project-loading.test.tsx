@@ -81,6 +81,16 @@ const settle = async (rounds = 3) => {
   }
 };
 
+/** The board renders after the project loads, which can take more than a few ticks under a busy parallel run. */
+async function waitForSelector(selector: string, rounds = 50): Promise<Element> {
+  for (let i = 0; i < rounds; i += 1) {
+    const found = container.querySelector(selector);
+    if (found) return found;
+    await settle(1);
+  }
+  throw new Error(`${selector} never rendered`);
+}
+
 async function renderApp() {
   await act(async () => root.render(<App />));
   await settle();
@@ -172,7 +182,7 @@ describe('App 404 handling', () => {
 describe('App project selector', () => {
   it('keeps the board when the open project is chosen again', async () => {
     await renderApp();
-    expect(container.querySelector('[aria-label="Select board"]')).not.toBeNull();
+    await waitForSelector('[aria-label="Select board"]');
 
     const select = container.querySelector('select[aria-label="Select active project"]') as HTMLSelectElement;
     await act(async () => {

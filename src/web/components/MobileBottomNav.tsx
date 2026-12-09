@@ -1,7 +1,7 @@
 import React from 'react';
 import { Bot, Layout, FileText, Database, Activity } from 'lucide-react';
 
-type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'tokens' | 'admin';
+type TabId = 'agents' | 'board' | 'docs' | 'activity' | 'kb' | 'admin';
 
 interface MobileBottomNavProps {
   activeTab: TabId;
@@ -15,7 +15,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const items: { id: TabId; icon: React.ElementType; label: string }[] = [
     { id: 'board', icon: Layout, label: 'Board' },
     { id: 'docs', icon: FileText, label: 'Docs' },
-    { id: 'kb', icon: Database, label: 'KB' },
+    { id: 'kb', icon: Database, label: 'Knowledge' },
     { id: 'activity', icon: Activity, label: 'Activity' },
     { id: 'agents', icon: Bot, label: 'Agents' },
   ];

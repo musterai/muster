@@ -3,6 +3,7 @@
 // Types whose shape is identical on server and client come from the shared
 // definitions so they cannot drift. Everything below is either web-only or
 // a client view that intentionally differs from the server row type.
+import type { UserPreferences } from '../shared/theme-preference.js';
 import type {
   Card, CardAssignee, Label, DocumentSummary, CardWorkLink, LinkedCardSummary, KBFact, KBRelation, KBGraphNode, KBReadScopeSummary, KBFactBrowseSummary, KBEntityCandidate, KBEntityContextNode,
 } from '../shared/types.js';
@@ -49,6 +50,8 @@ export interface Agent {
   operator_user_id?: string | null;
   role_id?: string | null;
   workspace_id?: string | null;
+  /** Set when the agent was removed: kept so history still shows its name. */
+  removed_at?: string | null;
 }
 
 /** A human workspace member — see the Agent/User split in DESIGN_LANGUAGE.md and design doc §4.1. */
@@ -242,6 +245,8 @@ export interface AuthMe {
   role: string | null;
   workspace: { id: string; name: string } | null;
   auth_mode: 'open' | 'enforced';
+  /** Saved UI preferences; absent from anonymous responses. */
+  preferences?: UserPreferences;
 }
 
 export interface Role {

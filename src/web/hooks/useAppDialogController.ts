@@ -9,7 +9,7 @@ export function useAppDialogController() {
   const [showNewDocModal, setShowNewDocModal] = useState(false);
   const [showUserAccountModal, setShowUserAccountModal] = useState(false);
   const [userAccountInitialTab, setUserAccountInitialTab] = useState<
-    'appearance' | 'tokens' | 'admin' | 'profile'
+    'appearance' | 'tokens' | 'profile'
   >('appearance');
   const [showShortcutsHelpModal, setShowShortcutsHelpModal] = useState(false);
   const [newCardRequest, setNewCardRequest] = useState<{

@@ -3,7 +3,9 @@ import React, { useState, useEffect } from 'react';
 import { Document, DocumentVersion } from '../types.js';
 import { FileText, Edit3, History, CheckCircle, Clock, Save, Plus, X, ArrowLeft, User, Trash2 } from 'lucide-react';
 import { renderMarkdown } from '../markdown.js';
+import { MarkdownEditor } from './markdown-editor/MarkdownEditor.js';
 import { api } from '../api.js';
+import { ViewHeader } from './ViewHeader.js';
 
 interface DocumentVaultProps {
   documents: Document[];
@@ -138,23 +140,16 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 font-sans space-y-4">
-      
-      {/* Header Bar */}
-      <div className="flex-none flex items-center justify-between border-b border-muster-border pb-3">
-        <div className="flex items-center space-x-3">
-          <FileText className="w-5 h-5 muster-text-warning" />
-          <h2 className="text-base font-bold muster-text-primary uppercase tracking-wide">
-            Design Documents
-          </h2>
-        </div>
-        <button
-          onClick={onOpenNewDoc}
-          className="muster-btn muster-btn-primary"
-        >
-          <Plus className="w-3.5 h-3.5 mr-1" /> Create Document
+    <div className="flex flex-col flex-1 h-full min-h-0 gap-3 sm:gap-4">
+      <ViewHeader
+        icon={FileText}
+        title="Documents"
+        meta={`${documents.length} ${documents.length === 1 ? 'document' : 'documents'}`}
+      >
+        <button type="button" onClick={onOpenNewDoc} className="muster-btn muster-btn-primary">
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />New document
         </button>
-      </div>
+      </ViewHeader>
 
       {/* Main View (Stretches 100% height!) */}
       {documents.length === 0 ? (
@@ -179,7 +174,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
             showMobileDetail ? 'hidden md:flex' : 'flex'
           }`}>
             <h3 className="flex-none text-xs font-bold muster-text-muted uppercase mb-3 tracking-wider">
-              Documents ({documents.length})
+              Documents
             </h3>
 
             <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
@@ -189,8 +184,8 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                   onClick={() => handleSelectDoc(doc)}
                   className={`w-full text-left p-3 rounded-lg border transition-all cursor-pointer ${
                     selectedDoc?.id === doc.id
-                      ? 'bg-warning-950/30 border-warning-500/50 text-warning-300 shadow-sm'
-                      : 'bg-muster-surface border-muster-border muster-text-secondary hover:border-neutral-700 hover:bg-neutral-900'
+                      ? 'muster-accent-bg muster-accent'
+                      : 'bg-muster-surface border-muster-border muster-text-secondary hover:bg-muster-surface-hover'
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs font-bold truncate">
@@ -395,12 +390,14 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="muster-label">Markdown Body</label>
-                      <textarea
-                        rows={16}
+                      <span id="document-body-label" className="muster-label">Body</span>
+                      <MarkdownEditor
                         value={editContent}
-                        onChange={(e) => setEditContent(e.target.value)}
-                        className="muster-input font-sans p-3 leading-relaxed"
+                        onChange={setEditContent}
+                        label="Body"
+                        labelledBy="document-body-label"
+                        minHeight="20rem"
+                        maxHeight="65vh"
                       />
                     </div>
                   </div>

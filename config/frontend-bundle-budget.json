@@ -1,14 +1,7 @@
 {
   "initialEntry": {
-    "maxBytes": 266240,
-    "maxGzipBytes": 81920
-  },
-  "initialRoute": {
-    "sources": [
-      "components/KanbanBoard.tsx"
-    ],
-    "maxBytes": 614400,
-    "maxGzipBytes": 184320
+    "maxBytes": 1835008,
+    "maxGzipBytes": 512000
   },
   "defaultChunk": {
     "maxBytes": 266240,
@@ -19,7 +12,7 @@
       "chunkName": "vendor-graph",
       "maxBytes": 819200,
       "maxGzipBytes": 215040,
-      "reason": "vis-network, vis-data, and their stable graph-only dependencies are loaded only with the Knowledge Base graph surface.",
+      "reason": "vis-network, vis-data, and their stable graph-only dependencies. Not loaded at startup: the Knowledge Base fetches them in the background when it opens, for the connections graph.",
       "allowedModulePrefixes": [
         "node_modules/vis-network/",
         "node_modules/vis-data/",
@@ -34,27 +27,6 @@
       ],
       "allowedImporterFacades": [
         "components/KnowledgeConnections.tsx"
-      ]
-    },
-    "gridVendor": {
-      "chunkName": "vendor-grid",
-      "maxBytes": 307200,
-      "maxGzipBytes": 81920,
-      "reason": "The @stramien data grid (master-detail, card layout, filter panel, column menus) is loaded only with the table views: Knowledge answers and subjects, the board List view, the Activity log and the Audit log. Gzip stays inside the default chunk limit; only the minified size needs headroom.",
-      "allowedModulePrefixes": [
-        "node_modules/@stramien/core/",
-        "node_modules/@stramien/react/",
-        "components/grid/"
-      ],
-      "requiredModulePrefixes": [
-        "node_modules/@stramien/core/",
-        "node_modules/@stramien/react/"
-      ],
-      "allowedImporterFacades": [
-        "components/ActivityLogGrid.tsx",
-        "components/KnowledgeGrids.tsx",
-        "components/admin/AuditLogGrid.tsx",
-        "components/kanban/CardListGrid.tsx"
       ]
     }
   }

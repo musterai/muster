@@ -242,7 +242,7 @@ describe('Kanban chrome controller', () => {
 
     await act(async () => root.render(<Harness />));
     const settingsButton = container.querySelector<HTMLButtonElement>('[aria-label="Board settings"]')!;
-    const swimlaneButton = container.querySelector<HTMLButtonElement>('[title="Epic Swimlanes View"]')!;
+    const swimlaneButton = container.querySelector<HTMLButtonElement>('[title="Epic swimlanes"]')!;
     const sortButton = container.querySelector<HTMLButtonElement>('[aria-label="Toggle card sort order by date updated"]')!;
     expect(swimlaneButton.getAttribute('aria-pressed')).toBe('false');
     expect(sortButton.title).toContain('Newest updated first');

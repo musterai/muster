@@ -118,10 +118,27 @@ describe('AuditLogPanel', () => {
     vi.unstubAllGlobals();
   });
 
+  it('shows the last first page at once when the tab opens again', async () => {
+    getAuditLog.mockResolvedValueOnce(page([record('1')], null)).mockReturnValueOnce(new Promise(() => {}));
+    await act(async () => {
+      root.render(<AuditLogPanel workspaceId="ws" users={users} agents={agents} onError={() => {}} />);
+    });
+    await flush();
+    expect(container.textContent).toContain('role.create');
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root.render(<AuditLogPanel workspaceId="ws" users={users} agents={agents} onError={() => {}} />);
+    });
+    expect(getAuditLog).toHaveBeenCalledTimes(2);
+    expect(container.textContent).toContain('role.create');
+  });
+
   it('loads the first page, then appends the next cursor page on "Load more"', async () => {
     // The grid also asks for the next page by itself while it is underfilled
     // (infinite scroll), and whether it does so before the click depends on
-    // when its lazy chunk renders. Hold the second page until the end so the
+    // timing. Hold the second page until the end so the
     // test sees the same states either way, with exactly one request for it.
     let releaseSecondPage!: () => void;
     const secondPage = new Promise<Page<AuditRecord>>((resolve) => {
@@ -213,6 +230,8 @@ describe('AuditLogGrid', () => {
     expect(text).toContain('Ada Admin');
     expect(text).toContain('token.revoke');
     expect(text).toContain('tok-9');
+    const buttons = [...container.querySelectorAll('button')].map((button) => button.textContent?.trim());
+    expect(buttons).toEqual(expect.arrayContaining(['Export CSV', 'Export Excel']));
   });
 
   it('appends rows on the same resetKey and replaces them on a new one', async () => {

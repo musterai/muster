@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, FileText, AlertCircle } from 'lucide-react';
 import { api } from '../../api.js';
 import { AccessibleDialog } from '../AccessibleDialog.js';
+import { MarkdownEditor } from '../markdown-editor/MarkdownEditor.js';
 
 interface NewDocModalProps {
   projectId: string;
@@ -67,13 +68,15 @@ export const NewDocModal: React.FC<NewDocModalProps> = ({ projectId, onClose, on
           </div>
 
           <div>
-            <label htmlFor="new-document-content" className="muster-label">Markdown Content</label>
-            <textarea
-              id="new-document-content"
-              rows={8}
+            <span id="new-document-content-label" className="muster-label">Content</span>
+            <MarkdownEditor
+              editorId="new-document-content"
               value={content}
-              onChange={(e) => setContent(e.target.value)}
-              className="muster-input font-mono"
+              onChange={setContent}
+              label="Content"
+              labelledBy="new-document-content-label"
+              minHeight="12rem"
+              maxHeight="50vh"
             />
           </div>
 

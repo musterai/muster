@@ -1,7 +1,7 @@
 import React from 'react';
 import { Droppable } from '@hello-pangea/dnd';
 import { Card, Column } from '../../types.js';
-import { Plus, Edit2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { CardItem } from './CardItem.js';
 
 const DONE_LANE_PAGE_SIZE = 10;
@@ -22,7 +22,6 @@ interface KanbanColumnProps {
   showParentEpic?: boolean;
   maxHeightClass?: string;
   onOpenNewCardForm?: (columnId: string) => void;
-  onEditColumnSettings?: (column: Column) => void;
   onFocusCard: (cardId: string) => void;
   onOpenCard: (cardId: string, isEdit?: boolean) => void;
   onCopyKey: (key: string, cardId: string, e: React.MouseEvent) => void;
@@ -48,7 +47,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   showParentEpic = true,
   maxHeightClass,
   onOpenNewCardForm,
-  onEditColumnSettings,
   onFocusCard,
   onOpenCard,
   onCopyKey,
@@ -114,17 +112,6 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
               <Plus className="w-3.5 h-3.5" />
             </button>
           )}
-
-          {onEditColumnSettings && (
-            <button
-              onClick={() => onEditColumnSettings(column)}
-              className="muster-btn muster-btn-icon muster-btn-ghost p-1"
-              title="Edit column settings"
-              aria-label={`Edit ${column.name} column settings`}
-            >
-              <Edit2 className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
@@ -136,7 +123,7 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
             {...provided.droppableProps}
             role="list"
             aria-label={`${column.name} cards`}
-            className={`p-3 flex-1 overflow-y-auto space-y-3 transition-colors ${snapshot.isDraggingOver ? 'bg-brand-950/20' : ''}`}
+            className={`p-3 flex-1 overflow-y-auto overflow-x-hidden space-y-3 transition-colors ${snapshot.isDraggingOver ? 'bg-brand-950/20' : ''}`}
           >
             {visibleColumnCards.map((card, index) => (
               <CardItem

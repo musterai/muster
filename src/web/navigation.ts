@@ -1,4 +1,4 @@
-export type AppTab = 'board' | 'agents' | 'docs' | 'activity' | 'kb' | 'tokens' | 'admin';
+export type AppTab = 'board' | 'agents' | 'docs' | 'activity' | 'kb' | 'admin';
 
 export interface AppLocation {
   projectSlug: string | null;
@@ -24,7 +24,7 @@ export interface KnowledgeUrlState {
   depth: number;
 }
 
-const VALID_TABS: readonly AppTab[] = ['board', 'agents', 'docs', 'activity', 'kb', 'tokens', 'admin'];
+const VALID_TABS: readonly AppTab[] = ['board', 'agents', 'docs', 'activity', 'kb', 'admin'];
 
 export function parseAppLocation(pathname: string): AppLocation {
   const parts = pathname.split('/').filter(Boolean);

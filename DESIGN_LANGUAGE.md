@@ -89,9 +89,16 @@ that theme in the current mode.
 | `emerald` | Emerald | System health & code execution |
 | `violet` | Violet | Agent coordination |
 
-Preference is per human operator, persisted at `muster_user_theme_<user_id>` as
-`{ profile, mode, style }`, each chosen independently. Older `{ profile, mode }`
-saves load with the default style.
+Preference is per human operator, stored on their account
+(`app_user.preferences.theme`, read from `GET /auth/me`, saved with
+`PATCH /auth/me`) as `{ profile, mode, style }`, each chosen independently, so
+it follows them to every browser. `mode` is `system`, `dark` or `light`;
+`system` follows the OS and switches live. Dark stays the default.
+`muster_user_theme_<user_id>` caches it per browser (and seeds an account that
+has none yet, once); `muster_theme_device` holds what this browser last applied
+and is read by `public/theme-boot.js` before first paint, so there is no dark
+flash for light-mode users. Older `{ profile, mode }` saves load with the
+default style.
 
 `slate` used to be the default. Its accent is grey, so primary actions,
 selection and focus were indistinguishable from neutral chrome; that was a
@@ -224,9 +231,40 @@ select should hug its value (a title-style picker), give it `w-auto`.
 | `muster-scrim` | Modal backdrop; already handles fixed/centering/blur |
 | `muster-badge` + `muster-badge-{accent,success,warning,danger,info,neutral}` | Status pills |
 | `muster-chip` | Mono identity chips — entity names, agent handles, IDs |
-| `muster-segmented` + `muster-segmented-item` | View switchers (`aria-selected` drives the active style) |
+| `muster-segmented` + `muster-segmented-item` | View switchers (`aria-pressed` or `aria-selected` drives the active style) |
 | `muster-tab` / `muster-tab-active` | Top-level navigation |
 | `muster-divider` | Rules and dot separators |
+
+### View header and filters
+
+Every top-level view (Board, Knowledge, Documents, Agents, Activity) opens with
+`ViewHeader` (`src/web/components/ViewHeader.tsx`), so they all start the same
+way and the content starts high on a phone:
+
+- **One row**: accent icon, a short sentence-case title (`h2`; the page's
+  `h1` is the sr-only view name in `main`), a muted count or status, then the
+  actions. Secondary actions first, at most one `muster-btn-primary`, last.
+  A picker can stand in for the title (the board selector).
+- **Filters fold away.** Pass `filters={{ content, activeCount, onReset }}`
+  and the header shows a Filters button with `aria-expanded` and a
+  `muster-count-badge` of active filters. Open, the controls sit in a
+  `muster-filter-bar` below the header with a Reset filters button. Never lay
+  filters out permanently above a list.
+- **No hero, no subtitle, no eyebrow.** Explanations belong in empty states.
+- **One search box per list.** Where the view has its own search (the
+  Knowledge question), leave out the grid's `globalSearch`; where the grid has
+  one (the board's List view), hide the view's (the card finder).
+- The list or table under the header fills the remaining height and is the
+  only thing that scrolls.
+
+| Class | Use for |
+| :-- | :-- |
+| `muster-view-header` | The header row (`ViewHeader` renders it) |
+| `muster-view-title`, `muster-view-title-icon` | Title and its accent icon |
+| `muster-view-meta` | The muted count after the title; truncates |
+| `muster-view-actions` | The right-hand actions; wraps under the title on a phone |
+| `muster-count-badge` | A small accent count, such as active filters |
+| `muster-filter-bar` | The opened filter controls under a header |
 
 Text helpers: `muster-text-primary`, `muster-text-secondary`, `muster-text-muted`,
 `muster-text-faint`, `muster-accent`, `muster-text-{success,warning,danger,info}`.

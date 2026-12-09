@@ -7,7 +7,7 @@
 
 import React, { useState } from 'react';
 import { BadgeCheck, CircleAlert, ExternalLink, Link2, Plus, Replace, X } from 'lucide-react';
-import { api } from '../api.js';
+import { knowledgeApi } from '../knowledge-api.js';
 import type { AddKBFactSource, KBFact, KBFactBrowseSummary, KBFactSource, KBFactSourceKind } from '../types.js';
 
 const SOURCE_KINDS: Array<{ value: KBFactSourceKind; label: string; placeholder: string }> = [
@@ -86,7 +86,7 @@ export function KnowledgeFactTrust({ fact, summary, replacements, projectSlug, o
     event.preventDefault();
     const source: AddKBFactSource = { kind: sourceKind, ref: sourceRef.trim(), ...(sourceNote.trim() ? { note: sourceNote.trim() } : {}) };
     if (!source.ref) return;
-    if (await run(() => api.addKBFactSources(summary.id, [source]))) {
+    if (await run(() => knowledgeApi.addKBFactSources(summary.id, [source]))) {
       setSourceRef('');
       setSourceNote('');
       setAddingSource(false);
@@ -111,7 +111,7 @@ export function KnowledgeFactTrust({ fact, summary, replacements, projectSlug, o
               ? `Confirmed ${confirmedAgo(lastConfirmed)}${confirmedCount > 1 ? ` · ${confirmedCount} times` : ''}`
               : 'Never confirmed'}
           </p>
-          <button type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy} onClick={() => void run(() => api.confirmKBFact(summary.id))}>
+          <button type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy} onClick={() => void run(() => knowledgeApi.confirmKBFact(summary.id))}>
             <BadgeCheck className="h-3.5 w-3.5" />Confirm still true
           </button>
         </div>
@@ -135,7 +135,7 @@ export function KnowledgeFactTrust({ fact, summary, replacements, projectSlug, o
                       : <span className="break-words muster-text-secondary">{text}</span>}
                     {source.note && <p className="muster-text-muted">{source.note}</p>}
                   </div>
-                  <button type="button" className="muster-btn muster-btn-icon muster-btn-ghost shrink-0" aria-label={`Remove source ${text}`} disabled={busy} onClick={() => void run(() => api.removeKBFactSource(summary.id, source.id))}>
+                  <button type="button" className="muster-btn muster-btn-icon muster-btn-ghost shrink-0" aria-label={`Remove source ${text}`} disabled={busy} onClick={() => void run(() => knowledgeApi.removeKBFactSource(summary.id, source.id))}>
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </li>
@@ -181,7 +181,7 @@ export function KnowledgeFactTrust({ fact, summary, replacements, projectSlug, o
               {replacements.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
             </select>
             <p className="muster-text-muted">The old answer is kept, but left out of answers. Add the new answer first if it does not exist yet.</p>
-            <button type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy || !replacementId} onClick={() => void run(() => api.supersedeKBFact(summary.id, replacementId))}>
+            <button type="button" className="muster-btn muster-btn-secondary text-xs" disabled={busy || !replacementId} onClick={() => void run(() => knowledgeApi.supersedeKBFact(summary.id, replacementId))}>
               <Plus className="h-3.5 w-3.5" />Mark as replaced
             </button>
           </div>

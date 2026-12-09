@@ -5,7 +5,7 @@
  * at the ramp on <html>; see DESIGN_LANGUAGE.md §2) instead of the grid's
  * built-in palette or the OS colour scheme. Wrap a grid in .muster-grid.
  *
- * Imported only by the lazily loaded grid components. Deliberately unlayered:
+ * Imported by the grid components. Deliberately unlayered:
  * Stramien ships its CSS in @layer stramien.*, and unlayered rules beat
  * layered ones without !important.
  */
@@ -50,6 +50,44 @@
 .muster-grid .st-grid [role='columnheader'] {
   text-transform: uppercase;
   letter-spacing: 0.06em;
+}
+
+/* A card title marked TWO_LINE_CARD_TITLE (card-title.ts) wraps onto
+ * the second line the grid reserves for it instead of being cut off. */
+.muster-grid .st-grid.st-card-layout .st-cell.st-card-title.st-card-two-line .st-cell-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  line-height: 20px;
+}
+
+/* Knowledge tables fill the height left below the view header, so the table
+ * is the one thing that scrolls (on a phone the card list does). */
+.muster-grid-phone-fill {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 320px;
+}
+
+@media (max-width: 639.98px) {
+  .muster-grid-phone-fill {
+    min-height: 240px;
+  }
+
+  /* Every grid shows cards on a phone: there are no columns to choose and a
+   * phone rarely wants a spreadsheet, so the column and export buttons go.
+   * The knowledge answers are searched by the question box above them, so
+   * their toolbar goes entirely; subjects keep their search box. */
+  .muster-grid .st-toolbar-btn,
+  .muster-grid-phone-lean .st-toolbar-meta {
+    display: none;
+  }
+
+  .muster-grid-phone-lean:not(.muster-grid-phone-search) .st-toolbar {
+    display: none;
+  }
 }
 
 .muster-grid-mono {
@@ -105,4 +143,12 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* Row action buttons (actionsColumn) are touch targets on a phone or tablet. */
+@media (max-width: 639.98px), (pointer: coarse) {
+  .muster-grid .st-action-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
 }

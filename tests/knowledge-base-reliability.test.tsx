@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../src/web/api.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { knowledgeApi } from '../src/web/knowledge-api.js';
 import { KnowledgeBaseView } from '../src/web/components/KnowledgeBase.js';
 import type { KBEntityContext, KBEntitySummary, KBFact, KBFactBrowseSummary, KBGraphTree, KBKnowledgeOverview, KnowledgeBase, Project } from '../src/web/types.js';
 
@@ -36,7 +36,7 @@ const fact = (id: string, kb_id: string, title: string): KBFact => ({
 });
 
 // Typed as the API client's own return type, which is narrower than KBGraphTree.
-const graph = (kb_id: string, id: string): Awaited<ReturnType<typeof api.getGraphTree>> => ({
+const graph = (kb_id: string, id: string): Awaited<ReturnType<typeof knowledgeApi.getGraphTree>> => ({
   nodes: [{ id, kb_id, name: id, type: 'server', identifier: null, fact_count: 1 }],
   links: [], page: { limit: 100, has_more: false, next_cursor: null },
 });
@@ -94,15 +94,19 @@ async function settle() {
 
 let container: HTMLDivElement;
 let root: Root;
+/** Whether the window is laptop-wide (`lg`), where an opened answer sits beside the table. */
+let wide = true;
 
-// Browse renders lazily loaded grids; load the module up front so React.lazy
-// resolves within a test's settle rounds.
-beforeAll(async () => {
-  await import('../src/web/components/KnowledgeGrids.js');
-});
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  wide = true;
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(min-width: 1024px)' ? wide : false,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -119,16 +123,20 @@ afterEach(async () => {
 const gridCell = (container: HTMLElement, text: string) =>
   Array.from(container.querySelectorAll<HTMLElement>('[role="gridcell"]')).find((cell) => cell.textContent?.includes(text));
 
+/** The view header's Filters toggle; the scope picker lives behind it. */
+const filtersButton = (container: HTMLElement) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent?.startsWith('Filters'))!;
+
 describe('KnowledgeBaseView reliability', () => {
   it('opens on a table of every answer and caches the overview while searching', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const getKnowledgeOverview = vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    const listKnowledge = vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const getKnowledgeOverview = vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [browseSummary('summary-1', 'Fast stream fact')],
       page: { limit: 24, has_more: true, next_cursor: 'next' },
     });
-    const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockRejectedValue(new Error('legacy search should not run'));
-    const getGraphTree = vi.spyOn(api, 'getGraphTree');
+    const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockRejectedValue(new Error('legacy search should not run'));
+    const getGraphTree = vi.spyOn(knowledgeApi, 'getGraphTree');
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -140,9 +148,8 @@ describe('KnowledgeBaseView reliability', () => {
     expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { limit: 100 });
     expect(getGraphTree).not.toHaveBeenCalled();
     expect(gridCell(container, 'Fast stream fact')).toBeDefined();
-    expect(container.textContent).toContain('48 answers in scope');
-    expect(container.textContent).toContain('18 subjects');
-    expect(container.textContent).toContain('22 connections');
+    expect(container.textContent).toContain('Answers (48)');
+    expect(container.textContent).toContain('Subjects (18)');
 
     const searchInput = container.querySelector('#knowledge-home-search') as HTMLInputElement;
     await act(async () => {
@@ -161,16 +168,86 @@ describe('KnowledgeBaseView reliability', () => {
     expect(container.textContent).toContain('Answers for “stream”');
   });
 
-  it('reloads the answers table after knowledge is added', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    const listKnowledge = vi.spyOn(api, 'listKnowledge')
-      .mockResolvedValueOnce({ items: [], page: { limit: 100, has_more: false, next_cursor: null } })
-      .mockResolvedValue({
-        items: [browseSummary('summary-new', 'Freshly added fact')],
-        page: { limit: 100, has_more: false, next_cursor: null },
+  it('shows the last answers at once when opened again, while fresh ones load', async () => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const fresh = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledge>>>();
+    vi.spyOn(knowledgeApi, 'listKnowledge')
+      .mockResolvedValueOnce({ items: [browseSummary('summary-1', 'Remembered fact')], page: { limit: 100, has_more: false, next_cursor: null } })
+      .mockReturnValueOnce(fresh.promise);
+
+    await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+    await settle();
+    expect(gridCell(container, 'Remembered fact')).toBeDefined();
+
+    // Leave the view and come back.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+    await settle();
+    expect(gridCell(container, 'Remembered fact')).toBeDefined();
+    expect(container.textContent).not.toContain('Updating answers');
+
+    await act(async () => fresh.resolve({ items: [browseSummary('summary-2', 'Fresh fact')], page: { limit: 100, has_more: false, next_cursor: null } }));
+    await settle();
+    expect(gridCell(container, 'Fresh fact')).toBeDefined();
+    expect(gridCell(container, 'Remembered fact')).toBeUndefined();
+  });
+
+  it('shows the last subjects and counts at once when opened again', async () => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const freshOverview = deferred<KBKnowledgeOverview>();
+    const freshSubjects = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledgeEntities>>>();
+    let revisiting = false;
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockImplementation(async () => (revisiting ? freshOverview.promise : overview()));
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({ items: [], page: { limit: 100, has_more: false, next_cursor: null } });
+    const subject: KBEntitySummary = {
+      id: 'entity-alpha', name: 'Alpha server', type: 'server', kind: 'host', identifier: null,
+      knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1, incoming_relation_count: 0, outgoing_relation_count: 0,
+      created_at: '', updated_at: '',
+    };
+    vi.spyOn(knowledgeApi, 'listKnowledgeEntities').mockImplementation(async () => (
+      revisiting ? freshSubjects.promise : { items: [subject], page: { limit: 100, has_more: false, next_cursor: null } }
+    ));
+
+    try {
+      await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+      await settle();
+      const subjectsButton = Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+        .find((button) => button.textContent?.startsWith('Subjects'))!;
+      await act(async () => subjectsButton.click());
+      await settle();
+      expect(gridCell(container, 'Alpha server')).toBeDefined();
+      expect(window.location.search).toContain('kb_view=entities');
+
+      // Leave the view and come back: the subjects and counts are there before the server answers.
+      await act(async () => root.unmount());
+      revisiting = true;
+      root = createRoot(container);
+      await act(async () => root.render(<KnowledgeBaseView currentProject={project} />));
+      await settle();
+      expect(gridCell(container, 'Alpha server')).toBeDefined();
+      expect(container.textContent).toContain('Answers (48)');
+
+      await act(async () => {
+        freshSubjects.resolve({ items: [{ ...subject, name: 'Alpha server (renamed)' }], page: { limit: 100, has_more: false, next_cursor: null } });
+        freshOverview.resolve(overview());
       });
-    const addFact = vi.spyOn(api, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
+      await settle();
+      expect(gridCell(container, 'Alpha server (renamed)')).toBeDefined();
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
+  it('reloads the answers table after knowledge is added', async () => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const reload = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledge>>>();
+    const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge')
+      .mockResolvedValueOnce({ items: [], page: { limit: 100, has_more: false, next_cursor: null } })
+      .mockReturnValueOnce(reload.promise);
+    const addFact = vi.spyOn(knowledgeApi, 'addFact').mockResolvedValue(fact('summary-new', kbA.id, 'Freshly added fact'));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -199,20 +276,28 @@ describe('KnowledgeBaseView reliability', () => {
 
     expect(addFact).toHaveBeenCalledTimes(1);
     expect(listKnowledge).toHaveBeenCalledTimes(2);
+    // The table is reloading after a change, so it says so even over remembered answers.
+    expect(container.textContent).toContain('Updating answers');
+    await act(async () => reload.resolve({
+      items: [browseSummary('summary-new', 'Freshly added fact')],
+      page: { limit: 100, has_more: false, next_cursor: null },
+    }));
+    await settle();
     expect(gridCell(container, 'Freshly added fact')).toBeDefined();
+    expect(container.textContent).not.toContain('Updating answers');
   });
 
   it('expands an answer inside its row instead of opening a side panel', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [browseSummary('summary-1', 'Single CPU constraint'), browseSummary('summary-2', 'Mail server IP')],
       page: { limit: 100, has_more: false, next_cursor: null },
     });
-    const getKBFact = vi.spyOn(api, 'getKBFact').mockResolvedValue({
+    const getKBFact = vi.spyOn(knowledgeApi, 'getKBFact').mockResolvedValue({
       ...fact('summary-1', kbA.id, 'Single CPU constraint'),
       content: 'The build host has one CPU; keep parallel jobs at 1.',
-    } as Awaited<ReturnType<typeof api.getKBFact>>);
+    } as Awaited<ReturnType<typeof knowledgeApi.getKBFact>>);
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -238,12 +323,12 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('browses the aggregate scope directly instead of issuing an empty search', async () => {
-    const getKBs = vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockRejectedValue(new Error('empty search should not run'));
-    const getKBFacts = vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => [
+    const getKBs = vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockRejectedValue(new Error('empty search should not run'));
+    const getKBFacts = vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => [
       kbId === kbA.id ? fact('fact-a', kbA.id, 'Alpha fact') : fact('fact-b', kbB.id, 'Bravo fact'),
     ]);
-    const getGraphTree = vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
+    const getGraphTree = vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -263,13 +348,13 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('ignores a superseded scope response after switching knowledge bases', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
 
     let raceMode = false;
     const alpha = deferred<KBFact[]>();
     const bravo = deferred<KBFact[]>();
-    vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => {
+    vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => {
       if (raceMode && kbId === kbA.id) return alpha.promise;
       if (raceMode && kbId === kbB.id) return bravo.promise;
       return [kbId === kbA.id ? fact('fact-a', kbA.id, 'Alpha fact') : fact('fact-b', kbB.id, 'Bravo fact')];
@@ -282,7 +367,8 @@ describe('KnowledgeBaseView reliability', () => {
     await settle();
     raceMode = true;
 
-    const selector = container.querySelector('select') as HTMLSelectElement;
+    await act(async () => { filtersButton(container).click(); });
+    const selector = container.querySelector('#knowledge-home-scope') as HTMLSelectElement;
     await act(async () => {
       selector.value = kbA.id;
       selector.dispatchEvent(new Event('change', { bubbles: true }));
@@ -304,15 +390,15 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('restores the aggregate browse result when search is cleared', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const getKBFacts = vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => [
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const getKBFacts = vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => [
       fact(`browse-${kbId}`, kbId, 'Unfiltered browse fact'),
     ]);
-    const searchKnowledge = vi.spyOn(api, 'searchKnowledge').mockResolvedValue({
+    const searchKnowledge = vi.spyOn(knowledgeApi, 'searchKnowledge').mockResolvedValue({
       facts: [fact('searched', kbA.id, 'Search-only fact')],
       entities: [],
     });
-    vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
+    vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => graph(kbId!, `node-${kbId}`));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -347,12 +433,12 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('keeps successful facts and graph data visible when one scoped request fails', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    const getGraphTree = vi.spyOn(api, 'getGraphTree').mockImplementation(async (kbId) => {
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    const getGraphTree = vi.spyOn(knowledgeApi, 'getGraphTree').mockImplementation(async (kbId) => {
       if (kbId === kbB.id) throw new Error('Bravo graph unavailable');
       return graph(kbA.id, 'node-alpha');
     });
-    vi.spyOn(api, 'getKBFacts').mockImplementation(async (kbId) => {
+    vi.spyOn(knowledgeApi, 'getKBFacts').mockImplementation(async (kbId) => {
       if (kbId === kbB.id) throw new Error('Bravo facts unavailable');
       return [fact('fact-a', kbA.id, 'Alpha fact survives')];
     });
@@ -370,9 +456,9 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('opens subjects from the table and loads optional connections on demand', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [browseSummary('summary-1', 'Answer with a subject')],
       page: { limit: 24, has_more: false, next_cursor: null },
     });
@@ -405,11 +491,11 @@ describe('KnowledgeBaseView reliability', () => {
         expandable_entity_ids: [],
       },
     };
-    const listKnowledgeEntities = vi.spyOn(api, 'listKnowledgeEntities').mockResolvedValue({
+    const listKnowledgeEntities = vi.spyOn(knowledgeApi, 'listKnowledgeEntities').mockResolvedValue({
       items: [subject],
       page: { limit: 100, has_more: false, next_cursor: null },
     });
-    const getEntityContext = vi.spyOn(api, 'getEntityContext').mockResolvedValue(context);
+    const getEntityContext = vi.spyOn(knowledgeApi, 'getEntityContext').mockResolvedValue(context);
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -456,9 +542,9 @@ describe('KnowledgeBaseView reliability', () => {
   });
 
   it('clears the subjects spinner even when an entity context load starts meanwhile', async () => {
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    vi.spyOn(api, 'listKnowledge').mockResolvedValue({
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
       items: [], page: { limit: 24, has_more: false, next_cursor: null },
     });
     const subject: KBEntitySummary = {
@@ -466,9 +552,9 @@ describe('KnowledgeBaseView reliability', () => {
       knowledge_base: { id: kbA.id, name: kbA.name }, fact_count: 1,
       incoming_relation_count: 0, outgoing_relation_count: 0, created_at: '', updated_at: '',
     };
-    const entities = deferred<Awaited<ReturnType<typeof api.listKnowledgeEntities>>>();
-    vi.spyOn(api, 'listKnowledgeEntities').mockReturnValue(entities.promise);
-    const getEntityContext = vi.spyOn(api, 'getEntityContext').mockReturnValue(new Promise(() => {}));
+    const entities = deferred<Awaited<ReturnType<typeof knowledgeApi.listKnowledgeEntities>>>();
+    vi.spyOn(knowledgeApi, 'listKnowledgeEntities').mockReturnValue(entities.promise);
+    const getEntityContext = vi.spyOn(knowledgeApi, 'getEntityContext').mockReturnValue(new Promise(() => {}));
 
     await act(async () => {
       root.render(<KnowledgeBaseView currentProject={project} />);
@@ -501,9 +587,9 @@ describe('KnowledgeBaseView reliability', () => {
 
   it('shows one table with the ask box: no ledger, no Browse toggle, no second set of filters', async () => {
     window.history.replaceState({}, '', window.location.pathname);
-    vi.spyOn(api, 'getKBs').mockResolvedValue([kbA, kbB]);
-    vi.spyOn(api, 'getKnowledgeOverview').mockResolvedValue(overview());
-    const listKnowledge = vi.spyOn(api, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    const listKnowledge = vi.spyOn(knowledgeApi, 'listKnowledge').mockImplementation(async (_scope, _filters, options = {}) => (
       options.cursor === 'page-2'
         ? { items: [browseSummary('f-2', 'Second page answer')], page: { limit: 100, has_more: false, next_cursor: null } }
         : { items: [browseSummary('f-1', 'First page answer')], page: { limit: 100, has_more: true, next_cursor: 'page-2' } }
@@ -521,9 +607,41 @@ describe('KnowledgeBaseView reliability', () => {
     expect(listKnowledge).toHaveBeenCalledWith({ project_id: project.id }, {}, { cursor: 'page-2', limit: 100 });
     expect(gridCell(container, 'First page answer')).toBeDefined();
     expect(gridCell(container, 'Second page answer')).toBeDefined();
-    expect(container.textContent).toContain('Ask the knowledge base');
+    expect(container.querySelector('#knowledge-home-search')).not.toBeNull();
+    // Filters stay folded away until asked for.
+    expect(container.querySelector('#knowledge-home-scope')).toBeNull();
     expect(container.textContent).not.toContain('Answer ledger');
     expect(container.textContent).not.toContain('Browse & filters');
     expect(container.textContent).not.toContain('Refine results');
+  });
+
+  it('opens an answer in a sheet over the table on a phone, and closes it with Escape', async () => {
+    wide = false;
+    vi.spyOn(knowledgeApi, 'getKBs').mockResolvedValue([kbA, kbB]);
+    vi.spyOn(knowledgeApi, 'getKnowledgeOverview').mockResolvedValue(overview());
+    vi.spyOn(knowledgeApi, 'listKnowledge').mockResolvedValue({
+      items: [browseSummary('summary-1', 'Fast stream fact')],
+      page: { limit: 24, has_more: false, next_cursor: null },
+    });
+    vi.spyOn(knowledgeApi, 'getKBFact').mockResolvedValue({ ...fact('summary-1', kbA.id, 'Fast stream fact'), content: 'The whole answer text.' });
+
+    await act(async () => {
+      root.render(<KnowledgeBaseView currentProject={project} />);
+      await Promise.resolve();
+    });
+    await settle();
+    await act(async () => gridCell(container, 'Fast stream fact')!.click());
+    await settle();
+
+    const sheet = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="knowledge-answer-detail-title"]');
+    expect(sheet).not.toBeNull();
+    expect(sheet!.textContent).toContain('The whole answer text.');
+    expect(container.querySelector('aside[aria-labelledby="knowledge-answer-detail-title"]')).toBeNull();
+
+    await act(async () => {
+      (document.activeElement ?? sheet!).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 });

@@ -1,77 +1,109 @@
 // File: src/web/theme.ts
-// Theme profiles and persistence for Muster UI Design Language
+// Theme preference: parsing, local caching and applying it to <html>.
+//
+// The account is the source of truth (app_user.preferences, via /auth/me), so
+// a choice follows the user to every browser. Two localStorage keys cache it:
+//  - muster_user_theme_<user_id>: that user's last known theme, used until
+//    /auth/me answers and to seed the account once for older local saves;
+//  - muster_theme_device: whatever this browser last applied. public/theme-boot.js
+//    reads it before first paint so a light-mode user gets no dark flash.
 
-export type ColorProfile = 'blue' | 'slate' | 'cyber' | 'amber' | 'emerald' | 'violet';
+import {
+  COLOR_PROFILE_IDS,
+  MODE_PREFERENCE_IDS,
+  THEME_STYLE_IDS,
+  type ColorProfile,
+  type ModePreference,
+  type ThemePreference,
+  type ThemeStyle,
+} from '../shared/theme-preference.js';
+
+export { COLOR_PROFILE_IDS, THEME_STYLE_IDS };
+export type { ColorProfile, ModePreference, ThemePreference, ThemeStyle };
+
+/** The mode actually rendered: 'system' resolves to one of these. */
 export type AppearanceMode = 'dark' | 'light';
-/** Surface family: neutral ramp plus elevation roles. Independent of mode and profile. */
-export type ThemeStyle = 'layered' | 'graphite' | 'paper' | 'glass';
-
-export interface ThemePreference {
-  profile: ColorProfile;
-  mode: AppearanceMode;
-  style: ThemeStyle;
-}
-
-/** Valid ids, for reading saved preferences. Names and descriptions live in
- * theme-options.ts, which only the picker loads. */
-export const THEME_STYLE_IDS: readonly ThemeStyle[] = ['layered', 'graphite', 'paper', 'glass'];
-export const COLOR_PROFILE_IDS: readonly ColorProfile[] = ['blue', 'slate', 'cyber', 'amber', 'emerald', 'violet'];
 
 export const DEFAULT_THEME: ThemePreference = { profile: 'blue', mode: 'dark', style: 'layered' };
 
-const STORAGE_KEY_PREFIX = 'muster_user_theme_';
+const USER_KEY_PREFIX = 'muster_user_theme_';
+/** Read by public/theme-boot.js — keep the name and shape in step with it. */
+export const DEVICE_THEME_KEY = 'muster_theme_device';
 
-export function loadThemeForUser(userId: string | null): ThemePreference {
-  if (!userId) return { ...DEFAULT_THEME };
-  try {
-    const raw = localStorage.getItem(`${STORAGE_KEY_PREFIX}${userId}`);
-    if (raw) {
-      // Older saves are `{ profile, mode }` with no style; they keep their
-      // profile and mode and pick up the default style.
-      const parsed = JSON.parse(raw) as Partial<ThemePreference>;
-      const profile = parsed.profile && COLOR_PROFILE_IDS.includes(parsed.profile)
-        ? parsed.profile
-        : DEFAULT_THEME.profile;
-      const mode: AppearanceMode = parsed.mode === 'light' ? 'light' : 'dark';
-      const style = parsed.style && THEME_STYLE_IDS.includes(parsed.style)
-        ? parsed.style
-        : DEFAULT_THEME.style;
-      return { profile, mode, style };
-    }
-  } catch {
-    // ignore
-  }
-  return { ...DEFAULT_THEME };
+/** A theme from storage or the API, or null if it isn't one. Missing parts take the default
+ * (older saves are `{ profile, mode }` with no style). */
+export function parseTheme(value: unknown): ThemePreference | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Partial<Record<keyof ThemePreference, unknown>>;
+  const profile = COLOR_PROFILE_IDS.includes(raw.profile as ColorProfile) ? raw.profile as ColorProfile : DEFAULT_THEME.profile;
+  const mode = MODE_PREFERENCE_IDS.includes(raw.mode as ModePreference) ? raw.mode as ModePreference : DEFAULT_THEME.mode;
+  const style = THEME_STYLE_IDS.includes(raw.style as ThemeStyle) ? raw.style as ThemeStyle : DEFAULT_THEME.style;
+  return { profile, mode, style };
 }
 
-export function saveThemeForUser(userId: string | null, theme: ThemePreference): void {
-  if (!userId) return;
+function readKey(key: string): ThemePreference | null {
   try {
-    localStorage.setItem(`${STORAGE_KEY_PREFIX}${userId}`, JSON.stringify(theme));
+    const raw = localStorage.getItem(key);
+    return raw ? parseTheme(JSON.parse(raw)) : null;
   } catch {
-    // ignore
+    return null;
   }
+}
+
+function writeKey(key: string, theme: ThemePreference): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(theme));
+  } catch {
+    // Storage full or blocked: the theme still applies for this page.
+  }
+}
+
+/** This user's cached theme in this browser, or null if they never saved one here. */
+export function loadCachedTheme(userId: string): ThemePreference | null {
+  return readKey(`${USER_KEY_PREFIX}${userId}`);
+}
+
+export function cacheTheme(userId: string, theme: ThemePreference): void {
+  writeKey(`${USER_KEY_PREFIX}${userId}`, theme);
+}
+
+/** What this browser last applied, whoever applied it. */
+export function loadDeviceTheme(): ThemePreference | null {
+  return readKey(DEVICE_THEME_KEY);
+}
+
+const DARK_QUERY = '(prefers-color-scheme: dark)';
+
+export function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return window.matchMedia(DARK_QUERY).matches;
+}
+
+/** Calls back whenever the OS switches between dark and light. Returns the unsubscribe. */
+export function watchSystemMode(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+  const query = window.matchMedia(DARK_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+export function resolveMode(mode: ModePreference): AppearanceMode {
+  if (mode === 'system') return systemPrefersDark() ? 'dark' : 'light';
+  return mode;
 }
 
 /**
- * Applies the given theme to the <html> element via data attributes.
- * Tailwind `darkMode: 'class'` handles the 'dark' class for dark/light tokens.
- * The data-profile attribute drives CSS custom properties for accent colors;
- * data-theme picks the neutral ramp and elevation roles (index.css THEMES).
+ * Applies the theme to <html> and remembers it for the next page load.
+ * Tailwind `darkMode: 'class'` reads the dark/light class; data-profile drives
+ * the accent custom properties and data-theme the neutral ramp and elevation
+ * roles (index.css THEMES).
  */
 export function applyTheme(theme: ThemePreference): void {
   const html = document.documentElement;
-
-  // Set dark/light class for Tailwind
-  if (theme.mode === 'dark') {
-    html.classList.add('dark');
-    html.classList.remove('light');
-  } else {
-    html.classList.remove('dark');
-    html.classList.add('light');
-  }
-
-  // Set profile and surface-style data attributes
+  const mode = resolveMode(theme.mode);
+  html.classList.toggle('dark', mode === 'dark');
+  html.classList.toggle('light', mode === 'light');
   html.setAttribute('data-profile', theme.profile);
   html.setAttribute('data-theme', theme.style);
+  writeKey(DEVICE_THEME_KEY, theme);
 }

@@ -10,6 +10,7 @@ import { KB_ENTITY_KINDS, KB_RELATION_FAMILIES } from '../shared/kb-taxonomy.js'
 import { KB_FACT_SOURCE_KINDS, KB_FACT_STATUSES } from '../shared/types.js';
 import { sanitizeSameOriginPath } from '../shared/url-security.js';
 import { cardCreateInputSchema } from '../shared/card-input-schema.js';
+import { COLOR_PROFILE_IDS, MODE_PREFERENCE_IDS, THEME_STYLE_IDS } from '../shared/theme-preference.js';
 
 const MAX_ID = 128;
 const MAX_NAME = 200;
@@ -486,6 +487,19 @@ export const authLocalSchema = strictObject({
   display_name: textSchema(80).optional(),
 }).refine(value => value.user_id !== undefined || value.display_name !== undefined, {
   message: 'user_id or display_name is required',
+});
+/** PATCH /auth/me — the signed-in user's own name and UI preferences. */
+export const authMeUpdateSchema = strictObject({
+  display_name: textSchema(80).optional(),
+  preferences: strictObject({
+    theme: strictObject({
+      profile: z.enum(COLOR_PROFILE_IDS),
+      mode: z.enum(MODE_PREFERENCE_IDS),
+      style: z.enum(THEME_STYLE_IDS),
+    }),
+  }).optional(),
+}).refine(value => value.display_name !== undefined || value.preferences !== undefined, {
+  message: 'display_name or preferences is required',
 });
 export const invitationCreateBodySchema = invitationCreateSchema;
 
