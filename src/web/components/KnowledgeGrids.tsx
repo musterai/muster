@@ -78,31 +78,34 @@ export function toEntityRow(entity: KBEntitySummary): EntityRow {
 }
 
 const FACT_COLUMNS: ColDef<FactRow>[] = [
+  // Sized to fit a 1024 px window without sideways scrolling.
   // The hidden Excerpt column keeps the body searchable and in the CSV.
-  { field: 'title', headerName: 'Answer', flex: 1, minWidth: 220, filter: 'text' },
-  { field: 'category', headerName: 'Category', width: 110, minWidth: 90, filter: 'set' },
-  { field: 'subject', headerName: 'Subject', width: 140, minWidth: 110, filter: 'text' },
-  { field: 'subject_kind', headerName: 'Subject kind', width: 110, minWidth: 90, filter: 'set' },
+  { field: 'title', headerName: 'Answer', flex: 1, minWidth: 200, filter: 'text' },
+  { field: 'category', headerName: 'Category', width: 100, minWidth: 90, filter: 'set' },
+  { field: 'subject', headerName: 'Subject', width: 120, minWidth: 100, filter: 'text' },
+  { field: 'subject_kind', headerName: 'Subject kind', width: 100, minWidth: 90, filter: 'set' },
   { field: 'subject_type', headerName: 'Subject type', width: 110, minWidth: 90, filter: 'set', hide: true },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 120, minWidth: 100, filter: 'set' },
-  { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 90, minWidth: 80 } as ColDef<FactRow>,
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 100, minWidth: 90 } as ColDef<FactRow>,
-  { field: 'sources', headerName: 'Sources', width: 80, minWidth: 70, dataType: 'number', align: 'right' },
-  { field: 'status', headerName: 'Status', width: 90, minWidth: 80, filter: 'set' },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 110, minWidth: 100, filter: 'set' },
+  { ...percentColumn<FactRow>(), field: 'confidence', headerName: 'Confidence', width: 86, minWidth: 80 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'confirmed_at', headerName: 'Confirmed', width: 96, minWidth: 90 } as ColDef<FactRow>,
+  { field: 'sources', headerName: 'Sources', width: 76, minWidth: 70, dataType: 'number', align: 'right' },
+  // Filled only for replaced answers ("Show replaced"); shown from the Columns menu.
+  { field: 'status', headerName: 'Status', width: 90, minWidth: 80, filter: 'set', hide: true },
   { field: 'recorded_by', headerName: 'Recorded by', width: 140, minWidth: 90, filter: 'text', hide: true },
-  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 100, minWidth: 90 } as ColDef<FactRow>,
+  { ...relativeTimeColumn<FactRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 100, minWidth: 90, hide: true } as ColDef<FactRow>,
   { field: 'excerpt', headerName: 'Excerpt', hide: true, searchable: true },
 ];
 
 const ENTITY_COLUMNS: ColDef<EntityRow>[] = [
+  // Sized to fit a 1024 px window without sideways scrolling.
   { field: 'name', headerName: 'Subject', flex: 1, minWidth: 180, filter: 'text' },
-  { field: 'kind', headerName: 'Kind', width: 110, minWidth: 90, filter: 'set' },
-  { field: 'type', headerName: 'Type', width: 130, minWidth: 90, filter: 'set' },
-  { field: 'identifier', headerName: 'Identifier', width: 200, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono' },
-  { field: 'knowledge_base', headerName: 'Knowledge base', width: 160, minWidth: 110, filter: 'set' },
-  { field: 'facts', headerName: 'Facts', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { field: 'links', headerName: 'Links', width: 90, minWidth: 70, dataType: 'number', align: 'right' },
-  { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 120, minWidth: 100 } as ColDef<EntityRow>,
+  { field: 'kind', headerName: 'Kind', width: 100, minWidth: 90, filter: 'set' },
+  { field: 'type', headerName: 'Type', width: 120, minWidth: 90, filter: 'set' },
+  { field: 'identifier', headerName: 'Identifier', width: 140, minWidth: 110, filter: 'text', cellClass: 'muster-grid-mono' },
+  { field: 'knowledge_base', headerName: 'Knowledge base', width: 110, minWidth: 100, filter: 'set' },
+  { field: 'facts', headerName: 'Facts', width: 70, minWidth: 64, dataType: 'number', align: 'right' },
+  { field: 'links', headerName: 'Links', width: 70, minWidth: 64, dataType: 'number', align: 'right' },
+  { ...relativeTimeColumn<EntityRow>({ style: 'short' }), field: 'updated_at', headerName: 'Updated', width: 100, minWidth: 90 } as ColDef<EntityRow>,
 ];
 
 const FACT_SORT = [{ colId: 'updated_at', sort: 'desc' as const }];
