@@ -863,6 +863,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({
           columns={columns}
           displayColumns={displayColumns}
           columnRoleMap={columnRoleMap}
+          cardDateSortOrder={cardDateSortOrder}
           focusedColumnIdx={focusedColumnIdx}
           focusedCardId={focusedCardId}
           copiedKeyCardId={copiedKeyCardId}
