@@ -60,9 +60,10 @@ describe('SwimlaneView', () => {
     container.remove();
   });
 
-  const render = (cards: Card[]) => act(async () => root.render(
+  const render = (cards: Card[], cardDateSortOrder: 'newest' | 'oldest' = 'newest') => act(async () => root.render(
     <SwimlaneView
       cards={cards} columns={columns} displayColumns={columns} columnRoleMap={{ todo: 'ready', done: 'terminal' }}
+      cardDateSortOrder={cardDateSortOrder}
       focusedColumnIdx={0} focusedCardId={null} copiedKeyCardId={null} showBoardName={false}
       onDragEnd={vi.fn()} onOpenNewCardForm={vi.fn()} onFocusCard={vi.fn()} onOpenCard={vi.fn()}
       onCopyKey={vi.fn()} onDeleteCard={vi.fn()} onMoveCard={vi.fn()} onHoverEpicId={vi.fn()}
@@ -102,5 +103,26 @@ describe('SwimlaneView', () => {
     await act(async () => button('Show fewer')!.click());
     expect(shownCards()).toBe(1 + SWIMLANE_DONE_PAGE_SIZE);
     expect(button('Show fewer')).toBeUndefined();
+  });
+
+  it('shows the most recently finished cards on the first page of a Done lane', async () => {
+    // Positions run opposite to update times, as on a real board where old
+    // cards keep low ranks and newly finished cards get the latest updated_at.
+    const doneCards = Array.from({ length: SWIMLANE_DONE_PAGE_SIZE + 2 }, (_, i) => card({
+      column_id: 'done', title: `Done ${i}`, updated_at: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
+    }));
+    const epic = card({ is_epic: 1 });
+    const keysShown = () => Array.from(container.querySelectorAll('[aria-label^="Open MUS-"]'))
+      .map((node) => node.getAttribute('aria-label')!.split(':')[0].replace('Open ', ''));
+    const newest = doneCards[doneCards.length - 1].key;
+    const oldest = doneCards[0].key;
+
+    await render([epic, card({ parent_epic_id: epic.id }), ...doneCards]);
+    expect(keysShown()).toContain(newest);
+    expect(keysShown()).not.toContain(oldest);
+
+    await render([epic, card({ parent_epic_id: epic.id }), ...doneCards], 'oldest');
+    expect(keysShown()).toContain(oldest);
+    expect(keysShown()).not.toContain(newest);
   });
 });

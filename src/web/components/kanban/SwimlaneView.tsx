@@ -1,14 +1,16 @@
 // File: src/web/components/kanban/SwimlaneView.tsx
 //
 // The board grouped by epic: a lane per open epic, then the cards without an
-// epic, then the finished epics folded into one group at the bottom. Each
-// Done lane shows its newest cards first and pages with "Show more".
+// epic, then the finished epics folded into one group at the bottom. Lanes
+// sort like the column view (by last update, per the board's sort button), so
+// a Done lane's first page holds the most recently finished cards.
 import React, { useMemo, useState } from 'react';
 import { DragDropContext, DropResult } from '@hello-pangea/dnd';
 import { CheckCircle2, ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import type { Card, Column, ColumnWorkflowRole } from '../../types.js';
 import { KanbanColumn } from './KanbanColumn.js';
 import { cardMatchesDisplayColumn } from '../../kanban-view.js';
+import { CardDateSortOrder, sortCardsByUpdatedAt } from '../../kanban.js';
 import { EpicLane, groupSwimlanes, SWIMLANE_DONE_PAGE_SIZE, visibleLaneCards } from '../../swimlanes.js';
 
 type ColumnProps = React.ComponentProps<typeof KanbanColumn>;
@@ -18,6 +20,7 @@ export interface SwimlaneViewProps {
   columns: Column[];
   displayColumns: Column[];
   columnRoleMap: Record<string, ColumnWorkflowRole | null | undefined>;
+  cardDateSortOrder: CardDateSortOrder;
   focusedColumnIdx: number;
   focusedCardId: string | null;
   copiedKeyCardId: string | null;
@@ -33,7 +36,7 @@ export interface SwimlaneViewProps {
 }
 
 export const SwimlaneView: React.FC<SwimlaneViewProps> = (props) => {
-  const { cards, columns, displayColumns, columnRoleMap, onDragEnd, onOpenCard } = props;
+  const { cards, columns, displayColumns, columnRoleMap, cardDateSortOrder, onDragEnd, onOpenCard } = props;
   // Lanes the user opened or closed; others follow their default (open epics
   // open, finished epics closed).
   const [collapsedEpics, setCollapsedEpics] = useState<Record<string, boolean>>({});
@@ -62,7 +65,10 @@ export const SwimlaneView: React.FC<SwimlaneViewProps> = (props) => {
         const droppableId = `${column.id}:::${laneId}`;
         const isTerminal = column.workflow_role === 'terminal';
         const limit = doneLimits[droppableId] ?? SWIMLANE_DONE_PAGE_SIZE;
-        const columnCards = laneCards.filter((card) => cardMatchesDisplayColumn(card, column, columnRoleMap));
+        const columnCards = sortCardsByUpdatedAt(
+          laneCards.filter((card) => cardMatchesDisplayColumn(card, column, columnRoleMap)),
+          cardDateSortOrder,
+        );
         return (
           <KanbanColumn
             key={droppableId}
