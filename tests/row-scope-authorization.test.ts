@@ -263,6 +263,28 @@ describe('MUS-61: transport-neutral card and agent row scope', () => {
     expect(await movedEvents()).toHaveLength(beforeEvents.length + 1);
   });
 
+  it('assigns, lists and unassigns a person as well as an agent, within the workspace', async () => {
+    currentAuth = adminAuth();
+    for (const id of [userA, userOther, agentOther]) {
+      const assigned = await rest('POST', '/cards/card-unassigned/assignees', { agent_id: id });
+      expect(assigned.status).toBe(200);
+      expect((await assigned.json()).assignees.map((a: { id: string }) => a.id)).toContain(id);
+      const listed = await cardService.listPage({ assignee_id: id }, {}, currentAuth);
+      expect(listed.items.map((card) => card.id)).toContain('card-unassigned');
+      expect((await rest('DELETE', `/cards/card-unassigned/assignees/${id}`)).status).toBe(200);
+    }
+    expect((await cardService.getById('card-unassigned', db, currentAuth)).assignees).toEqual([]);
+
+    // Someone from another workspace, or nobody at all, is still not found.
+    for (const id of [userB, agentB, 'no-such-principal']) {
+      expect((await rest('POST', '/cards/card-unassigned/assignees', { agent_id: id })).status).toBe(404);
+    }
+    // Without card.assign_others a person may take a card, not hand it to others.
+    currentAuth = juniorAuth();
+    await cardService.assign('card-unassigned', userA, userA, currentAuth);
+    await expect(cardService.assign('card-unassigned', userOther, userA, currentAuth)).rejects.toBeInstanceOf(PermissionDeniedError);
+  });
+
   it('treats claim IDs as selectors in REST and MCP and never claims as another operator', async () => {
     currentAuth = juniorAuth();
     await expect(cardService.claim('card-unassigned', agentOther, 600, userA, { auth: currentAuth }))

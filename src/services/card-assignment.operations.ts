@@ -7,7 +7,7 @@ import type {
   CardOperationOptions,
   ClaimRefusal,
 } from '../shared/types.js';
-import { assertAgentSelectorScope } from './agent-scope.authorization.js';
+import { assertAgentSelectorScope, assertAssigneeSelectorScope } from './agent-scope.authorization.js';
 import type { CardAccessPolicy } from './card-access.policy.js';
 import { assertDesignApproved } from './card-agent-rules.js';
 import type { CardLanePolicy } from './card-lane.policy.js';
@@ -48,9 +48,9 @@ export class CardAssignmentOperations {
       const cardId = config.auth.mode === 'enforced'
         ? await this.accessPolicy.assertCardWorkspaceScope(idOrKey, auth, tx)
         : await resolveCardId(tx, idOrKey);
-      await assertResourcesWorkspace(tx, auth, [['card', cardId], ['agent', agentId]]);
-      await assertResourcesShareWorkspace(tx, [['card', cardId], ['agent', agentId]]);
-      await assertAgentSelectorScope(tx, agentId, auth, 'card.assign_others');
+      await assertResourcesWorkspace(tx, auth, [['card', cardId], ['principal', agentId]]);
+      await assertResourcesShareWorkspace(tx, [['card', cardId], ['principal', agentId]]);
+      await assertAssigneeSelectorScope(tx, agentId, auth, 'card.assign_others');
       const result = await tx.execute(
         'INSERT OR IGNORE INTO card_assignee (card_id, principal_id) VALUES (?, ?)',
         [cardId, agentId],
@@ -82,9 +82,9 @@ export class CardAssignmentOperations {
       const cardId = config.auth.mode === 'enforced'
         ? await this.accessPolicy.assertCardWorkspaceScope(idOrKey, auth, tx)
         : await resolveCardId(tx, idOrKey);
-      await assertResourcesWorkspace(tx, auth, [['card', cardId], ['agent', agentId]]);
-      await assertResourcesShareWorkspace(tx, [['card', cardId], ['agent', agentId]]);
-      await assertAgentSelectorScope(tx, agentId, auth, 'card.assign_others');
+      await assertResourcesWorkspace(tx, auth, [['card', cardId], ['principal', agentId]]);
+      await assertResourcesShareWorkspace(tx, [['card', cardId], ['principal', agentId]]);
+      await assertAssigneeSelectorScope(tx, agentId, auth, 'card.assign_others');
       const result = await tx.execute(
         'DELETE FROM card_assignee WHERE card_id = ? AND principal_id = ?',
         [cardId, agentId],
