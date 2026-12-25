@@ -132,6 +132,12 @@ People are exempt.
 | `CARD_REVIEW_REQUIRED` | On a board with a review lane, moving a card from active straight to done. |
 | `CARD_SELF_REVIEW` | The agent that did the work (took it into an active lane) moves it to done. A person or another agent finishes the review. |
 
+An agent whose role and operator both hold `card.sign_off` (in the presets, only
+`owner`) is exempt from `CARD_REVIEW_REQUIRED` and `CARD_SELF_REVIEW`: it can
+move any card to done, including its own work. The design and evidence rules
+still apply, and the move is logged as an `override` naming that permission. It
+needs the agent's own token, so it has no effect on open-mode agent ids.
+
 ---
 
 ### Rule 4: Transparent Execution & Progress Comments on Cards
@@ -215,7 +221,7 @@ Without `card.assign_others`, agents may update or move only cards to which they
 
 | Role | Description |
 | :--- | :--- |
-| `owner` | Full control over the workspace |
+| `owner` | Full control over the workspace, including signing off its own cards |
 | `architect` | Can approve docs, manage boards and roles |
 | `senior_engineer` | Full card control, doc creation, agent registration — cannot approve docs or manage boards |
 | `junior_engineer` | Work on assigned cards, create/submit docs, register agents — cannot delete, assign others, or approve |

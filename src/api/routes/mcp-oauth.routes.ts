@@ -219,7 +219,7 @@ export function createMcpOAuthRouter(
         agents: (agentPage?.items || []).map(a => ({ id: a.id, name: a.name, role_id: a.role_id })),
         // Only roles the approver may confer (consent refuses the rest), so
         // the consent screen's default choice is always one that works.
-        roles: (rolePage?.items || []).filter(r => canGrant(auth, r.permissions)).map(r => ({ id: r.id, name: r.name })),
+        roles: (rolePage?.items || []).filter(r => canGrant(auth, r.permissions)).map(r => ({ id: r.id, key: r.key, name: r.name, description: r.description, permissions: r.permissions })),
         // A mixed final-agent/first-role page has already consumed role rows;
         // retain that nested role keyset when changing the outer phase.
         page: { limit, has_more: hasMore, next_cursor: hasMore ? encodeCursor(scope, [nextPhase, nextNested]) : null },

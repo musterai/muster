@@ -54,6 +54,7 @@ const BoardWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion 
 
 const AgentWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion }) => {
   const { data, actions } = useAgentWorkspace();
+  const { currentUser, authMode } = useAdminWorkspace();
   return <LazyBoundary label="Agents" resetKey="agents">
     <LazyViewRegion label="Agents" focusVersion={focusVersion}>
       <AgentGrid
@@ -61,6 +62,8 @@ const AgentWorkspaceView = React.memo<{ focusVersion: number }>(({ focusVersion 
         users={data.users}
         cards={data.cards}
         workspaceId={data.workspaceId}
+        currentUserId={currentUser?.id ?? null}
+        authMode={authMode}
         onHeartbeat={actions.heartbeat}
         onUnregisterAgent={actions.unregister}
         onOpenRegisterAgent={actions.requestRegister}

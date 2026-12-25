@@ -140,6 +140,44 @@ describe('agent lane rules', () => {
     expect((await card(quick)).column_id).toBe(lanes.terminal);
   });
 
+  it('lets an agent with card.sign_off finish its own work, and records it', async () => {
+    const as = (id: string, permissions: string[]): AuthContext => ({
+      principal: { kind: 'agent', id }, workspace_id: 'ws', is_workspace_member: true,
+      permissions, is_operator_override: false, role_name: null,
+    });
+    const work = ['card.move', 'card.update', 'card.claim', 'card.assign_self', 'card.assign_others', 'comment.create'];
+    const move = (id: string, lane: string, auth: AuthContext) =>
+      services.cardService.move(id, { target_column_id: lane }, auth.principal!.id, { auth });
+    const boss = as(A, [...work, 'card.sign_off']);
+
+    const direct = await newCard('Straight to done');
+    await move(direct, lanes.active, boss);
+    await move(direct, lanes.terminal, boss);
+    expect((await card(direct)).column_id).toBe(lanes.terminal);
+    const events = await db.query<{ payload: string }>(
+      "SELECT payload FROM event WHERE entity_id = ? AND action = 'override'", [direct]);
+    expect(events.map((e) => JSON.parse(e.payload).rules)).toEqual([
+      [expect.objectContaining({ rule: 'review_required', authority: 'card.sign_off' })],
+    ]);
+
+    const reviewed = await newCard('Through review');
+    await move(reviewed, lanes.active, boss);
+    // Evidence is still asked for.
+    await expect(move(reviewed, lanes.review, boss)).rejects.toMatchObject({ code: 'CARD_REVIEW_INCOMPLETE' });
+    await services.commentService.create({ card_id: reviewed, author_id: A, content: 'Checked.' });
+    await move(reviewed, lanes.review, boss);
+    await expect(move(reviewed, lanes.terminal, as(A, work))).rejects.toMatchObject({ code: 'CARD_SELF_REVIEW' });
+    await move(reviewed, lanes.terminal, boss);
+    expect((await card(reviewed)).column_id).toBe(lanes.terminal);
+
+    // An unapproved design still holds the card.
+    const designed = await newCard('Has a draft design');
+    await move(designed, lanes.active, boss);
+    const doc = await services.documentService.create({ project_id: projectId, title: 'Draft', content: 'x' });
+    await services.cardService.linkDocument(designed, doc.id);
+    await expect(move(designed, lanes.terminal, boss)).rejects.toMatchObject({ code: 'CARD_DESIGN_PENDING' });
+  });
+
   it('keeps a card waiting while its design is not approved', async () => {
     const id = await newCard('Rework the importer');
     let docId = '';

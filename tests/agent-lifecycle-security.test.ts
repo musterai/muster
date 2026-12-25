@@ -279,6 +279,19 @@ describe('MUS-57: fail-closed agent lifecycle and atomic offboarding', () => {
     expect(await roleService.getEffectivePermissions(agentId, workspaceId)).toEqual([]);
   });
 
+  it('keeps credentials when an update does not change the operator or role', async () => {
+    const { agentToken } = await seedCredentials();
+    const role = await roleService.getByKey(workspaceId, 'junior_engineer');
+    // No administrator authority: re-sending the current values is no change.
+    await agentService.update(agentId, {
+      name: 'Renamed', status: 'idle', operator_user_id: memberId, role_id: role!.id,
+    }, { workspaceId });
+    expect(await tokenService.verify(agentToken.token)).not.toBeNull();
+
+    await agentService.update(agentId, { operator_user_id: ownerId }, { workspaceId, allowIdentityChanges: true });
+    expect(await tokenService.verify(agentToken.token)).toBeNull();
+  });
+
   it('prevents authenticated agents from re-binding or creating another agent identity', async () => {
     const role = await roleService.getByKey(workspaceId, 'junior_engineer');
     const otherAgentId = 'other-lifecycle-agent';

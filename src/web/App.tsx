@@ -959,6 +959,10 @@ export const App: React.FC = () => {
       {showRegisterAgentModal && (
         <LazyBoundary label="Register Agent dialog" resetKey="register-agent" variant="dialog" onCancel={() => setShowRegisterAgentModal(false)}>
           <NewAgentModal
+            workspaceId={workspaceId}
+            users={users}
+            currentUserId={currentUser?.id ?? null}
+            authMode={authMode}
             onClose={() => setShowRegisterAgentModal(false)}
             onSuccess={loadProjectData}
           />

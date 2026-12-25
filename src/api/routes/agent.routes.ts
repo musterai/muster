@@ -99,7 +99,8 @@ export function createAgentRouter(
       const auth = getAuth(req);
       const agent = await agentService.update(req.params.id, req.body, {
         workspaceId: auth?.workspace_id || undefined,
-        allowIdentityChanges: auth?.permissions.includes('workspace.admin') || false,
+        // Open mode grants everything but carries an empty permission list.
+        allowIdentityChanges: config.auth.mode === 'open' || auth?.permissions.includes('workspace.admin') || false,
         auth,
       });
       res.json(agent);

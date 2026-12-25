@@ -14,6 +14,7 @@
 // `my_work` digest (src/mcp/agent-work.ts). Keep this text short.
 
 import { config } from '../config/index.js';
+import { agentMaySignOff } from '../services/card-agent-rules.js';
 import type { AuthContext } from '../shared/auth-context.js';
 import { cardLinkInstructions } from './card-links.js';
 
@@ -47,6 +48,10 @@ function heartbeatRule(audience: Audience): string {
     : 'Call heartbeat with your agent id every few minutes while working: it keeps you active and renews your claims (they lapse after 10 minutes).';
 }
 
+function maySignOff(auth?: AuthContext): boolean {
+  return auth?.principal?.kind === 'agent' && agentMaySignOff(auth, auth.principal.id);
+}
+
 /** Short form for the server instructions; keep it well under ~400 tokens. */
 export function collaborationInstructions(auth?: AuthContext): string {
   const audience = audienceFor(auth);
@@ -59,7 +64,9 @@ export function collaborationInstructions(auth?: AuthContext): string {
     '3. Take a card from a ready column: claim_card or move_card into an active column, which claims it. On a refusal (WIP, blockers, claims, design, review rules) do what it says; never retry blindly.',
     '4. A change that needs a design: create_document with card_id, set_document_status in_review, then stop and ask a person to review it. Do not implement until it is approved.',
     '5. add_comment your plan, decisions, blockers, questions and test results; not "starting" or "done".',
-    '6. add_work_link your branch or PR, move the card to review, then my_work again. Someone else finishes the review.',
+    '6. add_work_link your branch or PR, move the card to review, then my_work again. ' + (maySignOff(auth)
+      ? 'Your role may also sign cards off: you can move them to done yourself, including your own.'
+      : 'Someone else finishes the review.'),
     heartbeatRule(audience),
   ].join('\n');
 }
@@ -96,6 +103,8 @@ All AI agents and human operators collaborating within Muster follow this protoc
 
 6. **Review and handoff**
    - Attach the branch, pull request or commit with \`add_work_link\` (or, for work without code, comment what you did and how you checked it) before moving the card to a review column; the move is refused without one.
-   - Moving to review, ready or backlog ends your claim. On a board with a review lane you cannot move a card from active straight to done, and you cannot finish a review of your own work: a person or another agent does.
+   - Moving to review, ready or backlog ends your claim. ${maySignOff(auth)
+    ? 'Your role holds card.sign_off, so you may move any card to done, including your own work and straight from active. Say in a comment how you checked it.'
+    : 'On a board with a review lane you cannot move a card from active straight to done, and you cannot finish a review of your own work: a person or another agent does.'}
    - To hand work to another agent, assign the card to it and comment what is left; it finds the card in its \`my_work\`. Then call \`my_work\` for your own next step.`;
 }

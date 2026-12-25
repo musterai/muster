@@ -1,18 +1,43 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, UserPlus, AlertCircle } from 'lucide-react';
 import { api } from '../../api.js';
+import type { AuthMe, Role, User } from '../../types.js';
 import { AccessibleDialog } from '../AccessibleDialog.js';
+import { AgentRoleField } from '../agents/AgentRoleField.js';
+import { DEFAULT_AGENT_ROLE_KEY, holdsPermissions, viewerPermissions } from '../agents/agent-roles.js';
 
 interface NewAgentModalProps {
+  workspaceId: string | null;
+  users: User[];
+  currentUserId: string | null;
+  authMode: AuthMe['auth_mode'] | null;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export const NewAgentModal: React.FC<NewAgentModalProps> = ({ onClose, onSuccess }) => {
+export const NewAgentModal: React.FC<NewAgentModalProps> = ({ workspaceId, users, currentUserId, authMode, onClose, onSuccess }) => {
   const [name, setName] = useState('');
   const [capabilities, setCapabilities] = useState('');
+  const [roles, setRoles] = useState<Role[]>([]);
+  // Undefined until the person picks one, so the default can follow the roles in.
+  const [chosenRoleId, setChosenRoleId] = useState<string>();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!workspaceId) return;
+    api.getRoles(workspaceId).then(setRoles).catch((err) => {
+      console.error('Failed to load roles:', err);
+      setError('Roles could not be loaded, so this agent would be registered without one.');
+    });
+  }, [workspaceId]);
+
+  // Only roles the signed-in person could grant; the server refuses the rest.
+  const grantableRoles = useMemo(() => {
+    const held = viewerPermissions(users, roles, currentUserId, authMode);
+    return roles.filter((role) => holdsPermissions(held, role.permissions));
+  }, [users, roles, currentUserId, authMode]);
+  const roleId = chosenRoleId ?? grantableRoles.find((role) => role.key === DEFAULT_AGENT_ROLE_KEY)?.id ?? '';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,6 +49,7 @@ export const NewAgentModal: React.FC<NewAgentModalProps> = ({ onClose, onSuccess
       await api.registerAgent({
         name: name.trim(),
         capabilities: capabilities.trim() || undefined,
+        role_id: roleId || undefined,
       });
       onSuccess();
       onClose();
@@ -84,6 +110,18 @@ export const NewAgentModal: React.FC<NewAgentModalProps> = ({ onClose, onSuccess
             />
           </div>
 
+          {workspaceId && (
+            <AgentRoleField
+              id="new-agent-role"
+              roles={grantableRoles}
+              value={roleId}
+              onChange={setChosenRoleId}
+              allowNone
+              labelClassName="muster-label"
+              enforced={authMode !== 'open'}
+            />
+          )}
+
           <div className="pt-3 flex justify-end space-x-2">
             <button
               type="button"
@@ -97,7 +135,7 @@ export const NewAgentModal: React.FC<NewAgentModalProps> = ({ onClose, onSuccess
               disabled={isSubmitting}
               className="muster-btn muster-btn-primary"
             >
-              {isSubmitting ? 'Adding...' : 'Add User'}
+              {isSubmitting ? 'Registering…' : 'Register agent'}
             </button>
           </div>
         </form>

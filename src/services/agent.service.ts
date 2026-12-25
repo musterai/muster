@@ -261,7 +261,11 @@ export class AgentService {
       const existing = await this.getById(id, tx, options.auth);
       if (!existing) throw new Error(`Agent with ID ${id} not found`);
 
-      const changesIdentity = data.operator_user_id !== undefined || data.role_id !== undefined;
+      // Only a different value is an identity change: a form that sends back
+      // the operator it was opened with must not cost the agent its tokens.
+      const changesIdentity =
+        (data.operator_user_id !== undefined && (data.operator_user_id ?? null) !== (existing.operator_user_id ?? null))
+        || (data.role_id !== undefined && (data.role_id ?? null) !== (existing.role_id ?? null));
       if (changesIdentity && !options.allowIdentityChanges) {
         throw new ValidationError('Changing an agent owner or role requires workspace administrator authority');
       }
@@ -304,8 +308,9 @@ export class AgentService {
         [name, capabilitiesStr, status, operator_user_id, role_id, id],
       );
 
-      const credentialsMustRotate = changesIdentity || status !== existing.status;
-      if (credentialsMustRotate) {
+      // Status is presence telemetry, not authority (see the auth middleware),
+      // so changing it leaves the credentials alone.
+      if (changesIdentity) {
         const now = new Date().toISOString();
         await tx.execute(
           'UPDATE api_token SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL',

@@ -276,7 +276,7 @@ export const api = {
 
   // Agents & Settings
   getAgents: () => fetchAllPages<Agent>(`/agents`),
-  registerAgent: (data: { name: string; capabilities?: string }) =>
+  registerAgent: (data: { name: string; capabilities?: string; role_id?: string }) =>
     fetchJSON<Agent>(`/agents`, { method: 'POST', body: JSON.stringify(data) }),
   updateAgent: (id: string, data: { name?: string; capabilities?: string; status?: string; operator_user_id?: string | null; role_id?: string | null }) =>
     fetchJSON<Agent>(`/agents/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
