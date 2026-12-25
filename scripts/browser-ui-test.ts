@@ -644,7 +644,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
 
     await page.fill('input[placeholder*="my-agent"]', 'Browser-Testing-Bot');
     await page.fill('input[placeholder*="code, testing"]', 'testing');
-    await page.click('button[type="submit"]:has-text("Add User")');
+    await page.click('button[type="submit"]:has-text("Register agent")');
     await page.getByRole('gridcell').filter({ hasText: 'Browser-Testing-Bot' }).first().waitFor();
     console.log('  ✓ New agent "Browser-Testing-Bot" registered and displayed in grid.');
 
@@ -705,7 +705,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
       ['src/web/components/KnowledgeBase.tsx', 6],
       ['src/web/components/admin/RolesPanel.tsx', 1],
       ['src/web/components/admin/InvitationsPanel.tsx', 1],
-      ['src/web/components/AgentGrid.tsx', 1],
+      ['src/web/components/agents/EditAgentDialog.tsx', 1],
     ] as const;
     for (const [relativePath, expectedDialogs] of overlayInventory) {
       const source = fs.readFileSync(path.join(process.cwd(), relativePath), 'utf8');
@@ -721,8 +721,12 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.getByTitle('Edit Agent Attributes').first().click();
     const editAgentDialog = await assertAccessibleDialog(page, 'Edit Agent Attributes');
     await assertNoSeriousAxeViolations(page, 'agent edit dialog');
-    await page.keyboard.press('Escape');
+    await editAgentDialog.getByText('roles are saved but not enforced').waitFor();
+    // Saving used to fail silently in open mode: the dialog sent the operator too.
+    await editAgentDialog.getByLabel('Agent Name').fill('Renamed-Browser-Bot');
+    await editAgentDialog.getByRole('button', { name: 'Save Agent Attributes' }).click();
     await editAgentDialog.waitFor({ state: 'detached' });
+    await page.getByRole('gridcell').filter({ hasText: 'Renamed-Browser-Bot' }).first().waitFor();
 
     await page.locator('header button[title*="Account"]').click();
     const accountDialog = await assertAccessibleDialog(page, /Operator|Browser UI Tester/);

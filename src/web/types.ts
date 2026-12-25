@@ -288,7 +288,7 @@ export interface McpAuthorizeDetails {
   client_name: string;
   resource: string;
   agents: { id: string; name: string; role_id: string | null }[];
-  roles: { id: string; name: string }[];
+  roles: Pick<Role, 'id' | 'key' | 'name' | 'description' | 'permissions'>[];
   page: Page<unknown>['page'];
 }
 

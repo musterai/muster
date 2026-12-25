@@ -88,6 +88,25 @@ describe('POST /agents with a role', () => {
     expect((await post('/agents', { name: 'unknown', role_key: 'no_such_role' })).status).toBe(400);
   });
 
+  it('lets a non-admin rename an agent but not change its role, and open mode change both', async () => {
+    const put = (id: string, body: unknown) => fetch(`${baseUrl}/agents/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const agent = await (await post('/agents', { name: 'mine', role_key: 'junior_engineer' })).json();
+    expect((await put(agent.id, { name: 'still mine', operator_user_id: userId })).status).toBe(200);
+    const refused = await put(agent.id, { role_id: null });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toContain('administrator');
+
+    (config.auth as any).mode = 'open';
+    expect((await put(agent.id, { role_id: null })).status).toBe(200);
+    // Only the real change is on the audit trail, not the rename or the refusal.
+    const records = await db.query<{ action: string; actor_id: string; payload: string }>(
+      "SELECT action, actor_id, payload FROM audit_log WHERE target_id = ?", [agent.id]);
+    expect(records.map((r) => ({ ...r, payload: JSON.parse(r.payload) }))).toEqual([{
+      action: 'agent.role_change', actor_id: userId,
+      payload: expect.objectContaining({ role_id: null, role_name: null, previous_role_id: juniorRoleId, previous_role_name: 'Junior Engineer' }),
+    }]);
+  });
+
   it('sets a role on a role-less agent but never changes an existing one', async () => {
     const bare = await (await post('/agents', { name: 'bare' })).json();
     expect(bare.role_id).toBeNull();

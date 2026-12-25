@@ -99,6 +99,8 @@ export type AuditActionTone = 'success' | 'info' | 'warning' | 'danger';
  * a tone from their verb (see auditActionTone).
  */
 export const AUDIT_ACTION_TONES: Record<string, AuditActionTone> = {
+  'agent.operator_change': 'warning',
+  'agent.role_change': 'warning',
   'agent.unregister': 'danger',
   'column.workflow_role_created': 'success',
   'column.workflow_role_changed': 'warning',

@@ -69,3 +69,29 @@ export async function assertAgentSelectorScope(
 
   throw new PermissionDeniedError(bypassPermission, activeAuth.role_name);
 }
+
+/**
+ * Transport-neutral authorization for a card assignee selector, which may
+ * identify either a human workspace member or a registered workspace agent.
+ */
+export async function assertAssigneeSelectorScope(
+  adapter: DatabaseAdapter,
+  principalId: string,
+  auth: AuthContext | undefined,
+  bypassPermission = 'card.assign_others',
+): Promise<void> {
+  if (config.auth.mode === 'open') return;
+  const activeAuth = await assertActiveWorkspacePrincipal(adapter, auth);
+
+  const memberRows = await adapter.query<{ user_id: string }>(
+    'SELECT user_id FROM workspace_member WHERE workspace_id = ? AND user_id = ?',
+    [activeAuth.workspace_id, principalId],
+  );
+  if (memberRows.length > 0) {
+    if (activeAuth.permissions.includes(bypassPermission)) return;
+    if (activeAuth.principal.kind === 'user' && principalId === activeAuth.principal.id) return;
+    throw new PermissionDeniedError(bypassPermission, activeAuth.role_name);
+  }
+
+  await assertAgentSelectorScope(adapter, principalId, activeAuth, bypassPermission);
+}

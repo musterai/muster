@@ -11,7 +11,9 @@
 //    the mover since its claim.
 //  * Review cannot be skipped or done by the author: on a board with a review
 //    lane an agent cannot move a card from active straight to terminal, and
-//    the agent that did the work cannot move it to terminal at all.
+//    the agent that did the work cannot move it to terminal at all. An agent
+//    whose effective permissions include card.sign_off is exempt; the move is
+//    recorded like an override, naming that permission.
 //
 // A board owner can switch these off per board (board.agent_rules = 0).
 
@@ -20,7 +22,11 @@ import { config } from '../config/index.js';
 import { cardWebUrl } from '../shared/card-url.js';
 import { CardRuleError } from '../shared/errors.js';
 import type { Card, CardOperationOptions } from '../shared/types.js';
+import type { AuthContext } from '../shared/auth-context.js';
+import type { Permission } from '../shared/permissions.js';
 import type { ColumnWorkflowRole } from '../shared/workflow-lane.js';
+
+const SIGN_OFF: Permission = 'card.sign_off';
 
 export interface PendingDocument {
   id: string;
@@ -72,6 +78,16 @@ function refuseOrOverride(
 ): Record<string, unknown> {
   if (!options.operatorOverride) throw new CardRuleError(code, message, details);
   return details;
+}
+
+/**
+ * Whether the acting agent's own credential lets it finish any review. Open
+ * mode's self-asserted agent ids carry no credential, so they never qualify.
+ */
+export function agentMaySignOff(auth: AuthContext | undefined, agentId: string): boolean {
+  return auth?.principal?.kind === 'agent'
+    && auth.principal.id === agentId
+    && auth.permissions.includes(SIGN_OFF);
 }
 
 export async function assertDesignApproved(
@@ -143,16 +159,17 @@ export async function assertAgentMoveRules(
   }
 
   if (targetRole === 'terminal' && rules.hasReviewLane) {
+    const signOff = agentMaySignOff(options.auth, actor.id);
+    const refuseUnlessSignOff = (code: string, message: string, details: Record<string, unknown>) =>
+      signOff ? { ...details, authority: SIGN_OFF } : refuseOrOverride(options, code, message, details);
     if (sourceRole === 'active') {
-      overrides.push(refuseOrOverride(
-        options,
+      overrides.push(refuseUnlessSignOff(
         'CARD_REVIEW_REQUIRED',
         'This board has a review lane: move the card there for review instead of finishing it yourself.',
         { rule: 'review_required', operation: 'move' },
       ));
     } else if (card.worked_by && card.worked_by === actor.id) {
-      overrides.push(refuseOrOverride(
-        options,
+      overrides.push(refuseUnlessSignOff(
         'CARD_SELF_REVIEW',
         'You did the work on this card, so you cannot also accept it. A person or another agent finishes the review.',
         { rule: 'self_review', operation: 'move', worked_by: card.worked_by },

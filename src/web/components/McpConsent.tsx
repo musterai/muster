@@ -12,6 +12,8 @@ import React, { useEffect, useState } from 'react';
 import { api, ApiError } from '../api.js';
 import { AuthMe, McpAuthorizeDetails } from '../types.js';
 import { ShieldAlert, Bot, Loader2 } from 'lucide-react';
+import { AgentRoleField } from './agents/AgentRoleField.js';
+import { DEFAULT_AGENT_ROLE_KEY } from './agents/agent-roles.js';
 import { consentRequestParams } from '../mcp-oauth-view.js';
 
 function currentQueryString(): string {
@@ -47,7 +49,8 @@ export const McpConsent: React.FC = () => {
         const previousRole = previous?.role_id && d.roles.some((r) => r.id === previous.role_id) ? previous.role_id : null;
         if (previous) setAgentChoice(previous.id);
         if (previousRole) setRoleId(previousRole);
-        else if (d.roles.length > 0) setRoleId(d.roles[0].id);
+        // Roles come highest first; never preselect the most powerful one.
+        else setRoleId((d.roles.find((r) => r.key === DEFAULT_AGENT_ROLE_KEY) ?? d.roles.at(-1))?.id ?? '');
       })
       .catch((err) => setError(err instanceof ApiError ? 'This request is invalid or has expired.' : 'Failed to load the request.'));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -147,18 +150,7 @@ export const McpConsent: React.FC = () => {
               </div>
             )}
 
-            <div>
-              <label className="muster-label uppercase">Role</label>
-              <select
-                value={roleId}
-                onChange={(e) => setRoleId(e.target.value)}
-                className="muster-input font-mono cursor-pointer"
-              >
-                {details.roles.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </div>
+            <AgentRoleField id="consent-role" roles={details.roles} value={roleId} onChange={setRoleId} />
 
             <div className="flex space-x-3">
               <button

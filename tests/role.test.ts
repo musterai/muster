@@ -214,6 +214,16 @@ describe('RoleService & permissions', () => {
     await db.execute('INSERT INTO agent (id, name, status, last_seen_at, workspace_id, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ['orphan-agent', 'Orphan', 'active', now, wsId, now]);
 
+    // With sign-in enforced, having no role is deliberate and survives a restart.
+    const mode = config.auth.mode;
+    (config.auth as any).mode = 'enforced';
+    try {
+      expect(await roleService.backfillAgentRoles(wsId)).toBe(0);
+      expect(await db.query('SELECT role_id FROM agent WHERE id = ?', ['orphan-agent'])).toEqual([{ role_id: null }]);
+    } finally {
+      (config.auth as any).mode = mode;
+    }
+
     const count = await roleService.backfillAgentRoles(wsId);
     expect(count).toBe(1);
 
