@@ -25,6 +25,7 @@ import { McpOAuthService } from '../src/services/mcp-oauth.service.js';
 import { DeviceGrantService } from '../src/services/device-grant.service.js';
 import { createAuthMiddleware } from '../src/api/middleware/auth.js';
 import { createDeviceRouter } from '../src/api/routes/device.routes.js';
+import { AuditService } from '../src/services/audit.service.js';
 import { createMcpOAuthRouter, createWellKnownRouter } from '../src/api/routes/mcp-oauth.routes.js';
 import { errorHandler } from '../src/api/middleware/error-handler.js';
 import { config } from '../src/config/index.js';
@@ -96,7 +97,7 @@ describe('MUS-29: MCP OAuth over real HTTP', () => {
     });
     const v1 = express.Router();
     v1.use(createDeviceRouter(db, deviceGrantService, oauthService));
-    v1.use(createMcpOAuthRouter(db, oauthService, agentService, roleService));
+    v1.use(createMcpOAuthRouter(db, oauthService, agentService, roleService, new AuditService(db)));
     v1.get('/agents', (req: any, res) => res.json({ authenticated_as: req.authContext?.principal || null }));
     app.use('/api/v1', v1);
     // Stand-in for the real /mcp handler — the behavior under test (401 +
@@ -388,14 +389,16 @@ describe('MUS-29: MCP OAuth over real HTTP', () => {
 
     const agent = (await db.query<{ role_id: string }>('SELECT role_id FROM agent WHERE id = ?', [agentId]))[0];
     expect(agent.role_id).toBe(await roleId('senior_engineer'));
+    expect(await db.query('SELECT actor_id FROM audit_log WHERE action = ? AND target_id = ?', ['agent.role_change', agentId]))
+      .toEqual([{ actor_id: 'approver-http-1' }]);
 
     const call = (token: string) => fetch(`${baseUrl}/mcp`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: '{}',
     });
-    // The role change rotates credentials: the old-role token is dead, the new one works.
-    expect((await call(firstToken)).status).toBe(401);
+    // Tokens follow the role, so the earlier one keeps working too.
+    expect((await call(firstToken)).status).toBe(200);
     const ok = await call(secondToken);
     expect(ok.status).toBe(200);
     expect((await ok.json()).authenticated_as).toEqual({ kind: 'agent', id: agentId });

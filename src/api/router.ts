@@ -50,7 +50,7 @@ export function createRouter(services: Services, sseManager: SSEManager, db: Dat
     services.auditService,
   ));
   v1.use(createDeviceRouter(db, services.deviceGrantService, services.mcpOAuthService));
-  v1.use(createMcpOAuthRouter(db, services.mcpOAuthService, services.agentService, services.roleService));
+  v1.use(createMcpOAuthRouter(db, services.mcpOAuthService, services.agentService, services.roleService, services.auditService));
   v1.use(createAuditRouter(services.auditService));
 
 

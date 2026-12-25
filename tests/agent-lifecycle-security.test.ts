@@ -263,7 +263,9 @@ describe('MUS-57: fail-closed agent lifecycle and atomic offboarding', () => {
       workspaceId,
       allowIdentityChanges: true,
     });
-    expect(await tokenService.verify(agentToken.token)).toBeNull();
+    // The token stays valid and is worth only what the new role allows.
+    expect(await tokenService.verify(agentToken.token)).not.toBeNull();
+    expect(await roleService.getEffectivePermissions(agentId, workspaceId)).toEqual(['kb.read']);
 
     const replacement = await tokenService.create({
       principal_id: agentId,
@@ -289,6 +291,12 @@ describe('MUS-57: fail-closed agent lifecycle and atomic offboarding', () => {
     expect(await tokenService.verify(agentToken.token)).not.toBeNull();
 
     await agentService.update(agentId, { operator_user_id: ownerId }, { workspaceId, allowIdentityChanges: true });
+    expect(await tokenService.verify(agentToken.token)).toBeNull();
+  });
+
+  it('revokes credentials when the role is removed', async () => {
+    const { agentToken } = await seedCredentials();
+    await agentService.update(agentId, { role_id: null }, { workspaceId, allowIdentityChanges: true });
     expect(await tokenService.verify(agentToken.token)).toBeNull();
   });
 

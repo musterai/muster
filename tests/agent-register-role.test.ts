@@ -98,6 +98,13 @@ describe('POST /agents with a role', () => {
 
     (config.auth as any).mode = 'open';
     expect((await put(agent.id, { role_id: null })).status).toBe(200);
+    // Only the real change is on the audit trail, not the rename or the refusal.
+    const records = await db.query<{ action: string; actor_id: string; payload: string }>(
+      "SELECT action, actor_id, payload FROM audit_log WHERE target_id = ?", [agent.id]);
+    expect(records.map((r) => ({ ...r, payload: JSON.parse(r.payload) }))).toEqual([{
+      action: 'agent.role_change', actor_id: userId,
+      payload: expect.objectContaining({ role_id: null, role_name: null, previous_role_id: juniorRoleId, previous_role_name: 'Junior Engineer' }),
+    }]);
   });
 
   it('sets a role on a role-less agent but never changes an existing one', async () => {

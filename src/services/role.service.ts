@@ -5,6 +5,7 @@ import { decodeCursor, encodeCursor, normalizePageLimit, Page, PageOptions, toPa
 import { Role, CreateRole, UpdateRole } from '../shared/types.js';
 import { PRESET_ROLES, validatePermissions } from '../shared/permissions.js';
 import { EventService } from './event.service.js';
+import { config } from '../config/index.js';
 import { ValidationError } from '../shared/errors.js';
 import { assertPermissionsGrantable } from '../shared/permission-enforcer.js';
 import type { AuthContext } from '../shared/auth-context.js';
@@ -50,8 +51,14 @@ export class RoleService {
     return seeded;
   }
 
-  /** Backfill role assignments for existing agents that have none. */
+  /**
+   * Backfill role assignments for existing agents that have none. Runs at
+   * every start, so only in open mode, where roles are not checked: with
+   * sign-in enforced, "no role" is an administrator's choice and a restart
+   * must not turn it into Senior Engineer.
+   */
   async backfillAgentRoles(workspaceId: string): Promise<number> {
+    if (config.auth.mode === 'enforced') return 0;
     // Find the senior_engineer role to assign as default for AI agents
     const seniorRole = await this.db.query<Role>(
       "SELECT * FROM role WHERE workspace_id = ? AND key = 'senior_engineer'",

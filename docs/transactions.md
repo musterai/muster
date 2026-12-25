@@ -19,7 +19,7 @@ not open a second transaction.
 | Card create/update/move/claim/delete and associations | Card/dependent association rows and card events |
 | Card lease expiry sweep | Conditional lease clears and `claim_expired` events; concurrent sweepers release each card once and SSE runs after commit |
 | Agent lifecycle/offboarding | Existing `AgentService` transaction boundaries, including credential revocation and claim cleanup |
-| Privileged REST/MCP mutations | Mutation and its `AuditService.log/logAs` insert share the route/tool transaction: project deletion (workspace-scoped tombstone; no invalid deleted-project event), document status approval, role CRUD/clone, invitation CRUD/acceptance, member role/removal, token issue/revoke, local identity, and agent offboarding |
+| Privileged REST/MCP mutations | Mutation and its `AuditService.log/logAs` insert share the route/tool transaction: project deletion (workspace-scoped tombstone; no invalid deleted-project event), document status approval, role CRUD/clone, invitation CRUD/acceptance, member role/removal, token issue/revoke, local identity, agent role/operator changes, and agent offboarding |
 
 SQLite uses the adapter's serialized `BEGIN IMMEDIATE` transaction queue. Each
 callback receives a scoped adapter; nested service calls join that scope. Root

@@ -18,6 +18,8 @@ import { DatabaseAdapter } from '../../db/adapter.js';
 import { McpOAuthService, redirectUriMatches } from '../../services/mcp-oauth.service.js';
 import { AgentService } from '../../services/agent.service.js';
 import { RoleService } from '../../services/role.service.js';
+import { AuditService } from '../../services/audit.service.js';
+import { auditAgentIdentityChange } from '../agent-identity-audit.js';
 import { AuthContext } from '../../shared/auth-context.js';
 import { assertPermissionsGrantable, PermissionDeniedError } from '../../shared/permission-enforcer.js';
 import { config } from '../../config/index.js';
@@ -103,6 +105,7 @@ export function createMcpOAuthRouter(
   oauthService: McpOAuthService,
   agentService: AgentService,
   roleService: RoleService,
+  auditService: AuditService,
 ): Router {
   const router = Router();
 
@@ -292,13 +295,13 @@ export function createMcpOAuthRouter(
           // Re-consenting with a different role is an identity change, which
           // AgentService.update refuses unless explicitly allowed.  It is
           // allowed here: the approver operates this agent (checked above)
-          // and may grant the role (checked above).  update() also revokes
-          // the agent's existing credentials, so tokens minted under the old
-          // role do not survive the change; the code issued below replaces them.
+          // and may grant the role (checked above).  Tokens the agent already
+          // holds stay valid and follow the new role.
           await agentService.update(existing.id, { role_id }, {
             workspaceId: auth.workspace_id,
             allowIdentityChanges: true,
             auth,
+            onIdentityChange: auditAgentIdentityChange(auditService, auth, req.ip),
           });
         }
       } else {

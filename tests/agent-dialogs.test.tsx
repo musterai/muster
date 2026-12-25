@@ -70,12 +70,16 @@ describe('EditAgentDialog', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
-  it('explains the chosen role and warns that the agent must reconnect', async () => {
+  it('explains the chosen role and warns about tokens only when they are revoked', async () => {
     await open();
     expect(document.body.textContent).toContain('Works on assigned cards');
     await change(field<HTMLSelectElement>('edit-agent-role'), 'r-owner');
     expect(document.body.textContent).toContain('including its own work');
-    expect(document.querySelector('[role="status"]')!.textContent).toContain('new role revokes');
+    expect(document.querySelector('[role="status"]')!.textContent).toContain('applies right away');
+    expect(document.body.textContent).not.toContain('revokes');
+    await change(field<HTMLSelectElement>('edit-agent-role'), '');
+    expect(document.querySelector('[role="status"]')!.textContent).toContain('Removing the role revokes');
+    await change(field<HTMLSelectElement>('edit-agent-role'), 'r-owner');
     await submit();
     expect(api.updateAgent).toHaveBeenCalledWith('a-1', { role_id: 'r-owner' });
   });

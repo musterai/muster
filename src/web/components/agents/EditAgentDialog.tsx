@@ -141,10 +141,14 @@ export const EditAgentDialog: React.FC<EditAgentDialogProps> = ({
           />
         </div>
 
-        {(operatorChanged || roleChanged) && (
+        {operatorChanged || (roleChanged && !form.roleId) ? (
           <p role="status" className="text-xs muster-text-warning">
-            Saving a new {operatorChanged && roleChanged ? 'operator and role' : operatorChanged ? 'operator' : 'role'} revokes
-            this agent's tokens. It has to connect again before it can continue.
+            {operatorChanged ? 'Changing the operator' : 'Removing the role'} revokes this agent's tokens.
+            It has to connect again before it can continue.
+          </p>
+        ) : roleChanged && rolesEnforced && (
+          <p role="status" className="text-xs muster-text-muted">
+            The new role applies right away. The agent may have to reconnect to see tools it was not allowed to use before.
           </p>
         )}
         {error && (

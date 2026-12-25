@@ -16,6 +16,12 @@ import {
   workspaceIdFor,
 } from './helpers/workspace-scope.helper.js';
 
+/** An agent before and after its operator or role changed. */
+export interface AgentIdentityChange {
+  before: Agent;
+  after: Agent;
+}
+
 export class AgentService {
   constructor(
     private db: DatabaseAdapter,
@@ -254,7 +260,13 @@ export class AgentService {
   async update(
     id: string,
     data: UpdateAgent,
-    options: { workspaceId?: string; allowIdentityChanges?: boolean; auth?: AuthContext } = {},
+    options: {
+      workspaceId?: string;
+      allowIdentityChanges?: boolean;
+      auth?: AuthContext;
+      /** Called inside the transaction when the operator or role changed, for the audit trail. */
+      onIdentityChange?: (change: AgentIdentityChange, tx: DatabaseAdapter) => Promise<void>;
+    } = {},
   ): Promise<Agent> {
     return this.db.transaction(async tx => {
       await this.assertAgentScope(id, options.auth, 'agent.manage_others', tx);
@@ -263,9 +275,11 @@ export class AgentService {
 
       // Only a different value is an identity change: a form that sends back
       // the operator it was opened with must not cost the agent its tokens.
-      const changesIdentity =
-        (data.operator_user_id !== undefined && (data.operator_user_id ?? null) !== (existing.operator_user_id ?? null))
-        || (data.role_id !== undefined && (data.role_id ?? null) !== (existing.role_id ?? null));
+      const changesOperator = data.operator_user_id !== undefined
+        && (data.operator_user_id ?? null) !== (existing.operator_user_id ?? null);
+      const changesRole = data.role_id !== undefined
+        && (data.role_id ?? null) !== (existing.role_id ?? null);
+      const changesIdentity = changesOperator || changesRole;
       if (changesIdentity && !options.allowIdentityChanges) {
         throw new ValidationError('Changing an agent owner or role requires workspace administrator authority');
       }
@@ -308,9 +322,12 @@ export class AgentService {
         [name, capabilitiesStr, status, operator_user_id, role_id, id],
       );
 
-      // Status is presence telemetry, not authority (see the auth middleware),
-      // so changing it leaves the credentials alone.
-      if (changesIdentity) {
+      // Permissions are looked up on every request, so tokens follow a new
+      // role at once and stay valid. They end when the agent answers to
+      // someone else, or loses its role: an agent without one cannot hold a
+      // token, and an old one would still read the workspace. Status is
+      // presence telemetry and changes nothing here.
+      if (changesOperator || (changesRole && !role_id)) {
         const now = new Date().toISOString();
         await tx.execute(
           'UPDATE api_token SET revoked_at = ? WHERE principal_id = ? AND revoked_at IS NULL',
@@ -319,7 +336,9 @@ export class AgentService {
         await tx.execute('DELETE FROM oauth_authorization_code WHERE agent_principal_id = ?', [id]);
         await tx.execute('UPDATE oauth_refresh_token SET revoked = 1 WHERE agent_principal_id = ?', [id]);
       }
-      return (await this.getById(id, tx, options.auth))!;
+      const updated = (await this.getById(id, tx, options.auth))!;
+      if (changesIdentity) await options.onIdentityChange?.({ before: existing, after: updated }, tx);
+      return updated;
     });
   }
 
