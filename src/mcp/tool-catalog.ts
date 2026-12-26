@@ -132,6 +132,7 @@ export const MCP_TOOL_SECTIONS: readonly McpToolSection[] = [
       update_gained_knowledge: write('Edit a fact.'),
       confirm_knowledge: write('Confirm a fact is still true, optionally citing what you checked. Confirmed facts, recent ones most, rank higher; facts never expire by age.'),
       supersede_knowledge: write('Mark a fact as replaced by a newer one in the same knowledge base. The old fact is kept but left out of answers.'),
+      delete_gained_knowledge: destroy('Permanently delete a fact with its sources. For a fact that was replaced, use supersede_knowledge instead, which keeps it.'),
       add_knowledge_source: write('Cite what a fact is based on: a card, document, work link, commit, URL or a written observation.'),
       remove_knowledge_source: write('Remove a cited source from a fact.'),
       update_kb_entity: write('Edit an entity.'),
