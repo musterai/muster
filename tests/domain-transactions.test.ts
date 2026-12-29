@@ -442,6 +442,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
       columnService,
       cardService,
       commentService,
+      attachmentService: {} as Services['attachmentService'],
       documentService,
       agentService,
       eventService: events,

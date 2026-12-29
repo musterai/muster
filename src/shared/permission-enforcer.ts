@@ -110,6 +110,11 @@ export const OPERATION_PERMISSIONS = {
   update_comment: 'comment.update',
   delete_comment: 'comment.delete',
 
+  // ── Attachments: whoever can write text can add an image to it ──
+  upload_attachment: 'comment.create',
+  read_attachment: WORKSPACE_READ,
+  delete_attachment: 'comment.delete',
+
   // ── Document Tools ──
   list_documents: WORKSPACE_READ,
   create_document: 'doc.create',
@@ -205,6 +210,9 @@ export type OperationName = keyof typeof OPERATION_PERMISSIONS;
  * OPERATION_PERMISSIONS; REST routes reference operation names below.
  */
 const REST_ONLY_OPERATIONS = new Set<OperationName>([
+  'upload_attachment',
+  'read_attachment',
+  'delete_attachment',
   'health_check',
   'liveness_check',
   'readiness_check',
@@ -298,6 +306,11 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
   { method: 'DELETE', pattern: /^\/api\/v1\/cards\/[^/]+\/links\/[^/]+$/, operation: 'unlink_card' },
   { method: 'POST', pattern: /^\/api\/v1\/cards\/[^/]+\/work-links$/, operation: 'add_work_link' },
   { method: 'DELETE', pattern: /^\/api\/v1\/cards\/[^/]+\/work-links\/[^/]+$/, operation: 'remove_work_link' },
+
+  // ── Attachments ──
+  { method: 'POST', pattern: /^\/api\/v1\/projects\/[^/]+\/attachments$/, operation: 'upload_attachment' },
+  { method: 'GET', pattern: /^\/api\/v1\/attachments\/[^/]+(?:\/[^/]*)?$/, operation: 'read_attachment' },
+  { method: 'DELETE', pattern: /^\/api\/v1\/attachments\/[^/]+$/, operation: 'delete_attachment' },
 
   // ── Documents ──
   { method: 'GET', pattern: /^\/api\/v1\/documents\/[^/]+\/versions$/, operation: 'get_document_history' },

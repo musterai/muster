@@ -5,6 +5,7 @@ import { Document, DocumentSummary, DocumentVersion, DocumentVersionSummary, Cre
 import { EventService } from './event.service.js';
 import { assertMaxLength, DOCUMENT_CONTENT_MAX_CHARS } from '../shared/content-limits.js';
 import { AuthContext, OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
+import { syncAttachmentReferences } from './attachments/references.js';
 import { assertResourceWorkspace } from './helpers/workspace-scope.helper.js';
 import { requirePermission } from '../shared/permission-enforcer.js';
 import { ConflictError, DocumentStateError, ValidationError } from '../shared/errors.js';
@@ -57,6 +58,7 @@ export class DocumentService {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [versionId, id, 1, data.title, data.content, author_id, 'Initial document creation', created_at]
     );
+    await syncAttachmentReferences(db, 'document_version', versionId, data.content);
 
     const doc: Document = {
       id,
@@ -211,6 +213,7 @@ export class DocumentService {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [versionId, id, newVersion, title, content, editor_id, change_summary, updated_at]
     );
+    await syncAttachmentReferences(db, 'document_version', versionId, content);
 
     const updated: Document = {
       ...existing,

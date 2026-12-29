@@ -316,6 +316,25 @@ export function resolveDbPath(dbOption?: string): { path: string; url: string | 
   return { path: path.join(getDefaultDbDir(), fileName), url: initialUrl };
 }
 
+/**
+ * Attachments live next to the database they belong to: `attachments` for
+ * muster.db, `attachments-dev` for dev.db. Several databases share data/, and
+ * each must only ever clean up its own files.
+ */
+export function resolveAttachmentsDir(dbPath: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.MUSTER_ATTACHMENTS_DIR) return path.resolve(env.MUSTER_ATTACHMENTS_DIR);
+  const name = path.basename(dbPath).replace(/\.(db|sqlite|sqlite3)$/i, '');
+  return path.join(path.dirname(dbPath), name === 'muster' ? 'attachments' : `attachments-${name}`);
+}
+
+function positiveNumber(name: string, fallback: number, env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) throw new Error(`${name} must be a positive number, got "${raw}"`);
+  return value;
+}
+
 const port = parseInt(process.env.MUSTER_PORT || '6878', 10);
 const initialDb = resolveDbPath();
 
@@ -333,7 +352,12 @@ export const config = {
     /** e.g. postgres://user:pass@host:5432/muster — required when type is 'postgres'. */
     url: initialDb.url,
   },
-  attachmentsDir: process.env.MUSTER_ATTACHMENTS_DIR || path.join(projectRoot, 'data/attachments'),
+  attachments: {
+    dir: resolveAttachmentsDir(initialDb.path),
+    imageMaxBytes: positiveNumber('MUSTER_ATTACHMENT_IMAGE_MAX_MB', 20) * 1024 ** 2,
+    workspaceMaxBytes: positiveNumber('MUSTER_ATTACHMENTS_QUOTA_GB', 20) * 1024 ** 3,
+    minFreeBytes: 1024 ** 3,
+  },
   publicDir: path.join(projectRoot, 'public'),
   oidc: {
     issuer: process.env.MUSTER_OIDC_ISSUER || null,
@@ -349,6 +373,7 @@ export function setDatabaseOverride(dbOption?: string): void {
   const resolved = resolveDbPath(dbOption);
   config.db.path = resolved.path;
   config.db.url = resolved.url;
+  config.attachments.dir = resolveAttachmentsDir(resolved.path);
 }
 
 /** True when enough OIDC configuration is present to enable the auth routes. */

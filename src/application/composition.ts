@@ -1,6 +1,9 @@
 import type { DatabaseAdapter } from '../db/adapter.js';
+import { config } from '../config/index.js';
 import {
   AgentService,
+  AttachmentService,
+  AttachmentStorage,
   AuditService,
   BoardService,
   CardService,
@@ -115,6 +118,7 @@ export function createApplicationServices(
     projectService: new ProjectService(db, eventService, boardService, documentService),
     columnService: new ColumnService(db, eventService, auditService),
     commentService: new CommentService(db, eventService),
+    attachmentService: new AttachmentService(db, new AttachmentStorage(config.attachments.dir), config.attachments),
     kbService,
     roleService: new RoleService(db, eventService),
     sessionService: new SessionService(db),

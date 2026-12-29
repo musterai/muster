@@ -142,7 +142,9 @@ fixed Caddy address is explicitly trusted.
 | `MUSTER_DB_PATH` | `data/muster.db` | SQLite database file path. |
 | `MUSTER_DB_TYPE` | `sqlite` | Database backend — `sqlite` or `postgres` (see [PostgreSQL, and migrating an existing SQLite install to it](#postgresql-and-migrating-an-existing-sqlite-install-to-it)). |
 | `MUSTER_DATABASE_URL` | — | PostgreSQL connection string, e.g. `postgres://user:pass@host:5432/muster`. Required when `MUSTER_DB_TYPE=postgres`; ignored otherwise. |
-| `MUSTER_ATTACHMENTS_DIR` | `data/attachments` | Local storage for uploaded attachments. |
+| `MUSTER_ATTACHMENTS_DIR` | `attachments` next to `MUSTER_DB_PATH` | Folder for uploaded images, with either database backend. A database with another name than `muster.db` gets its own folder (`dev.db` uses `attachments-dev`). Never point a copy of a database at the folder of the original: each server deletes files its own database does not know. |
+| `MUSTER_ATTACHMENT_IMAGE_MAX_MB` | `20` | Largest image that can be uploaded. A reverse proxy in front of Muster must allow request bodies of this size (`client_max_body_size` in nginx). |
+| `MUSTER_ATTACHMENTS_QUOTA_GB` | `20` | Space for uploaded files per workspace. Uploads are also refused when less than 1 GB of disk space would be left. |
 | `MUSTER_PUBLIC_URL` | `http://localhost:<port>` | **Required for a public deployment.** The externally-reachable HTTPS origin — OIDC redirect URIs, CORS's allowed origin, the MCP protected-resource metadata's `resource`, and the Device Authorization Grant's `verification_uri` are all derived from this. It must exactly match what's in the browser's address bar, including scheme. Compose derives it from `MUSTER_PUBLIC_HOST` as `https://…`. |
 | `MUSTER_OIDC_ISSUER` | — | The OIDC provider's issuer URL (Authentik, Keycloak, Okta, Auth0, Google, GitHub via an OIDC-compatible proxy, etc). Discovery is fetched from `${issuer}/.well-known/openid-configuration`. |
 | `MUSTER_OIDC_CLIENT_ID` | — | OAuth client ID registered with the provider. |
@@ -198,6 +200,20 @@ rm -f data/muster.db-wal data/muster.db-shm   # avoid replaying a stale WAL
 # Start Muster.
 ```
 
+**Uploaded images are separate files.** `.backup` and a copy of `muster.db`
+save the text and the links, but not the images in `attachments/` next to the
+database. A file never changes after it is uploaded, so an incremental copy
+only transfers new ones and is safe while the server runs:
+
+```bash
+rsync -a --exclude '*.part' data/attachments/ /path/to/backup/attachments/
+```
+
+Copy the database first and the files second, so every link in the copy has its
+file. Muster keeps a file for 7 days after the last link to it is gone, so
+restoring a database up to a week old still finds its images, except ones that
+someone deleted by hand.
+
 **Docker Compose:** the `muster-data` named volume holds the whole `data/`
 directory. Back it up with:
 
@@ -205,6 +221,11 @@ directory. Back it up with:
 docker run --rm -v muster_muster-data:/data -v "$(pwd)":/backup \
   alpine tar czf /backup/muster-data-backup.tar.gz -C /data .
 ```
+
+This includes the uploaded images. To keep a backup before an upgrade small,
+add `--exclude ./attachments` and copy that folder separately. Do not restore
+such an archive with the command below, which first empties the volume: replace
+only the database files.
 
 Restore the same way, with the server stopped (`docker compose stop
 muster-server`) so nothing is mid-write:

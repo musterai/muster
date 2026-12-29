@@ -204,6 +204,13 @@ export async function startServer(options?: { db?: string }): Promise<void> {
     services.cardService.releaseExpiredLeases().catch(console.error);
   }, 60000);
 
+  // Unlinked and unfinished uploads (src/services/attachments/), at startup and daily.
+  const cleanUpAttachments = () => {
+    services.attachmentService.cleanUp().catch((error) => console.error('Attachment cleanup failed:', error));
+  };
+  cleanUpAttachments();
+  const attachmentTimer = setInterval(cleanUpAttachments, 24 * 60 * 60 * 1000);
+
   const host = config.host;
   if (config.auth.mode === 'open' && !isLoopbackHost(host)) {
     // This should be unreachable because resolveListenerConfig() rejects the
@@ -249,6 +256,7 @@ export async function startServer(options?: { db?: string }): Promise<void> {
     const shutdown = async () => {
       console.log('Shutting down Muster...');
       clearInterval(statusTimer);
+      clearInterval(attachmentTimer);
       sseManager.close();
       server.close();
       await db.close();

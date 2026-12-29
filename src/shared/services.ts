@@ -4,6 +4,7 @@ import type {
   ColumnService,
   CardService,
   CommentService,
+  AttachmentService,
   DocumentService,
   AgentService,
   EventService,
@@ -41,6 +42,7 @@ export interface Services {
   columnService: ColumnService;
   cardService: CardService;
   commentService: CommentService;
+  attachmentService: AttachmentService;
   documentService: DocumentService;
   agentService: AgentService;
   eventService: EventService;

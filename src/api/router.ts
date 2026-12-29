@@ -7,6 +7,7 @@ import { createProjectRouter } from './routes/project.routes.js';
 import { createBoardRouter } from './routes/board.routes.js';
 import { createColumnRouter } from './routes/column.routes.js';
 import { createCardRouter } from './routes/card.routes.js';
+import { createAttachmentRouter } from './routes/attachment.routes.js';
 import { createDocumentRouter } from './routes/document.routes.js';
 import { createAgentRouter } from './routes/agent.routes.js';
 import { createEventRouter } from './routes/event.routes.js';
@@ -33,6 +34,7 @@ export function createRouter(services: Services, sseManager: SSEManager, db: Dat
   v1.use(createBoardRouter(services.boardService, services.columnService, services.cardService));
   v1.use(createColumnRouter(services.columnService));
   v1.use(createCardRouter(services.cardService, services.commentService));
+  v1.use(createAttachmentRouter(services.attachmentService));
   v1.use(createDocumentRouter(db, services.documentService, services.auditService));
   v1.use(createAgentRouter(db, services.agentService, services.cardService, services.auditService));
   v1.use(createUserRouter(db, services.userService, services.roleService, services.auditService));

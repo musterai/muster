@@ -1,6 +1,7 @@
 // File: src/web/markdown.ts
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import { attachmentIdOf } from '../shared/attachments.js';
 
 /**
  * Markdown bodies in Muster are untrusted input, not authored copy: document
@@ -20,6 +21,16 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A' && node.hasAttribute('href')) {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noopener noreferrer');
+  }
+  // Uploaded images open at full size (AttachmentViewer.tsx), by mouse or keyboard.
+  if (node.tagName === 'IMG' && attachmentIdOf(node.getAttribute('src') ?? '')) {
+    node.classList.add('muster-attachment');
+    node.setAttribute('loading', 'lazy');
+    if (!node.closest('a')) {
+      node.setAttribute('role', 'button');
+      node.setAttribute('tabindex', '0');
+      node.setAttribute('aria-label', `View image: ${node.getAttribute('alt') || 'untitled'}`);
+    }
   }
 });
 

@@ -24,6 +24,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
 }) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [changeSummary, setChangeSummary] = useState('');
   const [history, setHistory] = useState<DocumentVersion[]>([]);
@@ -277,6 +278,8 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                       <>
                         <button
                           onClick={handleSaveEdit}
+                          disabled={isUploading}
+                          title={isUploading ? 'Wait until the upload is finished' : undefined}
                           className="muster-btn muster-btn-primary"
                         >
                           <Save className="w-3.5 h-3.5" /> Save Version
@@ -398,6 +401,7 @@ export const DocumentVault: React.FC<DocumentVaultProps> = ({
                         labelledBy="document-body-label"
                         minHeight="20rem"
                         maxHeight="65vh"
+                        onUploadingChange={setIsUploading}
                       />
                     </div>
                   </div>

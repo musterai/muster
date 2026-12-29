@@ -8,6 +8,7 @@ import { config } from '../config/index.js';
 import { assertMaxLength, CARD_TEXT_MAX_CHARS } from '../shared/content-limits.js';
 import { resolveCardId } from './helpers/card-id.helper.js';
 import { AuthContext, OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
+import { syncAttachmentReferences } from './attachments/references.js';
 import { assertResourceWorkspace, assertResourcesShareWorkspace, assertResourcesWorkspace, workspaceIdFor } from './helpers/workspace-scope.helper.js';
 import { CardAccessPolicy } from './card-access.policy.js';
 import { CardLanePolicy, type ColumnCapacity } from './card-lane.policy.js';
@@ -178,6 +179,7 @@ export class CardService {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
         [id, key, data.column_id, data.title, description, 'm', priority, due_date, created_at, updated_at, is_epic]
       );
+      await syncAttachmentReferences(tx, 'card', id, description);
 
       const ranks = await this.lanePolicy.rebalanceLane(tx, orderedCards);
       const position = ranks[orderedCards.findIndex(card => card.id === id)];
@@ -668,6 +670,7 @@ export class CardService {
         `UPDATE card SET title = ?, description = ?, priority = ?, due_date = ?, is_epic = ?, updated_at = ? WHERE id = ?`,
         [title, description, priority, due_date, is_epic, updated_at, cardId]
       );
+      if (data.description !== undefined) await syncAttachmentReferences(tx, 'card', cardId, description);
 
       if (this.eventService) {
         const projectId = await this.getProjectIdForColumn(existing.column_id, tx);

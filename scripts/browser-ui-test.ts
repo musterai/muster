@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createConnectApp } from '../src/connect/proxy.js';
 import type { AppearanceMode } from '../src/web/theme.js';
 import { COLOR_PROFILES, THEME_STYLES } from '../src/web/theme-options.js';
 
@@ -47,8 +48,18 @@ export function browserDbFiles(dbPath: string): string[] {
   return [dbPath, `${dbPath}-wal`, `${dbPath}-shm`];
 }
 
+/** Where the server under test keeps uploaded images: a folder named after its own database. */
+export function browserAttachmentsDir(dbPath: string): string {
+  return path.join(path.dirname(dbPath), `attachments-${path.basename(dbPath, '.db')}`);
+}
+
 function removeDbFiles(dbPath: string) {
   const errors: unknown[] = [];
+  try {
+    fs.rmSync(browserAttachmentsDir(dbPath), { recursive: true, force: true });
+  } catch (error) {
+    errors.push(error);
+  }
   for (const f of browserDbFiles(dbPath)) {
     if (fs.existsSync(f)) {
       try {
@@ -61,6 +72,104 @@ function removeDbFiles(dbPath: string) {
   if (errors.length > 0) {
     throw new AggregateError(errors, `Failed to remove isolated browser database files for ${dbPath}`);
   }
+}
+
+/** Images in a comment: pick, paste, hold the submit, show, open, load through `muster connect`, delete. */
+async function testImages(page: Page, browser: Browser, appUrl: string): Promise<void> {
+  const editor = page.getByRole('textbox', { name: 'Comment', exact: true });
+  const form = page.locator('form').filter({ has: editor });
+  const screenshot = await page.screenshot();
+  const submit = form.getByRole('button', { name: 'Comment', exact: true });
+
+  // A slow upload: typing goes on, and the comment waits for its image.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/v1/projects/*/attachments*', async (route) => { await gate; await route.continue(); });
+  await editor.click();
+  await page.keyboard.type('Before ');
+  await form.locator('input[type="file"]').setInputFiles({ name: 'Board [1].png', mimeType: 'image/png', buffer: screenshot });
+  await form.getByText('Uploading Board [1].png').waitFor();
+  await editor.press('Home');
+  await page.keyboard.type('Typed meanwhile. ');
+  await submit.click();
+  await form.getByText('Wait until the upload is finished').waitFor();
+  release();
+  await form.getByText('Uploading Board [1].png').waitFor({ state: 'detached' });
+  await page.unroute('**/api/v1/projects/*/attachments*');
+  const text = await editor.innerText();
+  if (!/^Typed meanwhile\. Before !\[Board \\\[1\\\]\]\(\/api\/v1\/attachments\/\w{26}\/Board-1\.png\)$/.test(text.trim())) {
+    throw new Error(`The image link did not land where the upload started: ${text}`);
+  }
+
+  // Pasting works like picking a file; a file that is no image is refused with a reason.
+  const paste = (name: string, bytes: number[]) => editor.evaluate((element, file) => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array(file.bytes)], file.name));
+    element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, { name, bytes });
+  await paste('notes.svg', [...Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')]);
+  await form.getByRole('alert').filter({ hasText: 'Only PNG, JPEG, GIF, WebP and AVIF images' }).waitFor();
+  await form.getByRole('button', { name: /Dismiss message about notes.svg/ }).click();
+  await paste('image.png', [...screenshot]);
+  await form.getByText('/image.png)').waitFor();
+
+  await submit.click();
+  const images = page.locator('.markdown-render img.muster-attachment');
+  await images.nth(1).waitFor();
+  const loaded = () => page.waitForFunction(() => {
+    const found = [...document.querySelectorAll<HTMLImageElement>('.markdown-render img.muster-attachment')];
+    return found.length === 2 && found.every((img) => { img.scrollIntoView(); return img.complete && img.naturalWidth > 0; });
+  });
+  await loaded();
+  console.log('  ✓ Images picked and pasted into a comment, and shown.');
+  if (process.env.MUSTER_BROWSER_E2E_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.MUSTER_BROWSER_E2E_SCREENSHOTS, 'comment-images.png') });
+
+  // The same page through the local proxy, where an <img> cannot send the token.
+  const proxy = createConnectApp({ upstreamUrl: appUrl, upstreamToken: 'unused-in-open-mode', localToken: randomUUID() })
+    .listen(0, LOOPBACK_HOST);
+  try {
+    await new Promise((resolve) => proxy.once('listening', resolve));
+    const { port } = proxy.address() as net.AddressInfo;
+    const src = await images.first().getAttribute('src');
+    const context = await browser.newContext();
+    const local = await context.newPage();
+    await local.goto(`http://${LOOPBACK_HOST}:${port}/`);
+    const width = await local.evaluate((url) => new Promise<number>((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img.naturalWidth);
+      img.onerror = () => resolve(0);
+      img.src = url;
+    }), src!);
+    await context.close();
+    if (width === 0) throw new Error('An image did not load through muster connect');
+    console.log('  ✓ Image loads through muster connect.');
+  } finally {
+    proxy.closeAllConnections();
+    await new Promise((resolve) => proxy.close(resolve));
+  }
+
+  // Open with the keyboard, close with Escape: focus returns and the card stays open.
+  const boardImage = page.getByRole('button', { name: 'View image: Board [1]' });
+  await boardImage.focus();
+  await page.keyboard.press('Enter');
+  const viewer = page.getByRole('dialog', { name: 'Board [1]' });
+  await viewer.waitFor();
+  const axe = await new AxeBuilder({ page }).include('[role="dialog"][aria-labelledby="attachment-viewer-title"]').analyze();
+  if (axe.violations.length > 0) throw new Error(`Image viewer accessibility: ${axe.violations.map((v) => v.id).join(', ')}`);
+  if (process.env.MUSTER_BROWSER_E2E_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.MUSTER_BROWSER_E2E_SCREENSHOTS, 'viewer.png') });
+  await page.keyboard.press('Escape');
+  await viewer.waitFor({ state: 'detached' });
+  if (!await boardImage.evaluate((img) => img === document.activeElement)) throw new Error('Focus did not return to the image');
+  await boardImage.click();
+  await viewer.getByRole('button', { name: 'Delete' }).click();
+  await viewer.getByRole('button', { name: 'Delete file' }).click();
+  await viewer.waitFor({ state: 'detached' });
+  await page.locator('.markdown-render').getByText('File removed').waitFor();
+  if (await images.count() !== 1) throw new Error('Deleting one image also removed the other');
+  console.log('  ✓ Image opened by keyboard, deleted, and replaced with a note.');
+
+  await page.getByRole('button', { name: 'Delete comment' }).click();
+  await images.first().waitFor({ state: 'detached' });
 }
 
 async function reserveAvailablePort(): Promise<number> {
@@ -616,6 +725,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.getByRole('button', { name: 'Delete comment' }).click();
     await page.waitForSelector('text=Edited browser UI functionality.', { state: 'detached' });
     console.log('  ✓ Comment deleted and refreshed in modal.');
+    await testImages(page, browser, appUrl);
 
     // Close card modal
     // Assignment/comment actions refresh board data asynchronously. Let the

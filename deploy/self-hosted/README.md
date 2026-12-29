@@ -70,7 +70,8 @@ muster connect --server https://MUSTER_HOST
 
 ## Backups
 
-Muster's data is the SQLite file in the `muster-data` volume; see
+Muster's data is the SQLite file and the uploaded images in the `muster-data`
+volume; see
 [docs/deployment.md](../../docs/deployment.md#backing-up-and-restoring-the-sqlite-database).
 Keycloak's users live in the `keycloak-db` volume; back it up with
 `docker compose exec keycloak-db pg_dump -U keycloak keycloak`.

@@ -25,6 +25,8 @@ export interface MarkdownEditorProps {
   onSubmit?: () => void;
   /** Fewer toolbar buttons, for comments. */
   compact?: boolean;
+  /** Files are uploading. A form around the editor already waits; other save buttons should too. */
+  onUploadingChange?: (uploading: boolean) => void;
 }
 
 export const MarkdownEditor: React.FC<MarkdownEditorProps> = CodeMirrorEditor;
