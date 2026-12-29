@@ -206,6 +206,13 @@ describe('sources, confirmation and supersession', () => {
 
       const overview = await mcp.callJson('get_knowledge_overview', { kb_id: kbId });
       expect(overview.totals).toMatchObject({ facts: 2, superseded_facts: 1, sourced_facts: 1 });
+
+      // Deleting removes the fact for good; one it had replaced is current again.
+      const deleted = await mcp.callJson('delete_gained_knowledge', { fact_id: newer.id, agent_id: agentId });
+      expect(deleted).toEqual({ deleted: true, id: newer.id, kb_id: kbId, title: 'Wi-Fi channel is 44' });
+      const afterDelete = await mcp.callJson('list_knowledge', { kb_id: kbId, q: 'channel', status: 'all' });
+      expect(afterDelete.items.map((f: { id: string; status: string }) => [f.id, f.status])).toEqual([[bare.id, 'active']]);
+      await expect(mcp.callJson('delete_gained_knowledge', { fact_id: newer.id, agent_id: agentId })).rejects.toThrow(/not found/);
     });
   });
 });

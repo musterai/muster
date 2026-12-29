@@ -270,6 +270,19 @@ export function registerKnowledgeTools({ server, services, auth }: McpToolContex
     return jsonResult(fact);
   }));
 
+  server.tool('delete_gained_knowledge', {
+    fact_id: z.string().min(1),
+    agent_id: z.string().optional(),
+  }, withPermission('delete_gained_knowledge', auth, async ({ fact_id, agent_id }) => {
+    const actorId = resolveActor(auth, { agent_id });
+    // The service treats a missing fact as already deleted; say so instead of
+    // reporting a deletion that did not happen.
+    const fact = await services.kbService.getFactById(fact_id, auth);
+    if (!fact) throw new Error(`Knowledge fact ${fact_id} not found`);
+    await services.kbService.deleteFact(fact_id, actorId, undefined, auth);
+    return jsonResult({ deleted: true, id: fact.id, kb_id: fact.kb_id, title: fact.title });
+  }));
+
   server.tool('add_knowledge_source', {
     fact_id: z.string(),
     sources: z.array(factSource).min(1).max(20),
