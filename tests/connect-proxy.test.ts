@@ -271,6 +271,43 @@ describe('MUS-27: muster connect proxy', () => {
       expect(response.status).toBe(200);
     } finally { clearTimeout(timeout); controller.abort(); }
   });
+
+  it('lets the page load attachments with a cookie that opens nothing else', async () => {
+    const seen: string[] = [];
+    const upstream = express();
+    upstream.use((req, res) => {
+      seen.push(`${req.method} ${req.originalUrl} ${req.headers.cookie ?? 'no-cookie'}`);
+      res.setHeader('Content-Security-Policy', 'sandbox').setHeader('X-Content-Type-Options', 'nosniff').send('image');
+    });
+    const up = await listen(upstream);
+    upstreamServer = up.server;
+    const publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'muster-connect-shell-'));
+    fs.writeFileSync(path.join(publicDir, 'index.html'), '<html><head></head></html>');
+    try {
+      const { server, baseUrl } = await listen(createConnectApp({
+        upstreamUrl: up.baseUrl, upstreamToken: UPSTREAM_TOKEN, localToken: LOCAL_TOKEN, publicDir,
+      }));
+      proxyServer = server;
+      const setCookie = (await fetch(baseUrl)).headers.get('set-cookie')!;
+      expect(setCookie).toMatch(/HttpOnly; SameSite=Strict/);
+      expect(setCookie).toContain('Path=/api/v1/attachments/');
+      expect(setCookie).not.toContain(LOCAL_TOKEN);
+      const headers = { Cookie: setCookie.split(';')[0] };
+
+      const image = await fetch(`${baseUrl}/api/v1/attachments/01ABC/a.png`, { headers });
+      expect(image.status).toBe(200);
+      expect(image.headers.get('content-security-policy')).toBe('sandbox');
+      expect(image.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(seen).toEqual(['GET /api/v1/attachments/01ABC/a.png no-cookie']);
+
+      expect((await fetch(`${baseUrl}/api/v1/attachments/01ABC`, { method: 'DELETE', headers })).status).toBe(401);
+      expect((await fetch(`${baseUrl}/api/v1/projects`, { headers })).status).toBe(401);
+      const name = headers.Cookie.split('=')[0];
+      expect((await fetch(`${baseUrl}/api/v1/attachments/01ABC`, { headers: { Cookie: `${name}=wrong` } })).status).toBe(401);
+    } finally {
+      fs.rmSync(publicDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('muster connect: the token-bearing SPA shell is loopback- and same-origin-only', () => {

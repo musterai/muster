@@ -29,7 +29,8 @@ function isMalformedBodyError(error: BodyParserError): boolean {
  */
 export function errorHandler(err: Error, _req: Request, res: Response, _next: NextFunction): void {
   const parserError = err as BodyParserError;
-  if (isBodyTooLargeError(parserError)) {
+  // Muster's own 413s (an oversized attachment) say what the limit is.
+  if (!(err instanceof AppError) && isBodyTooLargeError(parserError)) {
     res.status(413).json({
       error: 'Request body too large',
       code: 'REQUEST_BODY_TOO_LARGE',

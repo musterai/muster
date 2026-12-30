@@ -29,4 +29,8 @@ describe('MUS-25: cookie serialization', () => {
     const header = clearCookieHeader('muster_session');
     expect(header).toContain('Max-Age=0');
   });
+
+  it('keeps a malformed value from another app instead of failing the request', () => {
+    expect(parseCookies('odd=100%; ok=a%20b')).toEqual({ odd: '100%', ok: 'a b' });
+  });
 });

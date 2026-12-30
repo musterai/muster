@@ -100,6 +100,8 @@ export const noParamsSchema = strictObject({});
 // Common route parameter shapes.
 export const idParamsSchema = strictObject({ id });
 export const projectIdParamsSchema = strictObject({ projectId: id });
+export const attachmentFileParamsSchema = strictObject({ id, filename: z.string().max(MAX_LABEL).optional() });
+export const attachmentUploadQuerySchema = strictObject({ filename: textSchema(255) });
 export const boardIdParamsSchema = strictObject({ boardId: id });
 export const columnIdParamsSchema = strictObject({ columnId: id });
 export const cardIdParamsSchema = strictObject({ id });

@@ -7,6 +7,8 @@ import { AppWorkspaceView } from './components/AppWorkspaceView.js';
 import { MobileBottomNav } from './components/MobileBottomNav.js';
 import { LazyBoundary } from './components/LazyBoundary.js';
 import { ThemeProvider } from './ThemeContext.js';
+import { AttachmentViewer } from './components/AttachmentViewer.js';
+import { AttachmentProjectContext } from './components/markdown-editor/AttachmentUploadContext.js';
 import type { ThemePreference } from './theme.js';
 import {
   shouldAlertOnCompletion,
@@ -837,6 +839,7 @@ export const App: React.FC = () => {
 
   return (
     <ThemeProvider userId={currentUser?.id ?? null} savedTheme={savedTheme} onSaveTheme={handleSaveTheme}>
+    <AttachmentProjectContext.Provider value={selectedProjectId || null}>
     <div className="h-screen flex flex-col muster-text-primary font-sans w-full overflow-hidden">
 
       {/* Platform Header */}
@@ -1015,6 +1018,8 @@ export const App: React.FC = () => {
         </LazyBoundary>
       )}
     </div>
+    <AttachmentViewer />
+    </AttachmentProjectContext.Provider>
     </ThemeProvider>
   );
 };

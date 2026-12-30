@@ -8,6 +8,7 @@ import { config } from '../config/index.js';
 import { resolveCardId } from './helpers/card-id.helper.js';
 import type { AuthContext } from '../shared/auth-context.js';
 import { OPEN_AUTH_CONTEXT } from '../shared/auth-context.js';
+import { syncAttachmentReferences } from './attachments/references.js';
 import { assertResourceWorkspace } from './helpers/workspace-scope.helper.js';
 
 export class CommentService {
@@ -30,6 +31,7 @@ export class CommentService {
        VALUES (?, ?, ?, ?, ?)`,
       [id, cardId, data.author_id, data.content, created_at]
     );
+    await syncAttachmentReferences(db, 'comment', id, data.content);
 
     const comment: Comment = {
       id,
@@ -68,6 +70,7 @@ export class CommentService {
     }
 
     await db.execute('UPDATE comment SET content = ? WHERE id = ?', [content, id]);
+    await syncAttachmentReferences(db, 'comment', id, content);
     const updated: Comment = { ...existing, content };
 
     await this.recordEvent(existing.card_id, 'comment_updated', actorId, { comment_id: id, content }, db);

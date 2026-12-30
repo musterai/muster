@@ -281,6 +281,7 @@ muster/
 | :------------------ | :------------------------- | :------------------------------------------------------------------------------ |
 | `MUSTER_PORT`       | `6878`                     | HTTP server listen port                                                         |
 | `MUSTER_DB_PATH`    | `data/muster.db`           | Path to the SQLite database file                                                |
+| `MUSTER_ATTACHMENTS_DIR` | `data/attachments`    | Folder for uploaded images; back it up together with the database               |
 | `MUSTER_DB_NAME`    | `null`                     | Database name / file override (e.g. `dev` -> `data/dev.db`, or CLI `--db <name>`) |
 | `MUSTER_HOST`       | `localhost` (`127.0.0.1`) | Address the server binds to; `localhost`, `127.0.0.1`, and `::1` are normalized as loopback. |
 | `MUSTER_AUTH_MODE`  | derived from `MUSTER_HOST` | `open` on loopback or `enforced` elsewhere. Explicit `open` with a non-loopback bind is rejected. |

@@ -303,6 +303,9 @@ export const api = {
     return page.items;
   },
 
+  // Attachments (uploading: attachment-upload.ts)
+  deleteAttachment: (id: string) => fetchJSON<{ success: boolean }>(`/attachments/${id}`, { method: 'DELETE' }),
+
   // Personal Access Tokens
   getTokens: () => fetchAllPages<ApiToken>('/tokens'),
   createToken: (data: { name: string; expires_at?: string | null }) =>

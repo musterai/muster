@@ -21,7 +21,10 @@ import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import fs from 'node:fs';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { ATTACHMENT_PATH } from '../shared/attachments.js';
+import { parseCookies } from '../shared/cookies.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -55,8 +58,11 @@ const FORWARDED_REQUEST_HEADERS = new Set([
 
 const FORWARDED_RESPONSE_HEADERS = new Set([
   'cache-control',
+  'content-disposition',
   'content-encoding',
   'content-length',
+  // An uploaded file must stay as inert here as on the server itself.
+  'content-security-policy',
   'content-type',
   'etag',
   'expires',
@@ -65,6 +71,7 @@ const FORWARDED_RESPONSE_HEADERS = new Set([
   'mcp-session-id',
   'retry-after',
   'vary',
+  'x-content-type-options',
 ]);
 
 function selectHeaders(
@@ -86,6 +93,28 @@ function upstreamPath(basePath: string, originalUrl: string): string {
 }
 
 /** Refuses any local request that doesn't carry the local token — via header (fetch/MCP clients) or query string (native EventSource can't set headers). */
+/**
+ * An <img> can send neither the Authorization header nor, without putting the
+ * token in the page's text, a query credential. The shell therefore also sets
+ * a cookie that only opens attachment reads. Cookies ignore the port, so its
+ * name carries the port, and its value is derived from the local token:
+ * another local server that receives it cannot call the API with it.
+ */
+function attachmentCookie(req: Request, localToken: string): { name: string; value: string } {
+  return {
+    name: `muster_attachments_${req.socket.localPort}`,
+    value: createHmac('sha256', localToken).update('attachments').digest('hex'),
+  };
+}
+
+function hasAttachmentCookie(req: Request, localToken: string): boolean {
+  if (req.method !== 'GET' || !req.originalUrl.startsWith(`${ATTACHMENT_PATH}/`)) return false;
+  const { name, value } = attachmentCookie(req, localToken);
+  const sent = Buffer.from(parseCookies(req.headers.cookie)[name] ?? '');
+  const expected = Buffer.from(value);
+  return sent.length === expected.length && timingSafeEqual(sent, expected);
+}
+
 export function requireLocalToken(localToken: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     const authHeader = req.headers['authorization'];
@@ -94,7 +123,7 @@ export function requireLocalToken(localToken: string) {
       : null;
     const queryToken = typeof req.query.local_token === 'string' ? req.query.local_token : null;
 
-    if (headerToken === localToken || queryToken === localToken) {
+    if (headerToken === localToken || queryToken === localToken || hasAttachmentCookie(req, localToken)) {
       next();
       return;
     }
@@ -220,7 +249,7 @@ export function proxyToUpstream(upstreamUrl: string, upstreamToken: string) {
 /** Serves index.html with a `muster-local-token` meta tag injected, so the SPA (served by this same proxy) can read the token and attach it to its own requests without it ever touching the network in plaintext beyond loopback. */
 function serveSpaShell(publicDir: string, localToken: string) {
   const indexPath = path.join(publicDir, 'index.html');
-  return (_req: Request, res: Response, next: NextFunction) => {
+  return (req: Request, res: Response, next: NextFunction) => {
     if (!fs.existsSync(indexPath)) {
       next();
       return;
@@ -229,6 +258,8 @@ function serveSpaShell(publicDir: string, localToken: string) {
     // the UI from being framed (clickjacking) by another origin.
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Frame-Options', 'DENY');
+    const cookie = attachmentCookie(req, localToken);
+    res.setHeader('Set-Cookie', `${cookie.name}=${cookie.value}; Path=${ATTACHMENT_PATH}/; HttpOnly; SameSite=Strict`);
     res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
     const html = fs.readFileSync(indexPath, 'utf-8');
     const injected = html.includes('</head>')
