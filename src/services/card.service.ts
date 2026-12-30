@@ -433,11 +433,11 @@ export class CardService {
   }
 
   async list(filters: { column_id?: string; board_id?: string; project_id?: string; assignee_id?: string; label?: string; archived?: boolean } = {}, auth: AuthContext = OPEN_AUTH_CONTEXT): Promise<Card[]> {
-    const scopedSelectors: Array<['project' | 'board' | 'column' | 'agent', string]> = [];
+    const scopedSelectors: Array<['project' | 'board' | 'column' | 'principal', string]> = [];
     if (filters.project_id) scopedSelectors.push(['project', filters.project_id]);
     if (filters.board_id) scopedSelectors.push(['board', filters.board_id]);
     if (filters.column_id) scopedSelectors.push(['column', filters.column_id]);
-    if (filters.assignee_id) scopedSelectors.push(['agent', filters.assignee_id]);
+    if (filters.assignee_id) scopedSelectors.push(['principal', filters.assignee_id]);
     await assertResourcesWorkspace(this.db, auth, scopedSelectors);
     let sql = 'SELECT DISTINCT c.*, col.board_id AS board_id, col.name AS column_name, col.workflow_role AS column_role, b.name AS board_name, b.slug AS board_slug FROM card c JOIN "column" col ON c.column_id = col.id JOIN board b ON col.board_id = b.id JOIN project p ON p.id = b.project_id';
     const joins: string[] = [];
@@ -560,11 +560,11 @@ export class CardService {
     options: PageOptions = {},
     auth: AuthContext = OPEN_AUTH_CONTEXT,
   ): Promise<Page<CardSummary>> {
-    const scopedSelectors: Array<['project' | 'board' | 'column' | 'agent', string]> = [];
+    const scopedSelectors: Array<['project' | 'board' | 'column' | 'principal', string]> = [];
     if (filters.project_id) scopedSelectors.push(['project', filters.project_id]);
     if (filters.board_id) scopedSelectors.push(['board', filters.board_id]);
     if (filters.column_id) scopedSelectors.push(['column', filters.column_id]);
-    if (filters.assignee_id) scopedSelectors.push(['agent', filters.assignee_id]);
+    if (filters.assignee_id) scopedSelectors.push(['principal', filters.assignee_id]);
     await assertResourcesWorkspace(this.db, auth, scopedSelectors);
     const limit = normalizePageLimit(options.limit);
     const scope = `cards:${JSON.stringify({

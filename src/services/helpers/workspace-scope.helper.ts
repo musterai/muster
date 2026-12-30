@@ -12,6 +12,7 @@ export type WorkspaceResource =
   | 'document'
   | 'label'
   | 'agent'
+  | 'principal'
   | 'role'
   | 'knowledge_base'
   | 'kb_entity'
@@ -42,6 +43,11 @@ const RESOURCE_WORKSPACE_QUERIES: Record<WorkspaceResource, string> = {
   document: `SELECT p.workspace_id FROM document d JOIN project p ON p.id = d.project_id WHERE d.id = ?`,
   label: `SELECT p.workspace_id FROM label l JOIN board b ON b.id = l.board_id JOIN project p ON p.id = b.project_id WHERE l.id = ?`,
   agent: 'SELECT workspace_id FROM agent WHERE id = ?',
+  principal: `SELECT COALESCE(a.workspace_id, wm.workspace_id) AS workspace_id
+              FROM principal p
+              LEFT JOIN agent a ON a.id = p.id
+              LEFT JOIN workspace_member wm ON wm.user_id = p.id
+              WHERE p.id = ?`,
   role: 'SELECT workspace_id FROM role WHERE id = ?',
   knowledge_base: `SELECT DISTINCT p.workspace_id FROM knowledge_base kb JOIN project_knowledge_base pkb ON pkb.kb_id = kb.id JOIN project p ON p.id = pkb.project_id WHERE kb.id = ?`,
   kb_entity: `SELECT DISTINCT p.workspace_id FROM kb_entity e JOIN project_knowledge_base pkb ON pkb.kb_id = e.kb_id JOIN project p ON p.id = pkb.project_id WHERE e.id = ?`,
@@ -82,6 +88,10 @@ export async function assertResourceWorkspace(
   if (scoped === null) return;
   const rows = await db.query<{ workspace_id: string | null }>(RESOURCE_WORKSPACE_QUERIES[resource], [id]);
   const workspaces = new Set(rows.map(row => row.workspace_id).filter((value): value is string => Boolean(value)));
+  if (resource === 'principal') {
+    if (!workspaces.has(scoped)) throw new NotFoundError('Resource not found');
+    return;
+  }
   if (workspaces.size !== 1 || !workspaces.has(scoped)) throw new NotFoundError('Resource not found');
 }
 
@@ -101,7 +111,7 @@ export async function assertResourcesShareWorkspace(
   db: DatabaseAdapter,
   resources: Array<[WorkspaceResource, string]>,
 ): Promise<void> {
-  const owners = new Set<string>();
+  const owners: Array<Set<string>> = [];
   for (const [resource, id] of resources) {
     const rows = await db.query<{ workspace_id: string | null }>(RESOURCE_WORKSPACE_QUERIES[resource], [id]);
     const workspaces = new Set(rows.map(row => row.workspace_id).filter((value): value is string => Boolean(value)));
@@ -110,8 +120,11 @@ export async function assertResourcesShareWorkspace(
     // two concrete workspace owners must still agree. Enforced mode never
     // permits an unowned selector through this boundary.
     if (workspaces.size === 0 && config.auth.mode === 'open') continue;
-    if (workspaces.size !== 1) throw new NotFoundError('Resource not found');
-    owners.add([...workspaces][0]);
+    // Only a person can belong to several workspaces.
+    if (workspaces.size !== 1 && resource !== 'principal') throw new NotFoundError('Resource not found');
+    owners.push(workspaces);
   }
-  if (owners.size !== 1) throw new NotFoundError('Resource not found');
+  const [first, ...others] = owners;
+  const shared = first && [...first].some(id => others.every(workspaces => workspaces.has(id)));
+  if (!shared) throw new NotFoundError('Resource not found');
 }
