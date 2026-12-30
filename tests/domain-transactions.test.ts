@@ -443,6 +443,7 @@ describe('MUS-65: multi-write transaction rollback boundaries', () => {
       cardService,
       commentService,
       attachmentService: {} as Services['attachmentService'],
+      attachmentLinkService: {} as Services['attachmentLinkService'],
       documentService,
       agentService,
       eventService: events,

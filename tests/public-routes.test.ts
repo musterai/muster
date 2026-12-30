@@ -21,6 +21,8 @@ describe('public route inventory', () => {
       'POST /api/v1/oauth/token',
       'POST /api/v1/oauth/register',
       'GET /api/v1/oauth/authorize',
+      'PUT /api/v1/attachment-links/upload',
+      'GET /api/v1/attachment-links/download',
       'GET /.well-known/oauth-protected-resource',
       'GET /.well-known/oauth-authorization-server',
     ]);

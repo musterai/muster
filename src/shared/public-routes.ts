@@ -37,6 +37,10 @@ export const PUBLIC_ROUTE_INVENTORY = [
   { method: 'POST', path: '/api/v1/oauth/register', purpose: 'oauth_client_registration' },
   { method: 'GET', path: '/api/v1/oauth/authorize', purpose: 'oauth_authorization_start' },
 
+  // The one-file token in the query is the credential (attachment-link.service.ts).
+  { method: 'PUT', path: '/api/v1/attachment-links/upload', purpose: 'attachment_link_upload' },
+  { method: 'GET', path: '/api/v1/attachment-links/download', purpose: 'attachment_link_download' },
+
   // RFC 8615/RFC 8414/RFC 9728 discovery metadata at the origin root.
   { method: 'GET', path: '/.well-known/oauth-protected-resource', purpose: 'oauth_resource_metadata' },
   { method: 'GET', path: '/.well-known/oauth-authorization-server', purpose: 'oauth_authorization_server_metadata' },

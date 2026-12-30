@@ -84,6 +84,14 @@ export const MCP_TOOL_SECTIONS: readonly McpToolSection[] = [
     },
   },
   {
+    title: 'Images',
+    tools: {
+      create_attachment_upload: write('Add an image, such as a screenshot of your work, to a comment, card or document. Returns a curl command that uploads the file (once, within 10 minutes) and the Markdown to put in the text.'),
+      get_attachment: read('Look at an image linked in a card, comment or document (/api/v1/attachments/...). Images too large to show, and AVIF, come back as a 10-minute download_url.'),
+      delete_attachment: destroy('Delete an image you uploaded, everywhere it is shown. Use it at once when an image shows a secret.'),
+    },
+  },
+  {
     title: 'Documents',
     tools: {
       list_documents: read('List a project\'s documents, optionally by status or parent.'),

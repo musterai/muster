@@ -1,9 +1,10 @@
 // File: src/web/components/markdown-editor/useAttachmentUploads.ts
 import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import type { EditorView } from '@codemirror/view';
+import { attachmentMarkdown } from '../../../shared/attachments.js';
 import { uploadAttachment } from '../../attachment-upload.js';
 import { AttachmentProjectContext } from './AttachmentUploadContext.js';
-import { endUpload, finishUpload, imageMarkdown, startUpload } from './upload-positions.js';
+import { endUpload, finishUpload, startUpload } from './upload-positions.js';
 
 export interface UploadItem {
   id: string;
@@ -48,7 +49,7 @@ export function useAttachmentUploads(
         .then((saved) => {
           // The editor may be gone by now; the unused file is cleaned up later.
           if (viewRef.current !== view) return;
-          view.dispatch(view.state.update(finishUpload(view.state, id, imageMarkdown(file.name, saved.url)), { userEvent: 'input' }));
+          view.dispatch(view.state.update(finishUpload(view.state, id, attachmentMarkdown(file.name, saved.url)), { userEvent: 'input' }));
           remove(id);
         })
         .catch((error: Error) => {

@@ -12,6 +12,7 @@ import { config } from '../config/index.js';
 import { Request } from 'express';
 import { registerCardTools } from './tools/card.tools.js';
 import { registerWorkspaceTools } from './tools/workspace.tools.js';
+import { registerAttachmentTools } from './tools/attachment.tools.js';
 import { registerDocumentTools } from './tools/document.tools.js';
 import { registerAgentTools } from './tools/agent.tools.js';
 import { registerKnowledgeTools } from './tools/knowledge.tools.js';
@@ -410,6 +411,7 @@ export function createMcpServer(services: Services, req?: Request, auth: AuthCon
 
   registerWorkspaceTools({ server, services, auth });
   registerCardTools({ server, services, auth });
+  registerAttachmentTools({ server, services, auth });
   registerDocumentTools({ server, services, auth });
   registerAgentTools({ server, services, auth });
   registerKnowledgeTools({ server, services, auth });

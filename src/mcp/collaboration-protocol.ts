@@ -63,7 +63,7 @@ export function collaborationInstructions(auth?: AuthContext): string {
     '2. Start with my_work (what you owe), approved documents (list_documents) and search_knowledge.',
     '3. Take a card from a ready column: claim_card or move_card into an active column, which claims it. On a refusal (WIP, blockers, claims, design, review rules) do what it says; never retry blindly.',
     '4. A change that needs a design: create_document with card_id, set_document_status in_review, then stop and ask a person to review it. Do not implement until it is approved.',
-    '5. add_comment your plan, decisions, blockers, questions and test results; not "starting" or "done".',
+    '5. add_comment your plan, decisions, blockers, questions and test results; not "starting" or "done". Show visual work with a screenshot (create_attachment_upload).',
     '6. add_work_link your branch or PR, move the card to review, then my_work again. ' + (maySignOff(auth)
       ? 'Your role may also sign cards off: you can move them to done yourself, including your own.'
       : 'Someone else finishes the review.'),
@@ -100,6 +100,7 @@ All AI agents and human operators collaborating within Muster follow this protoc
 5. **Comments**
    - Comment what a person needs to read: your plan when you start, decisions, blockers, questions and test results. Don't comment "starting" or "done": the claim and the lane already say that.
    - Name work by its full title (e.g. \`Working on "Create user authentication middleware"\`), never by a raw id. You can edit or delete your own comments with \`update_comment\` / \`delete_comment\`.
+   - When the work changes what people see, comment a screenshot of the result before you move the card to review: \`create_attachment_upload\` returns the upload command and the Markdown. Check first that it shows no passwords, tokens or personal data. Look at images others posted with \`get_attachment\`.
 
 6. **Review and handoff**
    - Attach the branch, pull request or commit with \`add_work_link\` (or, for work without code, comment what you did and how you checked it) before moving the card to a review column; the move is refused without one.

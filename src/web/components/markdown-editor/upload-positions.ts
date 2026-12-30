@@ -22,12 +22,6 @@ export const uploadPositions = StateField.define<ReadonlyMap<string, number>>({
   },
 });
 
-/** `![name](url)`, with the characters that would end the name early escaped. */
-export function imageMarkdown(filename: string, url: string): string {
-  const alt = filename.replace(/\.[^.]*$/, '').replace(/[\\[\]]/g, '\\$&').replace(/\s+/g, ' ').trim();
-  return `![${alt || 'image'}](${url})`;
-}
-
 /** Puts a finished upload's link at its position. */
 export function finishUpload(state: EditorState, id: string, markdown: string): TransactionSpec {
   const pos = state.field(uploadPositions).get(id) ?? state.doc.length;

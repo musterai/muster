@@ -1,10 +1,11 @@
 // File: scripts/mcp-agent-test.ts
-import { fork, ChildProcess } from 'node:child_process';
+import { execSync, fork, ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 let TEST_PORT = 3198;
 const TEST_DB_PATH = path.join(process.cwd(), 'data', `e2e-mcp-${Date.now()}.db`);
+const TEST_ATTACHMENTS_DIR = `${TEST_DB_PATH}.attachments`;
 let APP_URL = `http://127.0.0.1:${TEST_PORT}`;
 let MCP_ENDPOINT = `${APP_URL}/mcp`;
 let requestId = 1;
@@ -23,7 +24,7 @@ function removeDbFiles(dbPath: string) {
   }
 }
 
-async function callMCPTool(toolName: string, args: Record<string, any> = {}) {
+async function callMCPRaw(toolName: string, args: Record<string, any> = {}) {
   const payload = {
     jsonrpc: '2.0',
     id: requestId++,
@@ -58,9 +59,14 @@ async function callMCPTool(toolName: string, args: Record<string, any> = {}) {
     throw new Error(`MCP tool error [${jsonResponse.error.code}]: ${jsonResponse.error.message}`);
   }
 
-  const content = jsonResponse.result?.content?.[0]?.text;
+  return jsonResponse.result;
+}
+
+async function callMCPTool(toolName: string, args: Record<string, any> = {}) {
+  const result = await callMCPRaw(toolName, args);
+  const content = result?.content?.[0]?.text;
   if (!content) {
-    throw new Error(`Invalid MCP response payload: ${JSON.stringify(jsonResponse)}`);
+    throw new Error(`Invalid MCP response payload: ${JSON.stringify(result)}`);
   }
 
   return JSON.parse(content);
@@ -108,6 +114,7 @@ async function runMcpAgentTestSuite() {
       MUSTER_PORT: String(TEST_PORT),
       MUSTER_HOST: '127.0.0.1',
       MUSTER_DB_PATH: TEST_DB_PATH,
+      MUSTER_ATTACHMENTS_DIR: TEST_ATTACHMENTS_DIR,
     },
     stdio: 'pipe',
   });
@@ -268,6 +275,28 @@ async function runMcpAgentTestSuite() {
     });
     console.log(`  ✓ Comment Created! ID: ${comment.id}, Content: "${comment.content}"`);
 
+    // A screenshot in a comment, uploaded with the very command the tool returns.
+    console.log('\n[8b] Uploading, commenting and reading back an image (create_attachment_upload, get_attachment, delete_attachment)...');
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const imagePath = `${TEST_DB_PATH}.shot [1].png`;
+    fs.writeFileSync(imagePath, png);
+    try {
+      const asked = await callMCPTool('create_attachment_upload', { project_id: project.id, filename: 'shot.png', agent_id: agent.id });
+      // The server may have moved to a free port, which its public URL does not know.
+      const command = asked.command.replace('PATH_TO_FILE', imagePath).replace(/http:\/\/[^/]+/, APP_URL);
+      const uploaded = JSON.parse(execSync(command, { encoding: 'utf8' }));
+      if (uploaded.id !== asked.attachment_id) throw new Error(`Upload failed: ${JSON.stringify(uploaded)}`);
+      await callMCPTool('add_comment', { card_id: card.id, agent_id: agent.id, content: `The result: ${asked.markdown}` });
+      const shown = await callMCPRaw('get_attachment', { attachment: asked.attachment_id });
+      const image = shown.content.find((block: any) => block.type === 'image');
+      if (image?.data !== png.toString('base64') || image.mimeType !== 'image/png') throw new Error('get_attachment did not return the image');
+      await callMCPTool('delete_attachment', { attachment: asked.attachment_id });
+      if (!(await callMCPRaw('get_attachment', { attachment: asked.attachment_id })).isError) throw new Error('A deleted image is still readable');
+      console.log('  ✓ Image uploaded with curl, commented, read back as an MCP image and deleted.');
+    } finally {
+      fs.rmSync(imagePath, { force: true });
+    }
+
     // Step 9: Create Design Document
     console.log('\n[9/12] Authoring Design Document via MCP (create_document)...');
     const doc = await callMCPTool('create_document', {
@@ -369,6 +398,7 @@ async function runMcpAgentTestSuite() {
     serverProcess.kill('SIGTERM');
     await sleep(500);
     removeDbFiles(TEST_DB_PATH);
+    fs.rmSync(TEST_ATTACHMENTS_DIR, { recursive: true, force: true });
     console.log(`  🧹 Deleted temporary MCP test database files (${path.basename(TEST_DB_PATH)}*).`);
   }
 }

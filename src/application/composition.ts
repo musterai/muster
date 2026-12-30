@@ -2,6 +2,7 @@ import type { DatabaseAdapter } from '../db/adapter.js';
 import { config } from '../config/index.js';
 import {
   AgentService,
+  AttachmentLinkService,
   AttachmentService,
   AttachmentStorage,
   AuditService,
@@ -96,6 +97,7 @@ export function createApplicationServices(
     assignmentOperations: cardAssignmentOperations,
     relationOperations: cardRelationOperations,
   });
+  const attachmentService = new AttachmentService(db, new AttachmentStorage(config.attachments.dir), config.attachments);
   const kbReadScopeResolver = new KBReadScopeResolver(db);
   const kbService = new KBService(db, eventService, kbReadScopeResolver, new KBQualityService(db, kbReadScopeResolver, eventService));
 
@@ -118,7 +120,8 @@ export function createApplicationServices(
     projectService: new ProjectService(db, eventService, boardService, documentService),
     columnService: new ColumnService(db, eventService, auditService),
     commentService: new CommentService(db, eventService),
-    attachmentService: new AttachmentService(db, new AttachmentStorage(config.attachments.dir), config.attachments),
+    attachmentService,
+    attachmentLinkService: new AttachmentLinkService(db, attachmentService),
     kbService,
     roleService: new RoleService(db, eventService),
     sessionService: new SessionService(db),

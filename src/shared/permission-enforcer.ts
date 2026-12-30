@@ -112,7 +112,8 @@ export const OPERATION_PERMISSIONS = {
 
   // ── Attachments: whoever can write text can add an image to it ──
   upload_attachment: 'comment.create',
-  read_attachment: WORKSPACE_READ,
+  create_attachment_upload: 'comment.create',
+  get_attachment: WORKSPACE_READ,
   delete_attachment: 'comment.delete',
 
   // ── Document Tools ──
@@ -211,8 +212,6 @@ export type OperationName = keyof typeof OPERATION_PERMISSIONS;
  */
 const REST_ONLY_OPERATIONS = new Set<OperationName>([
   'upload_attachment',
-  'read_attachment',
-  'delete_attachment',
   'health_check',
   'liveness_check',
   'readiness_check',
@@ -309,7 +308,7 @@ export const REST_ROUTE_PERMISSIONS: RoutePattern[] = [
 
   // ── Attachments ──
   { method: 'POST', pattern: /^\/api\/v1\/projects\/[^/]+\/attachments$/, operation: 'upload_attachment' },
-  { method: 'GET', pattern: /^\/api\/v1\/attachments\/[^/]+(?:\/[^/]*)?$/, operation: 'read_attachment' },
+  { method: 'GET', pattern: /^\/api\/v1\/attachments\/[^/]+(?:\/[^/]*)?$/, operation: 'get_attachment' },
   { method: 'DELETE', pattern: /^\/api\/v1\/attachments\/[^/]+$/, operation: 'delete_attachment' },
 
   // ── Documents ──
