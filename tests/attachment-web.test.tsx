@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UploadOptions } from '../src/web/attachment-upload.js';
 import CodeMirrorEditor from '../src/web/components/markdown-editor/CodeMirrorEditor.js';
 import { AttachmentProjectContext } from '../src/web/components/markdown-editor/AttachmentUploadContext.js';
-import { finishUpload, imageMarkdown, startUpload, uploadPositions } from '../src/web/components/markdown-editor/upload-positions.js';
+import { attachmentMarkdown } from '../src/shared/attachments.js';
+import { finishUpload, startUpload, uploadPositions } from '../src/web/components/markdown-editor/upload-positions.js';
 import { renderMarkdown } from '../src/web/markdown.js';
 import type { UploadedAttachment } from '../src/shared/attachments.js';
 
@@ -52,9 +53,9 @@ describe('upload positions', () => {
   });
 
   it('writes names that cannot break out of the link', () => {
-    expect(imageMarkdown('a](javascript:x) [b.png', URL_A)).toBe(`![a\\](javascript:x) \\[b](${URL_A})`);
+    expect(attachmentMarkdown('a](javascript:x) [b.png', URL_A)).toBe(`![a\\](javascript:x) \\[b](${URL_A})`);
     const host = document.createElement('div');
-    host.innerHTML = renderMarkdown(imageMarkdown('a](javascript:x) [b.png', URL_A));
+    host.innerHTML = renderMarkdown(attachmentMarkdown('a](javascript:x) [b.png', URL_A));
     expect(host.querySelector('a')).toBeNull();
     expect(host.querySelector('img')?.getAttribute('src')).toBe(URL_A);
   });

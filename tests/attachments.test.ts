@@ -18,11 +18,15 @@ import type { DatabaseAdapter } from '../src/db/adapter.js';
 import { createDatabaseAdapter } from '../src/db/factory.js';
 import { Migrator } from '../src/db/migrator.js';
 import { PostgresAdapter } from '../src/db/postgres-adapter.js';
+import { createMcpServer } from '../src/mcp/server.js';
+import { mayShowAsImage } from '../src/mcp/tool-result.js';
+import { AttachmentLinkService } from '../src/services/attachments/attachment-link.service.js';
 import { AttachmentService } from '../src/services/attachments/attachment.service.js';
 import { detectImageType } from '../src/services/attachments/file-type.js';
 import { AttachmentStorage } from '../src/services/attachments/storage.js';
-import { attachmentIdOf, attachmentIdsIn, attachmentUrl, type UploadedAttachment } from '../src/shared/attachments.js';
-import type { AuthContext } from '../src/shared/auth-context.js';
+import { attachmentIdOf, attachmentIdsIn, attachmentUrl, imageTypeOfName, type UploadedAttachment } from '../src/shared/attachments.js';
+import { OPEN_AUTH_CONTEXT, type AuthContext } from '../src/shared/auth-context.js';
+import { withMcpClient } from './support/mcp-client.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const DAY = 24 * 60 * 60 * 1000;
@@ -57,6 +61,7 @@ for (const backend of backends) {
     let server: http.Server;
     let base: string;
     let auth: AuthContext;
+    let links: AttachmentLinkService;
     const originalMode = config.auth.mode;
     const limits = { imageMaxBytes: 1024, workspaceMaxBytes: 4096, minFreeBytes: 0 };
 
@@ -105,11 +110,13 @@ for (const backend of backends) {
       }
       services = createApplicationServices(db);
       attachments = new AttachmentService(db, new AttachmentStorage(path.join(dir, 'files')), limits);
+      links = new AttachmentLinkService(db, attachments);
+      Object.assign(services, { attachmentService: attachments, attachmentLinkService: links });
       auth = anna;
       const app = express();
       app.use(express.json());
       app.use((req: Request, _res: Response, next: NextFunction) => { req.authContext = auth; next(); });
-      app.use('/api/v1', permissionGuard, createAttachmentRouter(attachments));
+      app.use('/api/v1', permissionGuard, createAttachmentRouter(attachments, links));
       app.use(errorHandler);
       server = app.listen(0, '127.0.0.1');
       await new Promise((resolve) => server.once('listening', resolve));
@@ -229,6 +236,117 @@ for (const backend of backends) {
       expect((await fetch(base + saved.url)).status).toBe(404);
     });
 
+    describe('agent tools', () => {
+      /** Calls a tool as `auth` and returns every content block, the first one parsed. */
+      const call = (name: string, args: Record<string, unknown>) =>
+        withMcpClient(createMcpServer(services, undefined, auth), async ({ client }) => {
+          const result = await client.callTool({ name, arguments: args });
+          const [first, ...rest] = result.content as Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+          return { isError: result.isError === true, json: JSON.parse(first.text!), rest };
+        });
+      /** The links carry the public URL; the test server listens elsewhere. */
+      const local = (url: string) => {
+        expect(url.startsWith(`${config.oidc.publicUrl}/api/v1/attachment-links/`)).toBe(true);
+        return base + url.slice(config.oidc.publicUrl.length);
+      };
+      const put = (url: string, body: Buffer | string) => fetch(local(url), { method: 'PUT', body: new Uint8Array(Buffer.from(body)) });
+      const requestUpload = async () => (await call('create_attachment_upload', { project_id: 'pr-a', filename: 'Login [new].png' })).json;
+      /** A request without any sign-in, as the agent's own curl sends it. */
+      const signOut = () => { auth = OPEN_AUTH_CONTEXT; };
+
+      it('uploads through a link that works once, and shows the image to a model', async () => {
+        const asked = await requestUpload();
+        expect(asked.markdown).toBe(`![Login \\[new\\]](/api/v1/attachments/${asked.attachment_id}/Login-new.png)`);
+        expect(asked.command).toContain(asked.upload_url);
+        const stored = (await db.query<{ token_hash: string }>('SELECT * FROM attachment_link'))[0];
+        expect(asked.upload_url).not.toContain(stored.token_hash);
+        expect(JSON.stringify(stored)).not.toContain(asked.upload_url.split('token=')[1]);
+
+        signOut();
+        const sent = await put(asked.upload_url, PNG);
+        expect(sent.status).toBe(201);
+        expect(await sent.json()).toMatchObject({ id: asked.attachment_id });
+        const again = await put(asked.upload_url, PNG);
+        expect(again.status).toBe(410);
+        expect(((await again.json()) as { error: string }).error).toContain('create_attachment_upload');
+        expect(files()).toEqual([asked.attachment_id]);
+
+        auth = anna;
+        const link = /\((.*)\)$/.exec(asked.markdown)![1];
+        for (const reference of [asked.attachment_id, link, config.oidc.publicUrl + link]) {
+          const seen = await call('get_attachment', { attachment: reference });
+          expect(seen.json).toMatchObject({ id: asked.attachment_id, uploader_id: 'anna', filename: 'Login [new].png' });
+          expect(seen.rest).toEqual([{ type: 'image', data: PNG.toString('base64'), mimeType: 'image/png' }]);
+        }
+      });
+
+      it('lets two uploads with the same link store one file', async () => {
+        const { upload_url } = await requestUpload();
+        const statuses = await Promise.all([put(upload_url, PNG), put(upload_url, PNG)].map(async (res) => (await res).status));
+        expect(statuses.sort()).toEqual([201, 410]);
+        expect(files()).toHaveLength(1);
+      });
+
+      it('checks the file sent to a link like any other', async () => {
+        const html = await requestUpload();
+        expect((await put(html.upload_url, '<script>alert(1)</script>')).status).toBe(415);
+        const big = await requestUpload();
+        expect((await put(big.upload_url, Buffer.concat([PNG, Buffer.alloc(2000)]))).status).toBe(413);
+        expect(files()).toEqual([]);
+        expect(await count('attachment')).toBe(0);
+      });
+
+      it('refuses expired, made-up and mixed-up links', async () => {
+        const { upload_url } = await requestUpload();
+        signOut();
+        expect((await fetch(local(upload_url).replace('/upload?', '/download?'))).status).toBe(410);
+        expect((await put(upload_url.slice(0, -4) + 'AAAA', PNG)).status).toBe(410);
+        expect((await put(upload_url.split('?')[0], PNG)).status).toBe(400);
+        await db.execute('UPDATE attachment_link SET expires_at = ?', [new Date(Date.now() - 1).toISOString()]);
+        expect((await put(upload_url, PNG)).status).toBe(410);
+        auth = anna;
+        await requestUpload();
+        expect(await count('attachment_link')).toBe(1); // the expired one is gone
+      });
+
+      it('gives a download link for an image a model cannot take', async () => {
+        const avif = Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from('ftypavif0000mif1')]);
+        const saved = await (await post(avif, 'a.avif')).json() as UploadedAttachment;
+        const seen = await call('get_attachment', { attachment: saved.url });
+        expect(seen.rest).toEqual([]);
+        signOut();
+        for (let i = 0; i < 2; i++) {
+          const got = await fetch(local(seen.json.download_url));
+          expect(got.status).toBe(200);
+          expect(Buffer.from(await got.arrayBuffer())).toEqual(avif);
+        }
+        await attachments.delete(saved.id, anna);
+        expect((await fetch(local(seen.json.download_url))).status).toBe(404);
+      });
+
+      it('keeps to the workspace, the permissions and the uploader', async () => {
+        const saved = await upload();
+        auth = member('carl', 'ws-b');
+        expect((await call('get_attachment', { attachment: saved.id })).json.error).toBe('NOT_FOUND');
+        expect((await call('delete_attachment', { attachment: saved.id })).json.error).toBe('NOT_FOUND');
+        expect((await call('create_attachment_upload', { project_id: 'pr-a', filename: 'a.png' })).json.error).toBe('NOT_FOUND');
+        auth = member('ben', 'ws-a', []);
+        expect((await call('create_attachment_upload', { project_id: 'pr-a', filename: 'a.png' })).json.error).toBe('forbidden');
+        expect((await call('get_attachment', { attachment: saved.id })).isError).toBe(false);
+        auth = member('ben', 'ws-a');
+        expect((await call('delete_attachment', { attachment: saved.id })).json.error).toBe('forbidden');
+        auth = anna;
+        expect((await call('delete_attachment', { attachment: saved.url })).json.success).toBe(true);
+        expect(files()).toEqual([]);
+      });
+
+      it('says what is wrong with a filename or a reference', async () => {
+        expect((await call('create_attachment_upload', { project_id: 'pr-a', filename: 'notes.pdf' })).json.message).toContain('.png');
+        expect((await call('get_attachment', { attachment: 'https://evil.test/x.png' })).json.error).toBe('VALIDATION_ERROR');
+        expect(await count('attachment_link')).toBe(0);
+      });
+    });
+
     it('follows references through edits, versions and every kind of delete', async () => {
       withoutSignIn();
       const board = await services.boardService.create({ project_id: 'pr-a', name: 'B' } as never);
@@ -339,6 +457,14 @@ describe('attachment links and types', () => {
     expect(detectImageType(box('avif0000mif1'))).toBe('image/avif');
     expect(detectImageType(box('mif10000miafavif'))).toBe('image/avif');
     expect(detectImageType(box('isom0000mp41'))).toBeNull();
+  });
+
+  it('knows which names and sizes are fine for a model', () => {
+    expect(imageTypeOfName('a.b.JPEG')).toBe('image/jpeg');
+    expect(imageTypeOfName('png')).toBeNull();
+    expect(imageTypeOfName('a.svg')).toBeNull();
+    expect(mayShowAsImage('image/png', 3.75 * 1024 * 1024)).toBe(true);
+    expect(mayShowAsImage('image/png', 3.75 * 1024 * 1024 + 1)).toBe(false);
   });
 
   it('gives every database its own folder', () => {

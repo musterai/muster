@@ -101,6 +101,7 @@ export const noParamsSchema = strictObject({});
 export const idParamsSchema = strictObject({ id });
 export const projectIdParamsSchema = strictObject({ projectId: id });
 export const attachmentFileParamsSchema = strictObject({ id, filename: z.string().max(MAX_LABEL).optional() });
+export const attachmentLinkQuerySchema = strictObject({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 export const attachmentUploadQuerySchema = strictObject({ filename: textSchema(255) });
 export const boardIdParamsSchema = strictObject({ boardId: id });
 export const columnIdParamsSchema = strictObject({ columnId: id });

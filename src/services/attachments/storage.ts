@@ -6,6 +6,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { NotFoundError } from '../../shared/errors.js';
 
 const ID = /^[0-9A-Za-z_-]+$/;
 const PARTIAL = '.part';
@@ -42,6 +43,15 @@ export class AttachmentStorage {
       await file.close();
     }
     await fs.rename(target + PARTIAL, target);
+  }
+
+  async read(workspaceId: string, id: string): Promise<Buffer> {
+    try {
+      return await fs.readFile(this.pathOf(workspaceId, id));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new NotFoundError('Attachment not found');
+      throw error;
+    }
   }
 
   async remove(workspaceId: string, id: string): Promise<void> {

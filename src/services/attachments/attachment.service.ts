@@ -37,11 +37,15 @@ export interface AttachmentRecord {
 }
 
 export interface AttachmentUpload {
+  /** For an upload link, which hands out the id before the file exists. */
+  id?: string;
   projectId: string;
   filename: string;
   /** Content-Length, when the client sent one. */
   declaredBytes?: number;
   body: AsyncIterable<Buffer>;
+  /** Defaults to the signed-in caller. */
+  uploaderId?: string | null;
 }
 
 const NO_REFERENCES = 'NOT EXISTS (SELECT 1 FROM attachment_ref r WHERE r.attachment_id = attachment.id)';
@@ -60,7 +64,7 @@ export class AttachmentService {
     const { imageMaxBytes } = this.limits;
     if ((input.declaredBytes ?? 0) > imageMaxBytes) throw this.tooLarge();
 
-    const id = ulid();
+    const id = input.id ?? ulid();
     const reserved = input.declaredBytes ?? imageMaxBytes;
     const workspaceId = await this.reserve(id, input, reserved, auth);
     try {
@@ -88,6 +92,11 @@ export class AttachmentService {
       throw new NotFoundError('Attachment not found');
     }
     return { ...row, mime_type: row.mime_type };
+  }
+
+  /** The whole file in memory; only for files known to be small. */
+  read(file: AttachmentRecord): Promise<Buffer> {
+    return this.storage.read(file.workspace_id, file.id);
   }
 
   /** Deletes the file at once, wherever it is still linked. For the uploader or a workspace admin. */
@@ -158,7 +167,7 @@ export class AttachmentService {
       await tx.execute(
         `INSERT INTO attachment (id, workspace_id, project_id, uploader_id, filename, size_bytes, status, created_at)
          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
-        [id, project.workspace_id, input.projectId, auth.principal?.id ?? null, input.filename, bytes, new Date().toISOString()],
+        [id, project.workspace_id, input.projectId, input.uploaderId ?? auth.principal?.id ?? null, input.filename, bytes, new Date().toISOString()],
       );
       return project.workspace_id;
     });
