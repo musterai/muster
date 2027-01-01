@@ -318,6 +318,9 @@ Spacing:
 
 - Button padding: compact `px-3 py-1.5` (`muster-btn`), standard `px-4 py-2` (`muster-btn-lg`)
 - Card padding: compact `p-3`, standard `p-4`
+- Board lanes: from `sm` up they share the board's width equally, from 18rem
+  (288px) to 28rem (448px). If they don't fit at the minimum, the row scrolls.
+  On phones they stay 18rem wide.
 - Grid gaps: `gap-4` or `gap-6`
 
 ## 7. Contrast

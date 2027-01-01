@@ -61,11 +61,13 @@ export const KanbanColumn: React.FC<KanbanColumnProps> = ({
   const isAtWipLimit = column.wip_limit !== null && columnCards.length === column.wip_limit;
   const hiddenCount = columnCards.length - visibleColumnCards.length;
 
+  // From `sm` up, lanes share the board's width equally between 18rem and
+  // 28rem; below the minimum the lane row scrolls. See DESIGN_LANGUAGE.md.
   return (
     <section
       id={`kanban-column-${column.id}`}
       aria-labelledby={`kanban-column-heading-${column.id}`}
-      className={`w-72 sm:w-80 flex-shrink-0 flex flex-col ${maxHeightClass || 'max-h-full'} rounded-xl muster-well font-sans ${
+      className={`w-72 shrink-0 sm:flex-1 sm:min-w-72 sm:max-w-md flex flex-col ${maxHeightClass || 'max-h-full'} rounded-xl muster-well font-sans ${
         isExceededWip
           ? 'border-danger-500/50'
           : isAtWipLimit
