@@ -378,6 +378,30 @@ async function measureRenderedContrast(locator: Locator, label: string, kind: Co
   }, { label, kind });
 }
 
+/** From 640px up, lanes share the row equally between 288px and 448px, and the row scrolls below that. */
+async function assertLanesScaleWithViewport(page: Page): Promise<void> {
+  const original = page.viewportSize();
+  for (const width of [390, 1280, 1920, 2560, 3840]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { row, gap, lanes } = await page.evaluate(() => {
+      const sections = Array.from(document.querySelectorAll<HTMLElement>('section[id^="kanban-column-"]'));
+      const boxes = sections.map((lane) => lane.getBoundingClientRect());
+      return {
+        row: sections[0].parentElement!.clientWidth,
+        gap: boxes.length > 1 ? boxes[1].left - boxes[0].right : 0,
+        lanes: boxes.map((box) => box.width),
+      };
+    });
+    const share = (row - gap * (lanes.length - 1)) / lanes.length;
+    const expected = width < 640 ? 288 : Math.min(448, Math.max(288, share));
+    if (lanes.some((lane) => Math.abs(lane - expected) > 1)) {
+      throw new Error(`Lanes at ${width}px should be ${expected}px wide, got ${JSON.stringify(lanes)}`);
+    }
+  }
+  if (original) await page.setViewportSize(original);
+  console.log('  ✓ Lanes scale with the viewport within their width limits.');
+}
+
 async function assertRenderedAppearanceContrast(page: Page, accountDialog: Locator) {
   await page.evaluate('globalThis.__name = function (target) { return target; };');
   const modes: AppearanceMode[] = ['dark', 'light'];
@@ -653,6 +677,7 @@ export async function runBrowserUiTest(options: BrowserUiRunOptions = {}): Promi
     await page.keyboard.press('Escape');
     await editColumnDialog.waitFor({ state: 'detached' });
     console.log('  ✓ Custom column rendered with its persisted review workflow role.');
+    await assertLanesScaleWithViewport(page);
 
     // Step 4: Create Card
     console.log('\n[4/8] Testing Card Creation (+ Add Card / + Card)...');
